@@ -1,0 +1,25 @@
+# Unreal and Visual Studio output
+/Binaries/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+/.vs/
+*.sln
+*.slnx
+
+# Instrument builds and the generated sound bank (see Instrument/README.md)
+/Instrument/Bin/
+/Instrument/Build/
+/Instrument/Felt.bank
+/Instrument/*.partial
+
+# Downloaded by Tools/Setup-Pdf.ps1
+/Tools/Audiveris/
+/Tools/*.msi
+
+# Local
+__pycache__/
+*.pyc
+*.log
+.env
+.claude/settings.local.json

@@ -1,0 +1,338 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "PianoVizTypes.h"
+#include "Performance/ScorePerformer.h"
+#include "RollClock.h"
+#include "NoteManagerSubsystem.generated.h"
+
+class APianoKeyActor;
+class AFallingNoteActor;
+class UMaterialInterface;
+struct FParsedScore;
+
+/**
+ * Game-instance subsystem that owns all visualizer state.
+ * Lives for the lifetime of the game instance, survives level transitions.
+ *
+ * Responsibilities:
+ *  – Registry of all 88 APianoKeyActor instances
+ *  – Dispatching note_on / note_off to key actors and note bar spawning
+ *  – Recording: captures a timestamped event stream
+ *  – Playback: replays a recorded or loaded MIDI performance
+ *  – Score matching: checks live input against a loaded FNoteEvent array
+ */
+UCLASS()
+class PIANOVIZ_API UNoteManagerSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+	FProcHandle Host;
+	void* HostInput = nullptr;
+	void SendNote(int32 Note, int32 Velocity);
+	void SendLine(const FString& Line);
+public:
+	bool HasInstrument() { return Host.IsValid() && FPlatformProcess::IsProcRunning(Host); }
+	// -----------------------------------------------------------------------
+	// Delegates
+	// -----------------------------------------------------------------------
+
+	UPROPERTY(BlueprintAssignable, Category = "PianoViz")
+	FOnNoteOnDelegate OnNoteOn;
+
+	UPROPERTY(BlueprintAssignable, Category = "PianoViz")
+	FOnNoteOffDelegate OnNoteOff;
+
+	UPROPERTY(BlueprintAssignable, Category = "PianoViz")
+	FOnScoreNoteMatchedDelegate OnScoreNoteMatched;
+
+	// -----------------------------------------------------------------------
+	// Setup
+	// -----------------------------------------------------------------------
+
+	/** Register a key actor so the subsystem can drive it. */
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void RegisterKeyActor(int32 MidiNote, APianoKeyActor* Actor);
+
+	/** Where the roll starts, where it leaves the screen, and its left edge. World units. */
+	void SetRollView(float KeyZ, float TopZ, float LeftX);
+	FVector GetRollPoint(float Seconds) const;
+
+	/** Called by PianoManager to supply materials and the class to spawn note bars. */
+	void SetNoteBarMaterial(UMaterialInterface* InMaterial);
+	void SetFallingNoteClass(TSubclassOf<AFallingNoteActor> InClass);
+
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void SetMode(EPianoVizMode NewMode);
+
+	UFUNCTION(BlueprintPure, Category = "PianoViz")
+	EPianoVizMode GetMode() const { return CurrentMode; }
+
+	/** One second of the roll in cm. Notes, beat lines and measure numbers all use it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PianoViz")
+	float NoteBarSpeed = 260.f;
+
+	/** Moves the roll to the present. PianoManager calls this once per frame before drawing. */
+	void UpdateRoll();
+
+	/** A beat or bar line that is on screen, in seconds from the keyboard upward. */
+	struct FRollLine { float Seconds; bool bBar; int32 Number; };
+	void GetRollLines(TArray<FRollLine>& Out) const;
+
+	/** Left hand blue, right hand green, one colour per pitch when the hand is unknown. */
+	static FLinearColor GetHandColor(int32 MidiNote, int32 Hand);
+
+	// -----------------------------------------------------------------------
+	// Note events (called from MidiInputComponent or playback timer)
+	// -----------------------------------------------------------------------
+
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void HandleNoteOn(int32 MidiNote, int32 Velocity);
+
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void HandleNoteOff(int32 MidiNote);
+
+	/** Sustain (64), sostenuto (66) or soft (67) pedal from the live player. */
+	void HandlePedal(int32 Controller, int32 Value);
+
+	// -----------------------------------------------------------------------
+	// Recording
+	// -----------------------------------------------------------------------
+
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void StartRecording();
+
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void StopRecording();
+
+	UFUNCTION(BlueprintPure, Category = "PianoViz")
+	bool IsRecording() const { return bIsRecording; }
+
+	UFUNCTION(BlueprintPure, Category = "PianoViz")
+	const TArray<FRecordedEvent>& GetRecordingBuffer() const { return RecordingBuffer; }
+
+	// -----------------------------------------------------------------------
+	// Playback
+	// -----------------------------------------------------------------------
+
+	/** Load a performance (from recorder or MIDI parser) and prime the playback queue. */
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void LoadRecording(const TArray<FRecordedEvent>& Events);
+
+	/** Load the take that StopRecording just finished, with the tempo it was played at. */
+	void LoadLastRecording();
+
+	/** Play from the current position. A finished or stopped piece starts over. */
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void StartPlayback();
+
+	/** Silence the instrument and hold the picture. */
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void PausePlayback();
+
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void TogglePlayback();
+
+	/** Move to a time in seconds, playing or not. */
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void Seek(double Seconds);
+
+	/** Hold playback while the timeline is dragged, then carry on if it was playing. */
+	void BeginScrub();
+	void EndScrub();
+	bool WillResume() const { return bScrubbing && bResumeAfterScrub; }
+
+	/** Leave playback and return to live mode. */
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void StopPlayback();
+
+	UFUNCTION(BlueprintPure, Category = "PianoViz")
+	bool IsPlayingBack() const { return bIsPlayingBack; }
+
+	bool HasPerformance() const { return !PlaybackEvents.IsEmpty(); }
+	double GetPosition() const { return Position; }
+	double GetDuration() const { return Duration; }
+
+	/** Playback speed (1 is as written), or the beat of the roll in live mode. */
+	void StepTempo(int32 Steps);
+	void ResetTempo();
+	float GetPlaybackRate() const { return PlaybackRate; }
+	/** Quarter notes per minute right now, with the playback speed applied. */
+	float GetCurrentTempo() const;
+	void SetLiveTempo(float InBPM, int32 InBeatsPerMeasure);
+
+	// -----------------------------------------------------------------------
+	// Sheet music. Beats come from the score, seconds from this performance.
+	// -----------------------------------------------------------------------
+
+	bool bShowSheet = true;
+	/** Show each note when it is played instead of a moving line. */
+	bool bRevealNotes = false;
+
+	const std::vector<Performer::FSheetNote>& GetSheet() const { return Written.Sheet; }
+	const std::vector<Performer::FBar>& GetBars() const { return Written.Bars; }
+	double GetSheetOn(int32 Index) const { return SheetOn[Index]; }
+	double GetSheetOff(int32 Index) const { return SheetOff[Index]; }
+	/** Changes when another piece is loaded. */
+	int32 GetSheetRevision() const { return SheetRevision; }
+	double BeatToTime(double Beat) const;
+	double TimeToBeat(double Seconds) const;
+	/** Zero-based bar at a beat. */
+	int32 GetBarAt(double Beat) const;
+
+	// -----------------------------------------------------------------------
+	// Score / sheet music
+	// -----------------------------------------------------------------------
+
+	/**
+	 * Load a parsed score. Note matching is active while a score is loaded
+	 * and CurrentMode == Live.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void LoadScore(const TArray<FNoteEvent>& Score, float InBPM);
+
+	/** Load an imported file. Notation is interpreted, MIDI is replayed as it is. */
+	void LoadParsedScore(const FParsedScore& Score);
+
+	UFUNCTION(BlueprintCallable, Category = "PianoViz")
+	void ClearScore();
+
+	UFUNCTION(BlueprintPure, Category = "PianoViz")
+	float GetCurrentBeat() const { return CurrentBeat; }
+
+	UFUNCTION(BlueprintPure, Category = "PianoViz")
+	float GetBPM() const { return BPM; }
+
+	// -----------------------------------------------------------------------
+	// Utility
+	// -----------------------------------------------------------------------
+
+	UFUNCTION(BlueprintPure, Category = "PianoViz")
+	APianoKeyActor* GetKeyActor(int32 MidiNote) const;
+
+protected:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	virtual void Tick(float DeltaTime);
+
+private:
+	// -----------------------------------------------------------------------
+	// Internal helpers
+	// -----------------------------------------------------------------------
+
+	/** One note on the roll. Times are seconds, End is negative while a live key is held. */
+	struct FRollNote
+	{
+		double Start = 0, End = -1;
+		int32 Pitch = 60, Hand = -1;
+		TWeakObjectPtr<AFallingNoteActor> Bar;
+	};
+	void ShowBar(FRollNote& Note, double Bottom, double Top, double Struck, double Released);
+	void HideBar(FRollNote& Note);
+	void ClearRoll();
+	void EndLiveNote(int32 MidiNote);
+
+	void KeyDown(int32 MidiNote, int32 Velocity, int32 Hand);
+	void KeyUp(int32 MidiNote);
+	void ReleaseKeys();
+
+	/** Everything that follows from a new list of events: length, note bars, sheet times. */
+	void PreparePlayback();
+	void LoadTake(const TArray<FRecordedEvent>& Events, const std::vector<Performer::FBeatPoint>& Clock);
+	void BuildSheet(const TArray<FNoteEvent>& Notes, bool bKeyKnown);
+	void TimeSheet();
+
+	/** Bring keys and counters to a position without playing what lies between. */
+	void JumpTo(double Seconds);
+	/** Start the instrument at the current position. */
+	void StartAudio(double Lead);
+	void SendAhead();
+	void AdvancePlayback(double Song);
+	void ShowPlaybackBars();
+	void ShowLiveBars();
+	void ResetLiveClock();
+	double LiveTime() const;
+
+	/** Play the written score afresh. No two performances are quite the same. */
+	void Interpret();
+	void AdvanceScore(float DeltaTime);
+
+	bool TryMatchScoreNote(int32 MidiNote) const;
+
+	// -----------------------------------------------------------------------
+	// Data
+	// -----------------------------------------------------------------------
+
+	TMap<int32, TObjectPtr<APianoKeyActor>>    KeyActors;
+	TArray<TWeakObjectPtr<AFallingNoteActor>>  SpareBars;
+
+	TObjectPtr<UMaterialInterface>             NoteBarMaterial;
+	TSubclassOf<AFallingNoteActor>             FallingNoteClass;
+
+	EPianoVizMode CurrentMode = EPianoVizMode::Live;
+
+	// Recording
+	bool              bIsRecording         = false;
+	/** Seconds to beats while recording, so a take keeps its bars. */
+	std::vector<Performer::FBeatPoint> RecordingClock;
+	TArray<FRecordedEvent> RecordingBuffer;
+
+	// Playback
+	bool              bIsPlayingBack        = false;
+	bool              bFinished             = false;
+	bool              bPlayedBefore         = false;
+	bool              bScrubbing            = false;
+	bool              bResumeAfterScrub     = false;
+	/** Seconds into the piece at normal speed. Slightly negative during the count-in. */
+	double            Position              = 0.;
+	double            Duration              = 0.;
+	/** Playback never shows anything before this, which hides the wait for the instrument. */
+	double            PositionFloor         = 0.;
+	float             PlaybackRate          = 1.f;
+	/** Wall clock to song time. A tempo change adds a point just past what was already sent. */
+	FRollClock        PlaybackClock;
+	double            HostStart             = 0.;
+	double            SentUntil             = 0.;
+	int32             PlaybackEventIndex    = 0;
+	/** The instrument gets its events early and places them on its own clock. */
+	int32             SentEventIndex        = 0;
+	TArray<FRecordedEvent> PlaybackEvents;
+	/** Notation to interpret at each start. Empty when replaying a performance. */
+	Performer::FScore Written;
+	std::vector<Performer::FBeatPoint> BeatClock;
+	/** Several parts may be holding the same physical key. */
+	struct FHold { int32 Count = 0, Velocity = 0, Hand = -1; };
+	TMap<int32, FHold> PlaybackHolds;
+
+	// Roll
+	TArray<FRollNote> PlaybackRoll;           // by start
+	TArray<double>    PlaybackRollEnds;       // latest end up to each note
+	TSet<int32>       ShownNotes;
+	TArray<FRollNote> LiveRoll;
+	double            LiveStart             = 0.;
+	/** Live seconds to beats. */
+	FRollClock        LiveClock;
+	int32             LiveBeatsPerMeasure   = 4;
+	float             LiveBPM               = 120.f;
+	float             LiveBPMDefault        = 120.f;
+	float             RollKeyZ              = 110.f;
+	float             RollTopZ              = 700.f;
+	float             RollLeftX             = -600.f;
+
+	// Sheet
+	TArray<double>    SheetOn, SheetOff;
+	int32             SheetRevision         = 0;
+
+	// Score
+	TArray<FNoteEvent> LoadedScore;
+	float             BPM                  = 120.f;
+	float             CurrentBeat          = 0.f;
+	/** Index of the next expected note in LoadedScore for matching. */
+	int32             ScoreMatchIndex      = 0;
+
+	// Tick handle registered with FTSTicker (game-instance subsystems have no native tick)
+	FTSTicker::FDelegateHandle TickHandle;
+	bool TickInternal(float DeltaTime);
+};

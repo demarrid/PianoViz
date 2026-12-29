@@ -1,0 +1,49 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "Notation/Engraver.h"
+#include "SheetMusicWidget.generated.h"
+
+class UNoteManagerSubsystem;
+
+/**
+ * The sheet music strip under the transport. It shows one line of a grand staff at a
+ * time and turns to the next line when playback gets there.
+ *
+ * Either a line crosses the page at the current beat, or the page starts empty and each
+ * note appears at the moment it is played. Clicking the page moves playback there.
+ *
+ * NativePaint draws straight into Slate with the Bravura music font.
+ */
+UCLASS()
+class PIANOVIZ_API USheetMusicWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool Initialize() override;
+	static constexpr float PanelHeight = 258.f;
+
+protected:
+	virtual int32 NativePaint(const FPaintArgs& Args,
+		const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FWidgetStyle& InWidgetStyle,
+		bool bParentEnabled) const override;
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
+
+private:
+	UNoteManagerSubsystem* GetNoteManager() const;
+	/** Engrave again after a new piece or a change of size. */
+	void Refresh(const UNoteManagerSubsystem& Notes, const FVector2f& Size) const;
+	const Engraver::FSystem* SystemAt(double Beat) const;
+
+	mutable std::vector<Engraver::FSystem> Systems;
+	mutable int32 Revision = -1;
+	mutable FVector2f LaidOutSize = FVector2f::ZeroVector;
+	/** Pixels between two staff lines, and where the page's zero height sits. */
+	mutable float Space = 10.f, Top = 0.f;
+};
