@@ -1,0 +1,74 @@
+--- a/Source/PianoViz/Parsing/SheetMusicParser.cpp
++++ b/Source/PianoViz/Parsing/SheetMusicParser.cpp
+@@ -11,4 +11,6 @@
+ #include "Async/ParallelFor.h"
+ #include "Misc/CoreMisc.h"
++#include "Misc/CommandLine.h"
++#include "Misc/Parse.h"
+ #include "Misc/SecureHash.h"
+ #include "XmlFile.h"
+@@ -204,5 +206,7 @@
+ 	}
+ 	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/Audiveris/Audiveris/Audiveris.exe"));
+-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + TEXT("_pages")));
++	// Experimental, precomputed visual readings must never mix with Audiveris pages.
++	const bool bVisual = FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
++	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bVisual ? TEXT("_visual") : TEXT("_pages"))));
+ 	const auto PageFile = [&Root](int32 Page, const TCHAR* Extension) { return Root / FString::Printf(TEXT("%03d.%s"), Page, Extension); };
+ 	IFileManager& Files = IFileManager::Get();
+@@ -212,4 +216,9 @@
+ 	FString CountText;
+ 	if (FFileHelper::LoadFileToString(CountText, *(Root / TEXT("count.txt")))) PageCount = FCString::Atoi(*CountText);
++	if (bVisual && (PageCount <= 0 || PageCount >= 99999))
++	{
++		Error.ErrorMessage = TEXT("Missing visual reading. Run Tools/PdfScores/Reader/read_score.py first.");
++		return Error;
++	}
+ 	if (PageCount <= 0 || PageCount >= 99999)
+ 	{
+@@ -273,4 +282,14 @@
+ 		for (int32 k = 1; FPaths::FileExists(MovementFile(Page, k)); ++k) Cached.Add(MovementFile(Page, k));
+ 		FPdfPage& Read = Pages[Page - 1];
++		if (bVisual)
++		{
++			if (Cached.Num() != 1 || !Read.Load(Cached) || !Read.Pitches)
++			{
++				Error.ErrorMessage = FString::Printf(TEXT("Invalid visual reading on page %d."), Page);
++				return Error;
++			}
++			UE_LOG(LogTemp, Display, TEXT("Visual page %d: %d bars, %d heads"), Page, Read.Bars, Read.Pitches);
++			continue;
++		}
+ 		if (Read.Load(Cached))
+ 		{
+@@ -464,5 +483,5 @@
+ 	}
+ 	TArray<int32> FirstBars;
+-	FParsedScore Result = ParsePages(Roots, true, &FirstBars);
++	FParsedScore Result = ParsePages(Roots, !bVisual && !FParse::Param(FCommandLine::Get(), TEXT("PdfRaw")), &FirstBars);
+ 	if (Result.bSuccess)
+ 	{
+@@ -1532,5 +1551,6 @@
+ 		for (int32 i = 0; i < MeasureLengths.Num(); ++i) Seen[i].Length = MeasureLengths[i];
+ 		const std::vector<Rhythm::FBar> Read = Seen;
+-		FindRhythm(Seen);
++		if (FParse::Param(FCommandLine::Get(), TEXT("PdfRulesOnly"))) Rhythm::Repair(Seen);
++		else FindRhythm(Seen);
+ 		// A marking moves with the chord it was read at.
+ 		const auto Move = [&Read, &Seen](double Beat, int32 Bar, int32 Voice = INDEX_NONE)
+--- a/Source/PianoViz/PianoPerformCommandlet.cpp
++++ b/Source/PianoViz/PianoPerformCommandlet.cpp
+@@ -56,4 +56,13 @@
+ 	const bool bStraight = FParse::Param(*Params, TEXT("Straight"));
+ 	if (bML && bStraight) return 1;
++	// Optional diagnostic tap before PlaybackPlan applies expression and timing.
++	FString BeforePath;
++	if (FParse::Value(*Params, TEXT("BeforeExpression="), BeforePath) && Score.Performance.IsEmpty() && !bStraight)
++	{
++		FString Before;
++		for (const auto& Event : Performer::Perform(Score.Written, Options, nullptr))
++			Before += FString::Printf(TEXT("%.8f %d %d %d\n"), Event.Time, int32(Event.Status), int32(Event.Data1), int32(Event.Data2));
++		if (!FFileHelper::SaveStringToFile(Before, *BeforePath)) return 3;
++	}
+ 	const auto Plan = FPlaybackPlan::Build(Score.Written, Score.Performance, Score.MidiClock, Score.BPM,
+ 		bML || (!bStraight && Score.Performance.IsEmpty()), Options);

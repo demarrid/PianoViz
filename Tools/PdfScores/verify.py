@@ -35,14 +35,14 @@ def check_events(data):
         raise ValueError("Empty playback or unreleased keys or pedal")
 
 
-def run(engine, source, directory, label):
+def run(engine, source, directory, label, extra=()):
     events = directory / f"{label}.ev"
     notes = directory / f"{label}.notes"
     log = directory / f"{label}.log"
     result = subprocess.run([
         engine / "Binaries/Win64/UnrealEditor-Cmd.exe", PROJECT / "PianoViz.uproject",
         "-run=PianoPerform", f"-Score={source}", f"-Out={events}", f"-Notes={notes}",
-        "-Seed=1", "-nullrhi", "-unattended", "-nosound", "-nosplash", f"-abslog={log}",
+        *extra, "-Seed=1", "-nullrhi", "-unattended", "-nosound", "-nosplash", f"-abslog={log}",
     ], cwd=PROJECT, creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL)
     messages = log.read_text(encoding="utf-8-sig", errors="replace")
     warnings = [line.split("LogTemp: Warning: ", 1)[1] for line in messages.splitlines()

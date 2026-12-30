@@ -1,0 +1,262 @@
+"""What each notehead is called: its staff, its height on that staff, and the clef, key, accidental and octave line in force."""
+from dataclasses import dataclass, field
+from collections import defaultdict
+import numpy as np
+from dashes import octave_lines, settle
+from layout import layout
+
+SHARPS, FLATS = [3, 0, 4, 1, 5, 2, 6], [6, 2, 5, 1, 4, 0, 3]     # steps C=0 .. B=6, in signature order
+SEMI = [0, 2, 4, 5, 7, 9, 11]
+CLEF = dict(G2=34, F4=22, C3=28, C4=26, C1=32, G1=36, F3=24, C2=30, C5=24, F5=20)     # step number (7 per octave, C0 = 0) of the middle line
+ALTER = dict(sharp=1, flat=-1, natural=0, dsharp=2, dflat=-2, natsharp=1, natflat=-1)
+
+@dataclass(eq=False)
+class Head:
+    x: float; y: float; w: float; h: float; conf: float; kind: str
+    box: tuple; dist: dict = field(default_factory=dict)         # probability of each printed value
+    stem: str = '<na>'; dots: int = 0; grace: bool = False; slot: dict = field(default_factory=dict)
+    system: int = -1; staff: int = -1; bar: int = -1; pos: int = 0; off: float = 0.; ledger: float = 1.
+    clef: str = ''; step: int = 0; alter: int = 0; shift: int = 0; midi: int = 0; printed: object = None
+    others: list = field(default_factory=list)                   # (staff, pos, score) not chosen
+
+def iou(a, b):
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0: return 0.
+    i = w * h; return i / ((a[2]-a[0])*(a[3]-a[1]) + (b[2]-b[0])*(b[3]-b[1]) - i)
+
+def unique(dets, thr):
+    """One symbol per place. Overlapping boxes of a family vote on its class."""
+    out = []
+    for d in sorted(dets, key=lambda d: -d['conf']):
+        o = next((o for o in out if iou(o['xyxy'], d['xyxy']) > thr), None)
+        v = d.get('votes') or {d['cls']: d['conf']}
+        if o:
+            for k, c in v.items(): o['votes'][k] = o['votes'].get(k, 0) + c
+        else: out.append({**d, 'votes': dict(v)})
+    return out
+
+def recentre(ink, box, sp, taken):
+    """An oversized box holds a head somewhere: find the blob of its size."""
+    x0, y0, x1, y1 = box; best = (-1, (x0 + x1) / 2, (y0 + y1) / 2); w, h = 1.25 * sp, .95 * sp
+    for y in np.arange(y0 + h / 2, y1 - h / 2 + 1, 2):
+        for x in np.arange(x0 + w / 2, x1 - w / 2 + 1, 2):
+            if any(abs(x - a) < .6 * sp and abs(y - b) < .6 * sp for a, b in taken): continue
+            a, b, c, d = int(x - w * .4), int(y - h * .4), int(x + w * .4), int(y + h * .4)
+            v = ink.m[b:d, a:c].mean() if d > b and c > a else 0
+            if v > best[0]: best = (v, x, y)
+    return best[1], best[2]
+
+def ledgers(ink, staff, head, pos):
+    """How many of the ledger lines this reading needs are really there, and where the last one is."""
+    if abs(pos) < 6: return 1., None
+    sp = staff.at(head.x)[1]; sign = 1 if pos > 0 else -1; need = range(6, abs(pos) + 1, 2); found = 0; y = staff.y(head.x, 4 * sign); last = None
+    hw = max(head.w, sp) / 2; reach = int(.34 * sp)
+    for k in need:
+        guess = y - sign * sp; v = []
+        for d in range(-reach, reach + 1):
+            q = guess + d; c = max(ink.across(q, head.x - hw - .3 * sp, head.x - hw - .06 * sp), ink.across(q, head.x + hw + .06 * sp, head.x + hw + .3 * sp),
+                    .95 * min(ink.across(q, head.x - hw - .15 * sp, head.x - hw - .03 * sp), ink.across(q, head.x + hw + .03 * sp, head.x + hw + .15 * sp)))
+            if abs(q - head.y) > .75 * sp: c = max(c, ink.across(q, head.x - .45 * sp, head.x + .45 * sp))
+            v.append(c)
+        # the middle of the thin black run nearest to where the line should be
+        runs, d = [], 0
+        while d < len(v):
+            if v[d] > .6:
+                e = d
+                while e + 1 < len(v) and v[e + 1] > .6: e += 1
+                if e - d + 1 <= .36 * sp: runs.append((abs((d + e) / 2 - reach), (d + e) / 2 - reach, max(v[d:e + 1])))
+                d = e
+            d += 1
+        if runs: _, d, c = min(runs); y = guess + d; found += min(1., c / .8); last = (k * sign, y)
+        else: y = guess; found += .5 if max(v) > .6 else 0       # a blob: another head of the chord hides the line
+    return found / len(need), last
+
+def place(ink, system, h):
+    """Weigh every staff of the system for one head."""
+    S = system.staves; out = []
+    for s in S:
+        if h.x < s.x0 - 2 * s.space or h.x > s.x1 + 2 * s.space: continue
+        p = s.pos(h.x, h.y) + .09; pos = int(round(p))
+        if abs(pos) > 22: continue
+        support, last = ledgers(ink, s, h, pos)
+        if last and abs(last[0] - pos) <= 2:                      # old plates space ledger lines unlike the staff
+            sp = s.at(h.x)[1]; p2 = last[0] + (last[1] - h.y) / (sp / 2) + .09
+            if abs(p2 - p) < 1.3: p = p2; pos = int(round(p))
+        n = max(0, (abs(pos) - 4) // 2)
+        cost = 3.2 * (1 - support) * min(n, 3) + .10 * max(0, abs(pos) - 5) + .3 * abs(p - pos)
+        # a head cannot belong to a staff on the far side of another staff
+        for o in S:
+            if o is not s and (o.mid() - s.mid()) * (h.y - o.mid()) > 0: cost += 4
+        out.append((cost, s.row, pos, p - pos, support))
+    return sorted(out)
+
+def heads(ink, systems, dets, floor=.3):
+    raw = [d for d in dets if d['cls'].startswith('note_') and d['conf'] > .08]; H = []
+    if not systems: return H
+    allst = [(s, i) for i, y in enumerate(systems) for s in y.staves]
+    for d in unique(raw, .4):
+        if d['conf'] < floor: continue
+        x0, y0, x1, y1 = d['xyxy']; x, y = (x0 + x1) / 2, (y0 + y1) / 2; a = d['attrs']
+        s, sy = min(allst, key=lambda q: abs(q[0].mid() - y) + (0 if q[0].x0 - 40 < x < q[0].x1 + 40 else 1e4)); sp = s.at(x)[1]
+        t = sum(d['votes'].values()); dist = {k[5:]: v / t for k, v in d['votes'].items()}
+        h = Head(x, y, x1 - x0, y1 - y0, d['conf'], d['cls'][5:], (x0, y0, x1, y1), dist, a.get('stem_dir', '<na>'),
+                 0 if a.get('dots', '<na>') == '<na>' else int(a['dots']), a.get('grace', '<na>') != '<na>', d.get('attr_dist', {}).get('voice_slot', {}))
+        h.system = sy; H.append(h)
+    # sizes, and a second look at boxes that are far too large
+    for h in H:
+        sp = systems[h.system].staves[0].space
+        if h.h > 1.5 * sp or h.w > 2.2 * sp:
+            h.x, h.y = recentre(ink, h.box, sp, [(o.x, o.y) for o in H if o is not h and o.system == h.system]); h.w, h.h = 1.25 * sp, sp
+    out = []
+    for h in sorted(H, key=lambda h: -h.conf):
+        sp = systems[h.system].staves[0].space
+        if any(abs(o.x - h.x) < .45 * sp and abs(o.y - h.y) < .3 * sp and o.system == h.system for o in out): continue
+        c = place(ink, systems[h.system], h)
+        # the system above or below may explain a head in the gap between two systems better
+        for j in (h.system - 1, h.system + 1):
+            if 0 <= j < len(systems):
+                e = place(ink, systems[j], h)
+                if e and (not c or e[0][0] + .3 < c[0][0]): c = e; h.system = j
+        if not c: continue
+        cost, h.staff, h.pos, h.off, h.ledger = c[0]; h.others = [(q[1], q[2], q[0] - cost) for q in c[1:]]
+        bars = systems[h.system].bars; h.bar = int(np.clip(np.searchsorted(bars, h.x) - 1, 0, max(0, len(bars) - 2)))
+        out.append(h)
+    return sorted(out, key=lambda h: (h.system, h.bar, h.x))
+
+def nearest(systems, x, y, reach=9):
+    """(system, staff, half-space position) of a symbol that sits on or beside a staff."""
+    best = None
+    for i, sy in enumerate(systems):
+        for s in sy.staves + sy.ossia:
+            if s.x0 - 3 * s.space < x < s.x1 + 3 * s.space:
+                p = s.pos(x, y)
+                if abs(p) < reach and (best is None or abs(p) < abs(best[2])): best = (i, s.row if s in sy.staves else -1, p)
+    return best if best and best[1] >= 0 else None
+
+def fifths(name):
+    if name == '0': return 0
+    return int(name[:-1]) * (1 if name[-1] == 's' else -1)
+
+def signs(systems, dets):
+    """Per system: clefs [(x, staff, name, right edge)], key votes [(x0, x1, staff, {fifths: weight})], meters [(x, num, den, staff)]."""
+    clefs, keys, meters = defaultdict(list), defaultdict(list), defaultdict(list)
+    for d in unique([d for d in dets if d['cls'].startswith('clef_') and d['conf'] > .2], .3):
+        x0, y0, x1, y1 = d['xyxy']; n = d['cls'][5:].split('_')[0]
+        if n not in CLEF or d['conf'] < .35: continue
+        q = nearest(systems, (x0 + x1) / 2, (y0 + y1) / 2, 6)
+        if q: clefs[q[0]].append(((x0 + x1) / 2, q[1], n, x1))
+    for d in unique([d for d in dets if d['cls'].startswith('keySig_') and d['conf'] > .05], .3):
+        x0, y0, x1, y1 = d['xyxy']; q = nearest(systems, (x0 + x1) / 2, (y0 + y1) / 2, 7)
+        if q: keys[q[0]].append((x0, x1, q[1], {fifths(k[7:]): v for k, v in d['votes'].items()}))
+    for d in unique([d for d in dets if d['cls'].startswith('meterSig_') and d['conf'] > .3], .3):
+        x0, y0, x1, y1 = d['xyxy']; q = nearest(systems, (x0 + x1) / 2, (y0 + y1) / 2, 5); n = d['cls'].split('_')[1:]
+        if q and 'x' not in n: meters[q[0]].append(((x0 + x1) / 2, int(n[0]), int(n[1]), q[1]))
+    return clefs, keys, meters
+
+def key_timeline(L, change=1.2):
+    """L: [(system, key votes)] through the whole document. Returns per system [(x, fifths)].
+
+    What each line prints at its start is decided together, as one path through all lines; a new key that is
+    also printed in the line before, at a bar line or as a warning at its end, costs less."""
+    K = range(-7, 8); n = len(L); E = np.zeros((n, 15)); mid = []; spare = []
+    for i, (sy, votes) in enumerate(L):
+        s = sy.staves[0]; sp = s.space; groups = []
+        for x0, x1, r, v in sorted(votes, key=lambda k: k[0]):
+            if x0 < s.x0 + 9 * sp:
+                for k, c in v.items(): E[i, k + 7] += c / len(sy.staves) * 2
+            elif groups and x0 < groups[-1][1] + .5 * sp: groups[-1][1] = max(groups[-1][1], x1); groups[-1][2].append((r, v))
+            else: groups.append([x0, x1, [(r, v)]])
+        G, loose = [], []
+        for x0, x1, g in groups:
+            w = np.zeros(15)
+            for r, v in g:
+                for k, c in v.items(): w[k + 7] += c
+            # a change stands just after a bar line
+            if any(-1.5 * sp < x0 - b < 6.5 * sp for b in sy.bars[1:]) and (len({r for r, _ in g}) * 2 >= len(sy.staves) or w.max() > .8): G.append((x0, x1, w))
+            elif w.max() > .15: loose.append((x0, x1, w))
+        mid.append(G); spare.append(loose)
+    S = np.full((n, 15), -1e9); P = np.zeros((n, 15), int); S[0] = E[0] - .3 * (np.arange(15) != 7)
+    for i in range(1, n):
+        seen = sum((np.minimum(1.1, 2.2 * w) for _, _, w in mid[i-1]), np.zeros(15))
+        for k in range(15):
+            c = S[i-1] - change * (np.arange(15) != k); c += seen[k] * (np.arange(15) != k); P[i, k] = c.argmax(); S[i, k] = c.max() + E[i, k]
+    path = [int(S[-1].argmax())]
+    for i in range(n - 1, 0, -1): path.append(int(P[i, path[-1]]))
+    path = path[::-1]; out = []
+    for i in range(n):
+        at = [(-1e9, path[i] - 7)]; cur = path[i]; nxt = path[i+1] if i + 1 < n else None
+        if nxt is not None and nxt != cur and not any(w[nxt] > .04 for _, _, w in mid[i]) and spare[i]:
+            x0 = spare[i][-1][0]; sp = L[i][0].staves[0].space       # the next line opens in a new key, and a signature stands inside this one
+            if x0 < L[i][0].bars[-1] - 4 * sp: at.append((x0, nxt - 7)); out.append(at); continue
+        for g, (x0, x1, w) in enumerate(mid[i]):
+            v = w.copy(); v[cur] = 0
+            if nxt is not None and g == len(mid[i]) - 1: v[nxt] += .5 if nxt != cur and w[nxt] > .04 else 0
+            k = int(v.argmax()); last = g == len(mid[i]) - 1
+            if k != cur and (v[k] > .7 or last and nxt == k and nxt != cur or v[k] > .3 and v[k] > 2 * w[cur] and not (last and nxt == cur)): at.append((x0, k - 7)); cur = k
+        out.append(at)
+    return out
+
+def accidentals(dets, sp):
+    """[(alteration, x0, y, x1, conf)], with two flats side by side read as one double flat."""
+    A = [dict(d) for d in unique([d for d in dets if d['cls'].startswith('accid_') and d['conf'] > .2], .5) if d['cls'][6:] in ALTER]
+    F = sorted((d for d in A if d['cls'] == 'accid_flat'), key=lambda d: d['xyxy'][0]); gone = set()
+    for i, a in enumerate(F):
+        p = a['xyxy']
+        if id(a) in gone: continue
+        if p[2] - p[0] > 1.25 * sp: a['cls'] = 'accid_dflat'; continue
+        for b in F[i+1:]:
+            q = b['xyxy']
+            if id(b) not in gone and .4 * sp < q[0] - p[0] < 1.05 * sp and abs(q[1] - p[1]) < .22 * sp:
+                a['cls'] = 'accid_dflat'; a['conf'] = max(a['conf'], b['conf']); a['xyxy'] = [p[0], min(p[1], q[1]), q[2], max(p[3], q[3])]; gone.add(id(b)); break
+    out = []; doubles = [d['xyxy'] for d in A if d['cls'] == 'accid_dflat']
+    for d in A:
+        x0, y0, x1, y1 = d['xyxy']
+        if id(d) in gone or d['conf'] < .35: continue
+        if d['cls'] == 'accid_flat' and any(min(x1, q[2]) - max(x0, q[0]) > .6 * (x1 - x0) and abs(y0 - q[1]) < .3 * sp for q in doubles): continue
+        a = ALTER[d['cls'][6:]]; out.append((a, x0, y0 + .72 * (y1 - y0) if a < 0 or 'flat' in d['cls'] else (y0 + y1) / 2, x1, d['conf']))
+    return out
+
+@dataclass(eq=False)
+class Page:
+    systems: list; heads: list; lines: list; dets: list; width: int = 0; height: int = 0
+    keys: list = field(default_factory=list); meters: dict = field(default_factory=dict)
+
+def read_page(gray, dets, supported=False):
+    ink, Y = layout(gray, dets, supported); H = heads(ink, Y, dets)
+    return Page(Y, H, octave_lines(ink, Y, dets, H), dets, ink.w, ink.h)
+
+def name_all(pages):
+    """Fill in clef, step, alteration, octave and MIDI pitch of every head, with what carries over from page to page."""
+    pages = [p for p in pages if p.systems]; G = [signs(p.systems, p.dets) for p in pages]
+    L = [(sy, g[1].get(i, [])) for p, g in zip(pages, G) for i, sy in enumerate(p.systems)]
+    if not L: return
+    T = key_timeline(L); held_clef = {}; carry = False; k = 0
+    for p, (clefs, _, meters) in zip(pages, G):
+        Y, H, D = p.systems, p.heads, p.dets; p.lines, carry = settle(p.lines, Y, carry); lines = p.lines; keys = p.keys = T[k:k + len(Y)]; k += len(Y); p.meters = meters
+        accs = accidentals(D, float(np.median([s.space for y in Y for s in y.staves]))) if Y else []; by = defaultdict(list)
+        for h in H: by[h.system, h.staff].append(h)
+        for i, sy in enumerate(Y):
+            for s in sy.staves:
+                hs = by[i, s.row]; sp = s.space; low = len(sy.staves) - 1 - s.row          # with a different number of staves, match from the bottom
+                C = sorted((x, n) for x, r, n, _ in clefs.get(i, []) if r == s.row); first = [c for c in C if c[0] < s.x0 + 6 * sp]
+                times = [(-1e9, first[0][1] if first else held_clef.get(low, 'F4' if low == 0 else 'G2'))] + [c for c in C if not (first and c == first[0])]
+                held_clef[low] = times[-1][1]
+                for h in hs: h.clef = [n for x, n in times if x <= h.x + .3 * sp][-1]; h.step = CLEF[h.clef] + h.pos; h.printed = None; h.shift = 0
+                mine = []
+                for a, x0, y, x1, conf in accs:
+                    if not s.x0 < x0 < s.x1 + sp: continue
+                    c = [(abs(h.y - y) / sp * 2 + max(0, h.x - h.w / 2 - x1) / sp * .22, j) for j, h in enumerate(hs) if h.x > x1 - .2 * sp and h.x - x1 < 4.5 * sp and abs(h.y - y) < .55 * sp]
+                    if c: mine.append((*min(c), -conf, a, x0, y))
+                for c, j, _, a, *_ in sorted(mine):
+                    if hs[j].printed is None: hs[j].printed = a
+                held, bar = {}, -1
+                for h in sorted(hs, key=lambda h: (h.bar, h.x)):
+                    if h.bar != bar: held, bar = {}, h.bar
+                    f = [v for x, v in keys[i] if x <= h.x][-1]; n = h.step % 7
+                    if h.printed is not None: held[h.step] = h.printed
+                    h.alter = held.get(h.step, 1 if n in SHARPS[:max(0, f)] else -1 if n in FLATS[:max(0, -f)] else 0)
+                for si, r, a, b, o, _ in lines:
+                    if (si, r) == (i, s.row):
+                        for h in hs:
+                            if a - .5 * sp < h.x < b + .3 * sp and (h.pos > -7 if o > 0 else h.pos < 7): h.shift = o
+                for h in hs: h.midi = 12 * (h.step // 7 + 1) + SEMI[h.step % 7] + h.alter + 12 * h.shift

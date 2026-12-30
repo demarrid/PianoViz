@@ -1,0 +1,3 @@
+weights/*.part* binary
+*.zip binary
+*.patch -text
