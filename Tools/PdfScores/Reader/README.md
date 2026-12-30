@@ -58,3 +58,5 @@ The local PyMuPDF package declares AGPL-3.0 or an Artifex commercial licence. It
 The project already has the C++ bridge in SheetMusicParser.cpp and PianoPerformCommandlet.cpp. Both files contain other ongoing work. The bridge is recorded separately in visual-import.patch against that local base to keep the reader checkpoint independent of unrelated edits. Do not reapply it to this working tree. A clean checkout of the older project base also needs the contemporary parser and performance code. The patch alone cannot supply those other changes. Use expand_test.py for the two meter tests in addition to test_reader.py.
 
 [Evaluation report](REPORT.md)
+
+[Pulse timing model, optional pickup inference, measured results and reproduction](PULSE.md)

@@ -103,7 +103,7 @@ void URecitalSettings::Refresh()
 	FPianoPreferences& Look = NM->Look;
 	const auto Apply = [NM](){ NM->ApplyPreferences(); };
 	NM->bTyping = Page == 4;
-	const auto Close = [HUD](){ HUD->ToggleSettings(); };
+	const auto CloseSettings = [HUD](){ HUD->ToggleSettings(); };
 
 	static const FSlateRoundedBoxBrush Base(Ink, 20.f, Line, 1.f);
 	static const FSlateRoundedBoxBrush Left(Panel, FVector4(19,0,0,19));
@@ -158,7 +158,7 @@ void URecitalSettings::Refresh()
 	auto Content = SNew(SVerticalBox);
 	Content->AddSlot().AutoHeight()[SNew(SHorizontalBox)
 		+SHorizontalBox::Slot().FillWidth(1)[Label(Pages[Page],30,Ivory)]
-		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("    Done    "),Close,{},true)]];
+		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("    Done    "),CloseSettings,{},true)]];
 	Content->AddSlot().AutoHeight().Padding(0,7,0,19)[TextLabel(Help[Page],12,Mist)];
 	Content->AddSlot().AutoHeight()[Rule()];
 	auto Body = SNew(SVerticalBox);
