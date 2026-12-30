@@ -200,7 +200,7 @@ def train():
         starts=np.cumsum([0]+[a.node_count for a in trees[:-1]]))
     print(len(Y),len(set(G)),weights.stat().st_size)
 
-def predict(X):
+def predict(X, weights=weights):
     with np.load(weights) as f:
         a=dict(f)
     starts=a['starts']

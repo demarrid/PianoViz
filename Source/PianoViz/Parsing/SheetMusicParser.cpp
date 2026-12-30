@@ -207,8 +207,9 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/Audiveris/Audiveris/Audiveris.exe"));
 	// Experimental, precomputed visual readings must never mix with Audiveris pages.
 	const bool bPulse = FParse::Param(FCommandLine::Get(), TEXT("PulseScore"));
-	const bool bVisual = bPulse || FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bPulse ? TEXT("_pulse") : bVisual ? TEXT("_visual") : TEXT("_pages"))));
+	const bool bJoint = FParse::Param(FCommandLine::Get(), TEXT("JointScore"));
+	const bool bVisual = bJoint || bPulse || FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bJoint ? TEXT("_joint") : bPulse ? TEXT("_pulse") : bVisual ? TEXT("_visual") : TEXT("_pages"))));
 	const auto PageFile = [&Root](int32 Page, const TCHAR* Extension) { return Root / FString::Printf(TEXT("%03d.%s"), Page, Extension); };
 	IFileManager& Files = IFileManager::Get();
 
@@ -218,7 +219,7 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	if (FFileHelper::LoadFileToString(CountText, *(Root / TEXT("count.txt")))) PageCount = FCString::Atoi(*CountText);
 	if (bVisual && (PageCount <= 0 || PageCount >= 99999))
 	{
-		ParseFailure.ErrorMessage = bPulse ? TEXT("Missing timing cache. Run Reader/pulse.py prepare after select_score.py.") : TEXT("Missing visual reading. Run Tools/PdfScores/Reader/read_score.py first.");
+		ParseFailure.ErrorMessage = bJoint ? TEXT("Missing joint cache. Run Reader/joint.py prepare after Pulse.") : bPulse ? TEXT("Missing timing cache. Run Reader/pulse.py prepare after select_score.py.") : TEXT("Missing visual reading. Run Tools/PdfScores/Reader/read_score.py first.");
 		return ParseFailure;
 	}
 	if (PageCount <= 0 || PageCount >= 99999)
