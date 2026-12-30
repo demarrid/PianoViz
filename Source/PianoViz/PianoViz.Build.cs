@@ -31,8 +31,12 @@ public class PianoViz : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"RenderCore", "RHI",
+			"RenderCore", "RHI", "MediaAssets", "ImageCore", "Json", "JsonUtilities",
 		});
+
+		// Windows draws the PDF pages in the sections panel.
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+			PublicSystemLibraries.AddRange(new[] { "runtimeobject.lib", "shcore.lib", "shlwapi.lib" });
 	}
 }
 

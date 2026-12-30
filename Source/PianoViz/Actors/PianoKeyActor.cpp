@@ -240,8 +240,15 @@ void APianoKeyActor::ApplyEmissive(const FLinearColor& Color, float Intensity)
 	KeyMID->SetScalarParameterValue(TEXT("EmissiveIntensity"), Intensity);
 }
 
-void APianoKeyActor::OnNoteOn(int32 Velocity, const FLinearColor& NoteCol)
+void APianoKeyActor::OnNoteOn(int32 Velocity, const FLinearColor& NoteCol, bool bEffects)
 {
+	if (!bEffects)
+	{
+		if (bIsPressed) OnNoteOff();
+		bIsPressed = true;
+		PressElapsed = 0.f;
+		return;
+	}
 	TopGlow->SetVisibility(true);
 	if (KeyMID) KeyMID->SetVectorParameterValue(TEXT("Color"), NoteCol * .4f);
 	PressLight->SetLightColor(NoteCol);

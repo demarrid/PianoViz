@@ -3,20 +3,27 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/Button.h"
+#include "Components/ComboBoxString.h"
 #include "Components/Slider.h"
+#include "Parsing/ScoreSection.h"
 #include "PianoVizTypes.h"
 #include "MainMenuWidget.generated.h"
 
 class UTextBlock;
-class UButton;
-class UComboBoxString;
 class USheetMusicWidget;
 class UNoteManagerSubsystem;
+class URecitalSettings;
+class URecitalSections;
+class UMediaPlayer;
+class UMediaTexture;
 
-class UButton;
-class UComboBoxString;
-class UTextBlock;
-class UPanelWidget;
+UCLASS()
+class UPianoDevicePicker : public UComboBoxString
+{
+	GENERATED_BODY()
+public:
+	explicit UPianoDevicePicker(const FObjectInitializer& Initializer);
+};
 
 /** Buttons that leave the keyboard alone, so Space always means play or pause. */
 UCLASS()
@@ -50,6 +57,24 @@ class PIANOVIZ_API UMainMenuWidget : public UUserWidget
 
 public:
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+	void ChooseMedia(bool bMatch);
+	void RemoveMedia();
+	void OpenMedia(const FString& Path, bool bMatch);
+	void ToggleCinema();
+	void ToggleSettings();
+	/** Show the panel that marks off virtual sheets and lists the saved ones. */
+	void ShowSections(bool bShow);
+	/** Pick a file. A long PDF goes to the sections panel, or any file when bSections is set. */
+	void ChooseScore(bool bSections, bool bTakes=false);
+	void ImportSection(const FScoreSection& Section);
+	bool IsImporting() const { return bImporting; }
+	/** What is open now, the bars its file has, and how many of them come before it. */
+	FScoreSection Loaded;
+	int32 LoadedBars = 0, LoadedCut = 0, LoadedNumber = 1;
+	FString MediaStatus;
+	float VideoOffset = 0.f;
+	bool HasMedia() const { return !MediaPath.IsEmpty(); }
 	virtual void NativeTick(const FGeometry& MyGeometry, float DeltaTime) override;
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
@@ -69,9 +94,6 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnStopRecord;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UButton> BtnRestart;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnPlayPause;
@@ -101,6 +123,12 @@ protected:
 	TObjectPtr<UButton> BtnFaster;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnStraight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnML;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnSheet;
 
 	UPROPERTY(Transient)
@@ -111,9 +139,6 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TxtReveal;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UButton> BtnStopPlayback;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnImportScore;
@@ -154,9 +179,6 @@ protected:
 	void OnPlayPauseClicked();
 
 	UFUNCTION()
-	void OnRestartClicked();
-
-	UFUNCTION()
 	void OnTimelineGrabbed();
 
 	UFUNCTION()
@@ -175,25 +197,70 @@ protected:
 	void OnFasterClicked();
 
 	UFUNCTION()
+	void OnStraightClicked();
+
+	UFUNCTION()
+	void OnMLClicked();
+
+	UFUNCTION()
 	void OnSheetClicked();
 
 	UFUNCTION()
 	void OnRevealClicked();
 
 	UFUNCTION()
-	void OnStopPlaybackClicked();
-
-	UFUNCTION()
 	void OnImportScoreClicked();
 	void ImportScore(const FString& Path);
+	UFUNCTION() void OnSectionsClicked();
 
 private:
+	UFUNCTION() void OnCinemaClicked();
+	UFUNCTION() void OnSaveClicked();
+	UFUNCTION() void OnPresetsClicked();
+	UFUNCTION() void OnShortcutsClicked();
+	UFUNCTION() void OnLoopClicked();
+	void OpenPage(int32 Index);
+#if !UE_BUILD_SHIPPING
+	void ProbeControls();
+#endif
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnSave;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnPresets;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnKeys;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnLoop;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtLoop;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtPiece;
+	double SavedUntil = 0.;
+	UFUNCTION() void OnSettingsClicked();
+	void ShowMovie(const FString& Path, bool bMatched);
+	void SyncMovie(UNoteManagerSubsystem& NM);
+	void UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& Geometry);
+
+	UPROPERTY(Transient) TObjectPtr<UWidget> Header;
+	UPROPERTY(Transient) TObjectPtr<UWidget> Transport;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnCinema;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnSettings;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtCinema;
+	UPROPERTY(Transient) TObjectPtr<URecitalSettings> Preferences;
+	UPROPERTY(Transient) TObjectPtr<URecitalSections> Sections;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnSections;
+	bool bImporting = false;
+	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> Movie;
+	UPROPERTY(Transient) TObjectPtr<UMediaTexture> Frames;
+	FVector2D LastMouse = FVector2D::ZeroVector;
+	double LastMotion = 0., LastSeek = -1., LastVideoTime = -1.;
+	bool bPerformanceMovie = false;
+	bool bCursorHidden = false;
+	TWeakObjectPtr<class UGameViewportClient> SuppressedViewport;
+	void SuppressPracticeView(bool bSuppress);
+	FString MediaPath;
+	int32 MediaJob = 0;
 	/** Builds the whole HUD widget tree in C++. */
 	void BuildUI();
 	void UpdateTransport(UNoteManagerSubsystem& NM);
 	/** True while the user holds the timeline, so that updates do not fight the mouse. */
 	bool bGrabbed = false;
 	bool bWasPlaying = false;
+	int32 SelectedPerformance = -1;
 	/** Creates a styled button with a text label and returns it. */
 	UButton* MakeButton(const FString& Label, UTextBlock** OutLabel = nullptr);
 

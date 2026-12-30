@@ -45,3 +45,26 @@ M_Strike draws the contact flare, drifting light and sparks from each note's clo
 The keyboard still uses M_LightRibbon for its own light strips.
 To rebuild only these three roll materials after editing their HLSL in Tools/PianoRender,
 use the commandlet above with `-RollOnly` in place of `-BounceOnly`.
+
+## Rendered cinematic scenes
+
+The four original sets in `Tools/Cinematic/bake_scenes.py` are procedural 3D geometry in meters. Blender Cycles uses OptiX where available. It traces direct and indirect lighting, diffuse color bleeding, ambient occlusion, reflections, soft shadows and contact shadows. The materials include subsurface keytops, variable roughness, wood grain, lacquer, and metallic inlays. The sets use volume scattering for haze, a physical depth of field, glare and AgX tone mapping. The delivered textures are display-referred sRGB, with lighting already baked. F6 changes the practice scene only.
+
+`Content/RecitalScenes` contains 320 × 180 menu previews and compressed 2560 × 1440 scene assets. The PV01 header precedes a little-endian uncompressed byte count and zlib stream. The stream stores the width, height, BGRA rest frame and 88 projected key rectangles in MIDI order, each followed by two signed 16-bit RGB differences from the rest pose. Rendering widely separated pitches together reduces bake time. At runtime the actor's press fraction blends the two poses with rest. Only the affected rectangle is uploaded. Overlapping key shadows are approximate. A digital spline moves the entire image including the keys. A camera move with parallax needs new projections and lighting.
+
+### Rebuild one set
+
+Use an isolated Python 3.11 environment with `bpy==4.5.3`, `numpy==1.26.4` and Pillow. The game has no Blender dependency. From the project root with that environment active, use the following PowerShell commands. Keep the full-size render and thumbnail output folders separate.
+
+```powershell
+$py = (Get-Command python).Source
+$set = 'StageGrand' # HomeGrand, HomeUpright or GrandLibrary
+foreach ($argsLine in @("$set Saved/RecitalBake 2560 40 --keys","$set Saved/RecitalThumbs 320 24")) {
+    $job = Start-Process -FilePath $py -ArgumentList "Tools/Cinematic/bake_scenes.py $argsLine" -WindowStyle Hidden -PassThru -Wait
+    if ($job.ExitCode) { throw "Bake failed for $set" }
+}
+Copy-Item "Saved/RecitalBake/$set.pvrender","Saved/RecitalThumbs/$set.png" -Destination Content/RecitalScenes
+python Tools/Cinematic/verify_scenes.py
+```
+
+After a Development Editor build, run `./Tools/Cinematic/Test-Scenes.ps1` with Unreal Editor closed. The script captures the four scenes offscreen, checks the ribbon log, compares idle, held and released frames, and checks both poses of every key. The checks use NumPy and Pillow. For individual runs use `-PianoDiagnostic -RenderOffscreen -game -ProbeScene=1` through `4`. Add `-ProbeSettings=3` to inspect the picker or `-ProbeMotion` for the moving view.

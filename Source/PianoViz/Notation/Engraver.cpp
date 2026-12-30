@@ -1003,6 +1003,7 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 					{
 						FSheetNote Item = Value;
 						Item.Pitch = Note->Pitch; Item.Hand = Note->Hand;
+						Item.Stroke = Note->Stroke;
 						Item.At = Note->Beat; Item.AtEnd = Note->Beat + Note->Length;
 						Item.bContinued = bContinued;
 						Item.bTie = Stop < To - 1e-3;

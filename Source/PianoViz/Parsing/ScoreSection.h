@@ -1,0 +1,46 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "ScoreSection.generated.h"
+
+struct FParsedScore;
+
+/**
+ * A virtual sheet: part of an imported file that opens as a piece of its own, such as one
+ * étude from a book. It refers to the file and holds no music itself.
+ */
+USTRUCT()
+struct FScoreSection
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString Title;
+	UPROPERTY() FString Source;
+
+	/** PDF pages from 1, both included. 0 leaves that end open. */
+	UPROPERTY() int32 FirstPage = 0;
+	UPROPERTY() int32 LastPage = 0;
+	/** Where to start on the first page and stop on the last, as a share of the page height. */
+	UPROPERTY() float StartAt = 0.f;
+	UPROPERTY() float EndAt = 1.f;
+
+	/** Bars of a MIDI or MusicXML file from 1, both included. 0 leaves that end open. */
+	UPROPERTY() int32 FirstBar = 0;
+	UPROPERTY() int32 LastBar = 0;
+
+	bool IsPdf() const;
+	/** The title, or the file name for a whole score. */
+	FString GetName() const;
+	/** "s139, pages 29-39" */
+	FString Describe() const;
+
+	/** Every saved sheet on this machine, in the order they were made. */
+	static TArray<FScoreSection> LoadAll();
+	static bool SaveAll(const TArray<FScoreSection>& Sheets);
+};
+
+/**
+ * Keep the bars from First up to but not including End, and move them to the beginning.
+ * Tempo, dynamics, pedals and controllers already in force carry into the first bar.
+ */
+void CutScore(FParsedScore& Score, int32 First, int32 End);

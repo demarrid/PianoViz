@@ -1,11 +1,17 @@
 #include "Parsing/SheetMusicParser.h"
+#include "Parsing/RhythmDecoder.h"
 #include "Parsing/RhythmRepair.h"
+
+#include "Notation/Engraver.h"
 
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformMemory.h"
+#include "Async/ParallelFor.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Misc/SecureHash.h"
 #include "XmlFile.h"
 #include "XmlNode.h"
@@ -18,7 +24,73 @@
 
 namespace
 {
-FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized);
+FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, TArray<int32>* FirstBars = nullptr);
+
+/**
+ * The number of bars above a height on a recognized page, counting whole systems.
+ * A system belongs to the side that holds its middle.
+ */
+int32 BarsAbove(const FXmlNode* Root, double Share)
+{
+	const auto Number = [](const FXmlNode* Node, std::initializer_list<const TCHAR*> Tags)
+	{
+		for (const TCHAR* Tag : Tags) Node = Node ? Node->FindChildNode(Tag) : nullptr;
+		return Node ? FCString::Atod(*Node->GetContent()) : 0.;
+	};
+	const FXmlNode* Page = Root->FindChildNode(TEXT("defaults"));
+	Page = Page ? Page->FindChildNode(TEXT("page-layout")) : nullptr;
+	// Audiveris adds the margins around the scanned page. Its distances start at the scan itself.
+	const double Height = Number(Page, {TEXT("page-height")}) - Number(Page, {TEXT("page-margins"), TEXT("top-margin")})
+		- Number(Page, {TEXT("page-margins"), TEXT("bottom-margin")});
+	if (Height <= 0.) return 0;
+
+	struct FLine { int32 Bar; double Gap, Tall; };
+	TArray<FLine> Lines;
+	int32 Count = 0;
+	for (const FXmlNode* Part : Root->GetChildrenNodes())
+	{
+		if (Part->GetTag() != TEXT("part")) continue;
+		int32 Bar = 0, Staves = 1;
+		bool bHidden = false;
+		for (const FXmlNode* Measure : Part->GetChildrenNodes())
+		{
+			if (Measure->GetTag() != TEXT("measure")) continue;
+			for (const FXmlNode* Child : Measure->GetChildrenNodes())
+			{
+				if (Child->GetTag() != TEXT("attributes")) continue;
+				if (Child->FindChildNode(TEXT("staves"))) Staves = FMath::Clamp((int32)Number(Child, {TEXT("staves")}), 1, 4);
+				if (const FXmlNode* Details = Child->FindChildNode(TEXT("staff-details")))
+					bHidden = Details->GetAttribute(TEXT("print-object")) == TEXT("no");
+			}
+			const FXmlNode* Print = Measure->FindChildNode(TEXT("print"));
+			if (Bar == 0 || (Print && Print->GetAttribute(TEXT("new-system")) == TEXT("yes")))
+			{
+				FLine* Line = Lines.FindByPredicate([Bar](const FLine& L) { return L.Bar == Bar; });
+				if (!Line) Line = &Lines.Add_GetRef({Bar, 0., 0.});
+				// A part that is not printed on this system takes no room.
+				if (!bHidden)
+				{
+					Line->Gap = FMath::Max(Line->Gap, Number(Print, {TEXT("system-layout"), Bar ? TEXT("system-distance") : TEXT("top-system-distance")}));
+					Line->Tall += 40. * Staves;
+					if (Print)
+						for (const FXmlNode* Staff : Print->GetChildrenNodes())
+							if (Staff->GetTag() == TEXT("staff-layout")) Line->Tall += Number(Staff, {TEXT("staff-distance")});
+				}
+			}
+			++Bar;
+		}
+		Count = FMath::Max(Count, Bar);
+	}
+	Lines.Sort([](const FLine& A, const FLine& B) { return A.Bar < B.Bar; });
+	double Y = 0.;
+	for (const FLine& Line : Lines)
+	{
+		Y += Line.Gap;
+		if (Y + Line.Tall / 2 >= Share * Height) return Line.Bar;
+		Y += Line.Tall;
+	}
+	return Count;
+}
 
 // Keep the documents alive while their roots are merged. An interrupted export
 // can leave truncated XML, which must be retried just like a missing file.
@@ -122,8 +194,9 @@ int32 FittingDpi(const FString& Log, int32 Dpi)
  * Every page is read by a separate process. Pages are then independent: several
  * are read at once, and a page that Audiveris fails on does not lose the others.
  */
-FParsedScore RecognizePdf(const FString& Path, const USheetMusicParser::FProgress& Progress)
+FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser::FProgress& Progress)
 {
+	const FString& Path = Section.Source;
 	FParsedScore Error;
 	const FMD5Hash Hash = FMD5Hash::HashFile(*Path);
 	if (!Hash.IsValid())
@@ -132,7 +205,9 @@ FParsedScore RecognizePdf(const FString& Path, const USheetMusicParser::FProgres
 		return Error;
 	}
 	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/Audiveris/Audiveris/Audiveris.exe"));
-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + TEXT("_pages")));
+	// Experimental, precomputed visual readings must never mix with Audiveris pages.
+	const bool bVisual = FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bVisual ? TEXT("_visual") : TEXT("_pages"))));
 	const auto PageFile = [&Root](int32 Page, const TCHAR* Extension) { return Root / FString::Printf(TEXT("%03d.%s"), Page, Extension); };
 	IFileManager& Files = IFileManager::Get();
 
@@ -140,6 +215,11 @@ FParsedScore RecognizePdf(const FString& Path, const USheetMusicParser::FProgres
 	int32 PageCount = 0;
 	FString CountText;
 	if (FFileHelper::LoadFileToString(CountText, *(Root / TEXT("count.txt")))) PageCount = FCString::Atoi(*CountText);
+	if (bVisual && (PageCount <= 0 || PageCount >= 99999))
+	{
+		Error.ErrorMessage = TEXT("Missing visual reading. Run Tools/PdfScores/Reader/read_score.py first.");
+		return Error;
+	}
 	if (PageCount <= 0 || PageCount >= 99999)
 	{
 		PageCount = 0;
@@ -179,6 +259,15 @@ FParsedScore RecognizePdf(const FString& Path, const USheetMusicParser::FProgres
 		FFileHelper::SaveStringToFile(FString::FromInt(PageCount), *(Root / TEXT("count.txt")));
 	}
 
+	const int32 FirstPage = FMath::Max(Section.FirstPage, 1);
+	const int32 LastPage = Section.LastPage > 0 ? FMath::Min(Section.LastPage, PageCount) : PageCount;
+	const int32 Wanted = LastPage - FirstPage + 1;
+	if (Wanted <= 0)
+	{
+		Error.ErrorMessage = FString::Printf(TEXT("This PDF has %d pages. The section starts on page %d."), PageCount, FirstPage);
+		return Error;
+	}
+
 	const auto MovementFile = [&PageFile](int32 Page, int32 Movement)
 	{
 		return PageFile(Page, Movement == 1 ? TEXT("musicxml") : *FString::Printf(TEXT("%d.musicxml"), Movement));
@@ -187,11 +276,21 @@ FParsedScore RecognizePdf(const FString& Path, const USheetMusicParser::FProgres
 	Pages.SetNum(PageCount);
 	TArray<int32> Waiting;
 	TSet<int32> Retry, MainStavesOnly, NoStaves;
-	for (int32 Page = 1; Page <= PageCount; ++Page)
+	for (int32 Page = FirstPage; Page <= LastPage; ++Page)
 	{
 		TArray<FString> Cached;
 		for (int32 k = 1; FPaths::FileExists(MovementFile(Page, k)); ++k) Cached.Add(MovementFile(Page, k));
 		FPdfPage& Read = Pages[Page - 1];
+		if (bVisual)
+		{
+			if (Cached.Num() != 1 || !Read.Load(Cached) || !Read.Pitches)
+			{
+				Error.ErrorMessage = FString::Printf(TEXT("Invalid visual reading on page %d."), Page);
+				return Error;
+			}
+			UE_LOG(LogTemp, Display, TEXT("Visual page %d: %d bars, %d heads"), Page, Read.Bars, Read.Pitches);
+			continue;
+		}
 		if (Read.Load(Cached))
 		{
 			const bool bTryLarger = Read.bTryLarger && !FPaths::FileExists(PageFile(Page, TEXT("checked")));
@@ -220,8 +319,8 @@ FParsedScore RecognizePdf(const FString& Path, const USheetMusicParser::FProgres
 	TArray<FPageJob> Running;
 	TMap<int32, int32> PageDpi;               // pages with their own resolution
 	int32 SharedDpi = 300;                    // for the rest of the book
-	int32 Done = PageCount - Waiting.Num();
-	if (Progress) Progress(Done, PageCount);
+	int32 Done = Wanted - Waiting.Num();
+	if (Progress) Progress(Done, Wanted);
 	while (!Waiting.IsEmpty() || !Running.IsEmpty())
 	{
 		if (IsEngineExitRequested()) Waiting.Reset();
@@ -362,26 +461,46 @@ FParsedScore RecognizePdf(const FString& Path, const USheetMusicParser::FProgres
 			Files.DeleteDirectory(*Job.Folder, false, true);
 			Running.RemoveAt(i);
 			++Done;
-			if (Progress) Progress(Done, PageCount);
+			if (Progress) Progress(Done, Wanted);
 		}
 	}
 	if (IsEngineExitRequested()) return Error;
 
 	TArray<const FXmlNode*> Roots;
+	TArray<int32> RootPages;
 	TArray<FString> Lost, Skipped;
-	for (int32 Page = 1; Page <= PageCount; ++Page)
+	for (int32 Page = FirstPage; Page <= LastPage; ++Page)
 	{
 		const FPdfPage& Read = Pages[Page - 1];
 		if (Read.Documents.IsEmpty() || Read.bMissingStart)
 			(NoStaves.Contains(Page) ? Skipped : Lost).Add(FString::FromInt(Page));
-		for (const auto& Xml : Read.Documents) Roots.Add(Xml->GetRootNode());
+		for (const auto& Xml : Read.Documents) { Roots.Add(Xml->GetRootNode()); RootPages.Add(Page); }
 	}
 	if (Roots.IsEmpty())
 	{
 		Error.ErrorMessage = TEXT("Could not read this PDF. Try a clearer scan or MusicXML.");
 		return Error;
 	}
-	FParsedScore Result = ParsePages(Roots, true);
+	TArray<int32> FirstBars;
+	FParsedScore Result = ParsePages(Roots, !bVisual && !FParse::Param(FCommandLine::Get(), TEXT("PdfRaw")), &FirstBars);
+	if (Result.bSuccess)
+	{
+		const auto BarAt = [&](int32 Page, double Share)
+		{
+			const int32 Bars = (int32)Result.Written.Bars.size();
+			for (int32 i = 0; i < Roots.Num(); ++i)
+			{
+				if (RootPages[i] < Page) continue;
+				if (RootPages[i] > Page) return FirstBars[i];
+				const int32 End = FirstBars.IsValidIndex(i + 1) ? FirstBars[i + 1] : Bars;
+				const int32 Bar = FirstBars[i] + BarsAbove(Roots[i], Share);
+				if (Bar < End) return Bar;
+			}
+			return Bars;
+		};
+		CutScore(Result, Section.StartAt > 0.f ? BarAt(FirstPage, Section.StartAt) : 0,
+			Section.EndAt < 1.f ? BarAt(LastPage, Section.EndAt) : MAX_int32);
+	}
 	if (!Lost.IsEmpty())
 		Result.Warning = FString::Printf(TEXT("Incomplete %s %s. Import again to retry."),
 			Lost.Num() == 1 ? TEXT("page") : TEXT("pages"), *FString::Join(Lost, TEXT(", ")));
@@ -454,19 +573,34 @@ FParsedScore USheetMusicParser::ParseFile(const FString& AbsoluteFilePath)
 
 FParsedScore USheetMusicParser::ParseFileWithProgress(const FString& AbsoluteFilePath, const FProgress& Progress)
 {
-	const FString Ext = FPaths::GetExtension(AbsoluteFilePath).ToLower();
+	FScoreSection Whole;
+	Whole.Source = AbsoluteFilePath;
+	return ParseSection(Whole, Progress);
+}
 
-	if (Ext == TEXT("pdf")) return RecognizePdf(AbsoluteFilePath, Progress);
-	if (Ext == TEXT("mid") || Ext == TEXT("midi"))
-	{
-		return ParseMidiFile(AbsoluteFilePath);
-	}
-	if (Ext == TEXT("xml") || Ext == TEXT("musicxml") || Ext == TEXT("mxl"))
-	{
-		return ParseMusicXml(AbsoluteFilePath);
-	}
-
+FParsedScore USheetMusicParser::ParseSection(const FScoreSection& Section, const FProgress& Progress)
+{
+	const FString& Path = Section.Source;
+	const FString Ext = FPaths::GetExtension(Path).ToLower();
 	FParsedScore Out;
+	if (!FPaths::FileExists(Path))
+	{
+		Out.ErrorMessage = FString::Printf(TEXT("Cannot find %s. It may have been moved or renamed."), *Path);
+		return Out;
+	}
+
+	if (Ext == TEXT("pdf")) return RecognizePdf(Section, Progress);
+	const bool bMidi = Ext == TEXT("mid") || Ext == TEXT("midi");
+	if (bMidi || Ext == TEXT("xml") || Ext == TEXT("musicxml") || Ext == TEXT("mxl"))
+	{
+		Out = bMidi ? ParseMidiFile(Path) : ParseMusicXml(Path);
+		if (!Out.bSuccess) return Out;
+		Out.SourceBars = (int32)Out.Written.Bars.size();
+		Out.FirstNumber = Engraver::BarNumber(Out.Written.Bars, 0);
+		CutScore(Out, FMath::Max(Section.FirstBar, 1) - 1, Section.LastBar > 0 ? Section.LastBar : MAX_int32);
+		return Out;
+	}
+
 	Out.ErrorMessage = FString::Printf(
 		TEXT("Unsupported extension '.%s'. Use PDF, MIDI or MusicXML."), *Ext);
 	return Out;
@@ -868,8 +1002,43 @@ void FinishHands(TArray<TInBar<Performer::FNote>>& Notes, const std::vector<int>
 	}
 }
 
+/** A printed note value in quarter notes, without its dots. */
+double PrintedValue(const FString& Type)
+{
+	static const TMap<FString, double> Values = {{TEXT("breve"), 8.}, {TEXT("whole"), 4.}, {TEXT("half"), 2.}, {TEXT("quarter"), 1.},
+		{TEXT("eighth"), .5}, {TEXT("16th"), .25}, {TEXT("32nd"), .125}, {TEXT("64th"), .0625}, {TEXT("128th"), .03125}, {TEXT("256th"), .015625}};
+	const double* Value = Values.Find(Type);
+	return Value ? *Value : 0.;
+}
+
+/** Decides when the chords of recognized bars are played. */
+void FindRhythm(std::vector<Rhythm::FBar>& Bars)
+{
+	Rhythm::FDecoder Decoder;
+	TArray<uint8> Model;
+	const FString ModelPath = FPaths::ProjectDir() / TEXT("Tools/PdfScores/rhythm-model.bin");
+	if (!FFileHelper::LoadFileToArray(Model, *ModelPath) || !Decoder.Load(Model.GetData(), (size_t)Model.Num()))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("No rhythm model at %s. Using the simpler repair."), *ModelPath);
+		Rhythm::Repair(Bars);
+		return;
+	}
+	TArray<uint8> Decoded;
+	Decoded.SetNumZeroed((int32)Bars.size());
+	const std::vector<double> Lengths = Rhythm::FDecoder::Lengths(Bars);
+	std::vector<Rhythm::FDecoder::FWeights> Weights(Bars.size());
+	ParallelFor((int32)Bars.size(), [&](int32 i) { Weights[i] = Decoder.Weigh(Bars[i], Lengths); });
+	Rhythm::FDecoder::FindMeters(Bars, Weights, Lengths);
+	ParallelFor((int32)Bars.size(), [&](int32 i) { Decoded[i] = Decoder.Decode(Bars[i]); });
+	// Empty bars, and bars crowded beyond the model's reach.
+	std::vector<Rhythm::FBar> Others;
+	for (int32 i = 0; i < Decoded.Num(); ++i) if (!Decoded[i]) Others.push_back(Bars[i]);
+	Rhythm::Repair(Others);
+	for (int32 i = 0, k = 0; i < Decoded.Num(); ++i) if (!Decoded[i]) Bars[i] = Others[k++];
+}
+
 /** Reads one score that may be split over several files, such as the pages of a PDF. */
-FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized)
+FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, TArray<int32>* FirstBars)
 {
 	FParsedScore Out;
 	Out.BPM = 120.f;
@@ -908,6 +1077,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized)
 	for (const FXmlNode* ScoreRoot : Roots)
 	{
 	const int32 FirstMeasure = MeasureLengths.Num();
+	if (FirstBars) FirstBars->Add(FirstMeasure);
 	TMap<FString, int32> FirstPartBars;
 
 	// Instruments. Audiveris labels any stray single staff "Voice". Without words
@@ -1024,6 +1194,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized)
 					{
 						BeatType = FMath::Clamp(FCString::Atoi(*ChildText(Time, TEXT("beat-type"))), 1, 32);
 						Meter = FCString::Atoi(*ChildText(Time, TEXT("beats"))) * 4. / BeatType;
+						if (bRecognized && Meter > 0.) Seen[MeasureIndex].Printed = Meter;
 					}
 					if (const FXmlNode* Transpose = Child->FindChildNode(TEXT("transpose")))
 						Info.Transpose = FCString::Atoi(*ChildText(Transpose, TEXT("chromatic")))
@@ -1177,6 +1348,12 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized)
 					{
 						Rhythm::FChord Chord;
 						Chord.X = FCString::Atod(*Child->GetAttribute(TEXT("default-x")));
+						Chord.bPlaced = !Child->GetAttribute(TEXT("default-x")).IsEmpty() && Child->GetAttribute(TEXT("print-object")) != TEXT("no")
+							&& !Child->FindChildNode(TEXT("cue"));
+						Chord.Type = PrintedValue(ChildText(Child, TEXT("type")));
+						for (const FXmlNode* Dot : Child->GetChildrenNodes()) Chord.Dots += Dot->GetTag() == TEXT("dot");
+						if (const FXmlNode* Rest = Child->FindChildNode(TEXT("rest")))
+							Chord.bWhole = Rest->GetAttribute(TEXT("measure")) == TEXT("yes") || Chord.Type <= 0.;
 						Chord.Onset = ChordStart;
 						Chord.Length = DurationBeats;
 						Chord.Voice = Info.Source * 100 + FCString::Atoi(*ChildText(Child, TEXT("voice")));
@@ -1189,7 +1366,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized)
 						for (const FXmlNode* Beam : Child->GetChildrenNodes())
 						{
 							if (Beam->GetTag() != TEXT("beam") || Beam->GetAttribute(TEXT("number")) != TEXT("1")) continue;
-							if (Beam->GetContent().TrimStartAndEnd() == TEXT("begin")) OpenBeams.Add(Chord.Voice, Info.Source * 100000 + ++BeamCount);
+							if (Beam->GetContent().TrimStartAndEnd() == TEXT("begin") || !OpenBeams.Contains(Chord.Voice)) OpenBeams.Add(Chord.Voice, Info.Source * 100000 + ++BeamCount);
 							if (const int32* Open = OpenBeams.Find(Chord.Voice)) Chord.Beam = *Open;
 							if (Beam->GetContent().TrimStartAndEnd() == TEXT("end")) OpenBeams.Remove(Chord.Voice);
 						}
@@ -1250,6 +1427,13 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized)
 							else
 							{
 								StaffNumber = (MidiNote < 60) ? 1 : 0;
+							}
+
+							if (ChordIndex != INDEX_NONE)
+							{
+								Rhythm::FChord& Chord = Seen[MeasureIndex].Chords[ChordIndex];
+								Chord.MeanPitch = (Chord.MeanPitch * Chord.Pitches + MidiNote) / (Chord.Pitches + 1);
+								++Chord.Pitches;
 							}
 
 							Performer::FNote Note;
@@ -1366,7 +1550,8 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized)
 		Seen.resize(MeasureLengths.Num());
 		for (int32 i = 0; i < MeasureLengths.Num(); ++i) Seen[i].Length = MeasureLengths[i];
 		const std::vector<Rhythm::FBar> Read = Seen;
-		Rhythm::Repair(Seen);
+		if (FParse::Param(FCommandLine::Get(), TEXT("PdfRulesOnly"))) Rhythm::Repair(Seen);
+		else FindRhythm(Seen);
 		// A marking moves with the chord it was read at.
 		const auto Move = [&Read, &Seen](double Beat, int32 Bar, int32 Voice = INDEX_NONE)
 		{

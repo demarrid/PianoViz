@@ -40,7 +40,7 @@ public:
 	 * @param Struck    Seconds since the key went down, negative before that
 	 * @param Released  Seconds since the key came up, negative before that
 	 */
-	void Place(float BottomZ, float TopZ, float Struck, float Released);
+	void Place(float BottomZ, float TopZ, float Struck, float Released, bool bSparks, bool bBounce, bool bRibbon, float SparkLevel, float Tail);
 
 	/** Hide until the next Assign. */
 	void Retire();

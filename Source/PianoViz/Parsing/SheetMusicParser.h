@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "PianoVizTypes.h"
+#include "Parsing/ScoreSection.h"
 #include "Performance/ScorePerformer.h"
 #include "SheetMusicParser.generated.h"
 
@@ -40,6 +41,12 @@ struct PIANOVIZ_API FParsedScore
 	std::vector<Performer::FBeatPoint> MidiClock;
 	/** False when Written.Bars holds no real key signature. */
 	bool bKeyKnown = true;
+
+	/** Bars in the pages or file that were read, and how many of them come before this section. */
+	int32 SourceBars = 0;
+	int32 CutBars = 0;
+	/** The number printed at the first bar that was read. 0 when it is a pickup. */
+	int32 FirstNumber = 1;
 };
 
 /**
@@ -67,6 +74,9 @@ public:
 	/** Pages finished and pages in total. Called on the thread that parses. */
 	using FProgress = TFunction<void(int32 Done, int32 Total)>;
 	static FParsedScore ParseFileWithProgress(const FString& AbsoluteFilePath, const FProgress& Progress);
+
+	/** Parse part of a file. Only the pages of the section are recognized. */
+	static FParsedScore ParseSection(const FScoreSection& Section, const FProgress& Progress);
 
 	/** Parse a Standard MIDI File directly. */
 	UFUNCTION(BlueprintCallable, Category = "PianoViz|Parsing")

@@ -1,13 +1,21 @@
 # Felt for PianoViz
 
-Import a PDF or uncompressed MusicXML score in PianoViz and press **Play**. The performer reads the complete score before playback. It uses the melody, bass, harmony, meter, rests and slurs to shape each phrase. The host queues up to a second of events ahead and places notes within the device buffer. Live keys skip that queue.
+Import a PDF or uncompressed MusicXML score in PianoViz and press **Play**. The performer reads the complete score before playback. It uses the melody, bass, harmony, meter, rests and slurs to shape each phrase. The host queues about 0.4 seconds of events ahead and places notes within the device buffer. Live keys skip that queue.
 
-Imported Standard MIDI Files and recordings bypass score interpretation. The same instrument plays their events. MIDI import handles format 0 and 1 with ticks per quarter note, including velocity, channel, programs, tempo changes, control changes and pitch bend. Pressure, SysEx and SMPTE timing are unsupported. The live device records keys and the three piano pedals.
+Choose **Straight** or **ML** in the top bar or press **B**. Both use the same Felt VST3. MIDI import handles format 0 and 1 with ticks per quarter note, including velocity, channel, programs, tempo changes, control changes and pitch bend. Pressure, SysEx and SMPTE timing are unsupported. The live device records keys and the three piano pedals.
+
+## Playback modes
+
+**Straight** preserves the source order of simultaneous MIDI events and the original timestamps, velocities, channels, programs, bends and pedals. For sheet music without recorded timing, it integrates explicit tempo changes and uses written note lengths, dynamics and controllers. Untimed grace notes take one eighth of a quarter note each. Unisons on the same channel sound once.
+
+**ML** uses the score interpreter for notation, then fits a two-component Gaussian mixture to the attacks in the piece. For MIDI and recordings it fits the same model directly to the existing events. The features are register relative to the piece, chord position, relative duration and voice continuity. The inferred melodic weight shapes the velocity balance and timing of arrivals. Precisely aligned MIDI gets more phrase shaping and a small spread between fingers of simultaneous chords. A shared tempo map retimes notes, controllers and the visual playhead together.
+
+The model runs locally at load time, without a download or a training collection. Both versions stay in memory so seeking, restarting and switching back reproduce the same performance. The sheet in ML mode is transcribed from the performed attacks. Drawn rhythms snap to the staff grid and highlights keep the actual attack and release times.
 
 ## Interpretation
 
 * The performer reads dynamic marks, crescendos and diminuendos, slurs, accents, tenuto, staccato, ties, ornaments, rolled chords, tremolo, grace notes, pedal changes, tempo changes and fermatas. It understands common words including *rit.*, *accel.*, *una corda*, *tre corde*, *pizz.*, *arco* and *senza vibrato*.
-* The Unreal console variables `piano.Humanize` (0 to 1) and `piano.Expression` (0 to 2) default to 1. Start playback again after changing them. Setting both to 0 keeps explicit markings while disabling extra timing variation and phrase shaping.
+* The Unreal console variables `piano.Humanize` (0 to 1) and `piano.Expression` (0 to 2) default to 1. Adjust **Human touch** and **Phrase expression** under Settings, then restart ML playback from the beginning to apply them. Clear any video match first. Straight ignores these settings. Setting both to 0 keeps explicit markings while disabling extra timing variation and phrase shaping.
 * The sheet cursor follows the playback tempo map. When score recognition supplies no tempo, playback starts at 120 quarter notes per minute. The game reserves MIDI channel 1 for live notes during score playback and channel 10 for drums. Up to 14 written parts can have separate channels. Additional parts share channels.
 * The score interpreter lives in PianoViz. Loading the VST3 by itself gives a MIDI instrument. It has no notation input or editor.
 
@@ -43,13 +51,13 @@ python .\Instrument\MakeBank.py .\Intermediate\FeltNotes
 .\Instrument\Bin\PianoHost.exe --check
 ```
 
-After building the Unreal module, run `python .\Instrument\Tests\Verify.py --cached` with NumPy installed. Omit `--cached` to check just the two fixtures. These tests run the score commandlet and real VST3 without opening a playback device. The fixtures exercise articulation, technique changes, controller order, tempo and MIDI replay.
+After building the Unreal module, run `python .\Instrument\Tests\Verify.py --cached` with NumPy installed. Omit `--cached` to check the fixtures and repeated-chord exercise. These tests run the score commandlet and real VST3 without opening a playback device. The fixtures exercise articulation, technique changes, controller order, tempo and MIDI replay.
 
-To render your own file, set `$score` to its absolute path. Run the commands in a background shell. The host writes stereo 48 kHz, 24-bit PCM.
+Add `-ML` or `-Straight` to select the offline mode. Without a switch the commandlet uses ML for notation and Straight for MIDI, independent of the game setting. To render your own file, set `$score` to its absolute path. Run the commands in a background shell. The host writes stereo 48 kHz, 24-bit PCM.
 
 ```powershell
 $engine = Join-Path $HOME 'Epic Games\UE_5.9\Engine'
-& "$engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\PianoViz.uproject" -run=PianoPerform "-Score=$score" "-Out=$PWD\Saved\take.txt" -Seed=1 -nullrhi -unattended -nosound -nosplash
+& "$engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\PianoViz.uproject" -run=PianoPerform "-Score=$score" "-Out=$PWD\Saved\take.txt" -ML -Seed=1 -nullrhi -unattended -nosound -nosplash -DisablePython
 if ($LASTEXITCODE) { throw 'Score interpretation failed' }
 .\Instrument\Bin\PianoHost.exe --render .\Saved\take.txt .\Saved\take.wav
 ```

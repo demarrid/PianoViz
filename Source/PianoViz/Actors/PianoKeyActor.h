@@ -36,7 +36,8 @@ public:
 	                   UMaterialInterface* InGlowMaterial,
 	                   UNiagaraSystem* InStrikeEffect);
 
-	void OnNoteOn(int32 Velocity, const FLinearColor& Color);
+	void OnNoteOn(int32 Velocity, const FLinearColor& Color, bool bEffects = true);
+	float GetPressFraction() const { return CurrentPressFraction; }
 	void OnNoteOff();
 
 	UFUNCTION(BlueprintPure, Category = "PianoViz")

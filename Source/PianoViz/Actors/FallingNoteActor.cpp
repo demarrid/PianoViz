@@ -88,12 +88,12 @@ void AFallingNoteActor::Assign(int32 InMidiNote, float InKeyboardZ, float InKeyX
 	SetActorHiddenInGame(false);
 }
 
-void AFallingNoteActor::Place(float BottomZ, float TopZ, float Struck, float Released)
+void AFallingNoteActor::Place(float BottomZ, float TopZ, float Struck, float Released, bool bSparks, bool bBounce, bool bRibbon, float SparkLevel, float Tail)
 {
 	const float Height = TopZ - BottomZ;
-	const bool bBar = Height > .5f;
+	const bool bBar = bRibbon && Height > .5f;
 	BarMesh->SetVisibility(bBar);
-	if (Bounce) Bounce->SetVisibility(bBar && BounceMID != nullptr);
+	if (Bounce) Bounce->SetVisibility(bBounce && bBar && BounceMID != nullptr);
 	if (bBar)
 	{
 		// The bar is a little narrower than its key. Pitch sets the depth so neighbours never fight.
@@ -103,12 +103,12 @@ void AFallingNoteActor::Place(float BottomZ, float TopZ, float Struck, float Rel
 	}
 
 	// Sparks belong to the strike. They end shortly after the key comes up.
-	const float Glow = Struck < 0.f ? 0.f : 1.f - FMath::Max(Released, 0.f) / .6f;
+	const float Glow = !bSparks || Struck < 0.f ? 0.f : 1.f - FMath::Max(Released, 0.f) / Tail;
 	Strike->SetVisibility(StrikeMID && Glow > 0.f);
 	if (StrikeMID && Glow > 0.f)
 	{
 		StrikeMID->SetScalarParameterValue(TEXT("Phase"), Struck);
-		StrikeMID->SetScalarParameterValue(TEXT("Strength"), FMath::Min(Glow, 1.f));
+		StrikeMID->SetScalarParameterValue(TEXT("Strength"), FMath::Min(Glow, 1.f) * SparkLevel);
 	}
 }
 
