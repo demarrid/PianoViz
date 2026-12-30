@@ -64,6 +64,13 @@ int32 UPianoPerformCommandlet::Main(const FString& Params)
 			Before += FString::Printf(TEXT("%.8f %d %d %d\n"), Event.Time, int32(Event.Status), int32(Event.Data1), int32(Event.Data2));
 		if (!FFileHelper::SaveStringToFile(Before, *BeforePath)) return 3;
 	}
+	if (FParse::Param(*Params, TEXT("StrokeAudit")) && Score.Performance.IsEmpty() && !bStraight)
+	{
+		Performer::FPerformanceCounts Counts;
+		Performer::Perform(Score.Written, Options, nullptr, &Counts);
+		UE_LOG(LogTemp, Display, TEXT("StrokeAudit written=%d unisons=%d strokes=%d close=%d"),
+			Counts.Written, Counts.Unisons, Counts.Strokes, Counts.CloseStrikes);
+	}
 	const auto Plan = FPlaybackPlan::Build(Score.Written, Score.Performance, Score.MidiClock, Score.BPM,
 		bML || (!bStraight && Score.Performance.IsEmpty()), Options);
 	FString Text;

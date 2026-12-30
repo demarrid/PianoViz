@@ -90,7 +90,15 @@ struct FEvent
 /** Literal beat lengths and explicit tempo, dynamics, programs and controllers. */
 std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock);
 
-std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::vector<FBeatPoint>* ClockPoints = nullptr);
+struct FPerformanceCounts
+{
+    int Written = 0;
+    int Unisons = 0;
+    int Strokes = 0;
+    int CloseStrikes = 0;
+};
+
+std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::vector<FBeatPoint>* ClockPoints = nullptr, FPerformanceCounts* Counts = nullptr);
 
 /** The channel a part plays on. The first is left free for the live player. */
 int ChannelFor(int Part);

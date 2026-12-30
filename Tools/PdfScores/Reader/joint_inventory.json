@@ -1,0 +1,194 @@
+[
+  {
+    "id": 58,
+    "composer": "J.S. Bach",
+    "work": "BWV773",
+    "movement": "single",
+    "split": "validation",
+    "edition": "Bach-Gesellschaft",
+    "source": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=58",
+    "license": "Mutopia Public Domain",
+    "quality": "clean LilyPond",
+    "difficulty": "two independent voices",
+    "truth": "symbolic MIDI",
+    "58a.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV773/bach-invention-02/bach-invention-02-a4.pdf",
+      "sha256": "01e32e691172c3c22bca44f87127fcff60af41339d2a7380e812b70f73f3c021",
+      "pages": 3
+    },
+    "58l.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV773/bach-invention-02/bach-invention-02-let.pdf",
+      "sha256": "b03c10eb6ba3aa6c639181ff62b8d2300fb7e95df2f6e7d768de06faf9260da4",
+      "pages": 3
+    },
+    "58.mid": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV773/bach-invention-02/bach-invention-02.mid",
+      "sha256": "b61e1e4d4a42ca70efd0eb8a65de3ed0ca0ee9c31556354608f6caa360e78e98",
+      "grid_bars": 27
+    },
+    "58.ly": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV773/bach-invention-02/bach-invention-02.ly",
+      "sha256": "e0620dcc2b529283b7e84e60fe12e19e940f95e690ca252d7e70b656b737e003"
+    }
+  },
+  {
+    "id": 67,
+    "composer": "J.S. Bach",
+    "work": "BWV775",
+    "movement": "single",
+    "split": "validation",
+    "edition": "Bach-Gesellschaft",
+    "source": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=67",
+    "license": "Mutopia Public Domain",
+    "quality": "clean LilyPond",
+    "difficulty": "two independent voices",
+    "truth": "symbolic MIDI",
+    "67a.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV775/bach-invention-04/bach-invention-04-a4.pdf",
+      "sha256": "5e71399f764ffdca2e7df28ffea92ad092221077eb1369e63d2208e7150e668e",
+      "pages": 2
+    },
+    "67l.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV775/bach-invention-04/bach-invention-04-let.pdf",
+      "sha256": "f00339b584960eff2c8fe2a8cf1f4c93932988dff4d2c4e5457f8162dac8d8a2",
+      "pages": 2
+    },
+    "67.mid": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV775/bach-invention-04/bach-invention-04.mid",
+      "sha256": "5ecc06eb04d56ea40bd4db64bfd49ac9bff523e46d134912fa5bd07aea1db1c7",
+      "grid_bars": 52
+    },
+    "67.ly": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV775/bach-invention-04/bach-invention-04.ly",
+      "sha256": "69d93bdf27f257b2699f352c582e1b004a0a0d48f60b95065dad6cedc4a0538b"
+    }
+  },
+  {
+    "id": 55,
+    "composer": "J.S. Bach",
+    "work": "BWV776",
+    "movement": "single",
+    "split": "blind",
+    "edition": "Bach-Gesellschaft",
+    "source": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=55",
+    "license": "Mutopia Public Domain",
+    "quality": "clean LilyPond",
+    "difficulty": "two independent voices",
+    "truth": "symbolic MIDI",
+    "55a.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV776/bach-invention-05/bach-invention-05-a4.pdf",
+      "sha256": "a80b2cbb72f7bc624b0f20a184b741dcc35b71ffcacf117c4800968351b519f1",
+      "pages": 3
+    },
+    "55l.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV776/bach-invention-05/bach-invention-05-let.pdf",
+      "sha256": "cab7d7a1bf10b6d492f0c030cc72b8944e8549387c7d6b85ad1b68f14351dff5",
+      "pages": 3
+    },
+    "55.mid": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV776/bach-invention-05/bach-invention-05.mid",
+      "sha256": "8085d87bd49012a20afd59f79fd8a9864c4634b6303a7606e2e7a61b9e007542",
+      "grid_bars": 32
+    },
+    "55.ly": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV776/bach-invention-05/bach-invention-05.ly",
+      "sha256": "c3487a5f27cad0b03903ec6087ad5ad60df31bddf5d3300b4d0370937d9e743c"
+    }
+  },
+  {
+    "id": 61,
+    "composer": "J.S. Bach",
+    "work": "BWV779",
+    "movement": "single",
+    "split": "blind",
+    "edition": "Bach-Gesellschaft",
+    "source": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=61",
+    "license": "Mutopia Public Domain",
+    "quality": "clean LilyPond",
+    "difficulty": "two independent voices",
+    "truth": "symbolic MIDI",
+    "61a.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV779/bach-invention-08/bach-invention-08-a4.pdf",
+      "sha256": "9a0dd599cdea0e39ff8bff9192173a758c979034d3f7da777f4a099ee644b6ce",
+      "pages": 2
+    },
+    "61l.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV779/bach-invention-08/bach-invention-08-let.pdf",
+      "sha256": "5323449d08aa5031e974e275f182bebf8f533ecf62e5f9b0c9c36364f4b66469",
+      "pages": 2
+    },
+    "61.mid": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV779/bach-invention-08/bach-invention-08.mid",
+      "sha256": "07238719180171f76283756405ee43a0319226e869283bf29affb9e4c360e6f8",
+      "grid_bars": 34
+    },
+    "61.ly": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV779/bach-invention-08/bach-invention-08.ly",
+      "sha256": "ddc634821a618e9a5e9ffcefbd96005bd02bd1f12573e2fefc4e6e6653d83ebe"
+    }
+  },
+  {
+    "id": 62,
+    "composer": "J.S. Bach",
+    "work": "BWV781",
+    "movement": "single",
+    "split": "blind",
+    "edition": "Bach-Gesellschaft",
+    "source": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=62",
+    "license": "Mutopia Public Domain",
+    "quality": "clean LilyPond",
+    "difficulty": "two independent voices",
+    "truth": "symbolic MIDI",
+    "62a.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV781/bach-invention-10/bach-invention-10-a4.pdf",
+      "sha256": "350b3f29d284b9a6c4aa08b84a86d65896ce10efb2e13563c7385e622d386f12",
+      "pages": 2
+    },
+    "62l.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV781/bach-invention-10/bach-invention-10-let.pdf",
+      "sha256": "e664d54a7f0cb32d493f7d5a0b730d5b5340aa5a2be2a045407e735c9cd13077",
+      "pages": 2
+    },
+    "62.mid": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV781/bach-invention-10/bach-invention-10.mid",
+      "sha256": "64eed7d404ddbf668bef6a7e1d227390081e13731b9f2bf6c07792d6562eb822",
+      "grid_bars": 32
+    },
+    "62.ly": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV781/bach-invention-10/bach-invention-10.ly",
+      "sha256": "233799d59551acc87f19d6c999b82e0bfb0c00b4cf04309e07a5ea44b3cb8329"
+    }
+  },
+  {
+    "id": 59,
+    "composer": "J.S. Bach",
+    "work": "BWV784",
+    "movement": "single",
+    "split": "blind",
+    "edition": "Bach-Gesellschaft",
+    "source": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=59",
+    "license": "Mutopia Public Domain",
+    "quality": "clean LilyPond",
+    "difficulty": "two independent voices",
+    "truth": "symbolic MIDI",
+    "59a.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV784/bach-invention-13/bach-invention-13-a4.pdf",
+      "sha256": "d263a0db7f29e0a4c95110d53c54ba1a25a77f39e13a56b91cb998598cebf571",
+      "pages": 2
+    },
+    "59l.pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV784/bach-invention-13/bach-invention-13-let.pdf",
+      "sha256": "21a055c6581044a5eeb65683eb1ffb492476027028bfc29d19184bb7032691f0",
+      "pages": 3
+    },
+    "59.mid": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV784/bach-invention-13/bach-invention-13.mid",
+      "sha256": "e5b4dd4790ee2f2fdadca75630790a373363e1f6cb4558838e34bbad907364f1",
+      "grid_bars": 25
+    },
+    "59.ly": {
+      "url": "https://www.mutopiaproject.org/ftp/BachJS/BWV784/bach-invention-13/bach-invention-13.ly",
+      "sha256": "dabd266006e9dd5ae8584daa1e00ac08460ee8ac90cae6d0472f620d2eaeb7b5"
+    }
+  }
+]

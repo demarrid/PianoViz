@@ -69,7 +69,7 @@ def read_notes(path):
     return out, [max([1.] + [round((n.on + n.dur) * 4) / 4 for n in b]) for b in out]
 
 def read_midi(path):
-    d = open(path, 'rb').read(); tracks, div = struct.unpack('>HH', d[10:14]); i = 14; N, sigs = [], []
+    d = Path(path).read_bytes(); tracks, div = struct.unpack('>HH', d[10:14]); i = 14; N, sigs = [], []
     for tr in range(tracks):
         size = struct.unpack('>I', d[i+4:i+8])[0]; j = i + 8; end = j + size; t = status = 0; held = {}
         def var():

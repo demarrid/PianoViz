@@ -300,8 +300,9 @@ std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock
 	return Out;
 }
 
-std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::vector<FBeatPoint>* ClockPoints)
+std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::vector<FBeatPoint>* ClockPoints, FPerformanceCounts* Counts)
 {
+	if (Counts) *Counts = {int(Score.Notes.size()), 0, 0, 0};
 	if (ClockPoints) ClockPoints->clear();
 	std::vector<FEvent> Out;
 	if (Score.Notes.empty()) return Out;
@@ -329,6 +330,7 @@ std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::v
 			Same->Marks |= Note.Marks;
 			if (Same->Slur < 0) Same->Slur = Note.Slur;
 		}
+		if (Counts) Counts->Unisons = int(Notes.size() - Kept.size());
 		Notes.swap(Kept);
 	}
 	double End = 0;
@@ -655,6 +657,7 @@ std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::v
 	// A key must come up before it can be struck again.
 	std::stable_sort(Strokes.begin(), Strokes.end(), [](const FStroke& A, const FStroke& B) { return A.On < B.On; });
 	std::map<int, size_t> Down;
+	if (Counts) Counts->Strokes = int(Strokes.size());
 	std::vector<bool> Skip(Strokes.size(), false);
 	for (size_t i = 0; i < Strokes.size(); ++i)
 	{
@@ -664,7 +667,7 @@ std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::v
 		{
 			FStroke& Last = Strokes[It->second];
 			const double Gap = Now.On - Last.On;
-			if (Gap < .03) { Last.Off = std::max(Last.Off, Now.Off); Last.Level = std::max(Last.Level, Now.Level); Skip[i] = true; continue; }
+			if (Gap < .03) { Last.Off = std::max(Last.Off, Now.Off); Last.Level = std::max(Last.Level, Now.Level); Skip[i] = true; if (Counts) ++Counts->CloseStrikes; continue; }
 			Last.Off = std::min(Last.Off, Now.On - std::min(.045, Gap * .22));
 		}
 		Down[Now.Channel * 128 + Now.Pitch] = i;
