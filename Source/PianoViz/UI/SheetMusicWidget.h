@@ -24,6 +24,11 @@ class PIANOVIZ_API USheetMusicWidget : public UUserWidget
 public:
 	virtual bool Initialize() override;
 	static constexpr float PanelHeight = 258.f;
+	FString Title;
+	void UpdateScene(const UNoteManagerSubsystem& Notes);
+	UPROPERTY(Transient) FSlateBrush Film;
+	bool bShowFilm = false;
+	float FilmAspect = 16.f / 9.f;
 
 protected:
 	virtual int32 NativePaint(const FPaintArgs& Args,
@@ -36,11 +41,19 @@ protected:
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
 private:
+	UPROPERTY(Transient) FSlateBrush Backdrop;
+	TSharedPtr<struct FRecitalScene> Scene;
+	int32 SceneIndex = 0;
+	int32 PaintScene(const UNoteManagerSubsystem& Notes, const FGeometry& Geometry,
+		FSlateWindowElementList& Out, int32 Layer) const;
 	UNoteManagerSubsystem* GetNoteManager() const;
 	/** Engrave again after a new piece or a change of size. */
 	void Refresh(const UNoteManagerSubsystem& Notes, const FVector2f& Size) const;
 	const Engraver::FSystem* SystemAt(double Beat) const;
 
+	int32 PageIndex(const UNoteManagerSubsystem& Notes, int32 Rows) const;
+	int32 DrawSystem(const UNoteManagerSubsystem& Notes, const Engraver::FSystem& System,
+		const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, float Offset, float Inset) const;
 	mutable std::vector<Engraver::FSystem> Systems;
 	mutable int32 Revision = -1;
 	mutable FVector2f LaidOutSize = FVector2f::ZeroVector;

@@ -16,6 +16,13 @@ struct FChord
 	bool bRest = false;
 	bool bTuplet = false;  // the page prints a tuplet number
 	bool bFollows = false; // starts where the previous chord of its voice ends
+
+	// Only for the decoder in RhythmDecoder.h.
+	bool bPlaced = true;   // the page gives its position
+	bool bWhole = false;   // a rest for the whole bar
+	double Type = 0;       // printed value without dots, 0 if none
+	int Dots = 0, Pitches = 0;
+	double MeanPitch = 60;
 };
 
 struct FBar
@@ -23,6 +30,7 @@ struct FBar
 	std::vector<FChord> Chords;
 	double Meter = 0;      // length from the time signature, 0 if none was read
 	double Length = 0;     // as read, and corrected in place
+	double Printed = 0;    // length of the time signature printed in this bar, 0 if none
 };
 
 void Repair(std::vector<FBar>& Bars);

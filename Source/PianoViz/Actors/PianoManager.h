@@ -227,6 +227,13 @@ private:
 	enum { Studio, Reservoirs, ScreenGI, ScreenAO, NumModes };
 	int32 RenderMode = Studio;
 	bool bSkyView = false;
+	bool bGridVisible = true;
+public:
+	bool IsSkyView() const { return bSkyView; }
+	int32 LightingMode() const { return RenderMode; }
+	void ToggleSky();
+	void ChangeLighting(int32 Mode);
+private:
 	bool bCascadeShadows = false;
 	float LensShift = 0.f;
 #if !UE_BUILD_SHIPPING
@@ -276,5 +283,6 @@ private:
 	bool   bLayoutHashValid = false;
 
 	/** Per-key down-state for computer-keyboard polling. */
-	TSet<int32> KeyboardHeldNotes;
+	TMap<int32,int32> KeyboardHeldNotes;
+	FVector2f Framing() const;
 };

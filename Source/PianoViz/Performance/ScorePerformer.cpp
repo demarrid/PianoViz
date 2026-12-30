@@ -202,6 +202,104 @@ int Upper(int Pitch, int Fifths, int Direction)
 int ChannelFor(int Part) { static const int Map[] = {1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15}; return Map[Part % 14]; }
 bool IsKeyboard(int Program) { return Program < 8; }
 
+static void OrderEvents(std::vector<FEvent>& Out)
+{
+	std::stable_sort(Out.begin(), Out.end(), [](const FEvent& A, const FEvent& B)
+	{
+		if (A.Time != B.Time) return A.Time < B.Time;
+		const auto Order = [](const FEvent& E) { const int K = E.Status & 0xf0; return K == 0xC0 ? 0 : K == 0x80 ? 1 : K == 0xB0 ? 2 : 3; };
+		return Order(A) < Order(B);
+	});
+}
+
+std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock)
+{
+	// Integrate the tempo map exactly, including changes between beat subdivisions.
+	Clock = {{0, 0}};
+	double SecondsPerBeat = .5;
+	auto Tempos = Score.Tempos;
+	std::stable_sort(Tempos.begin(), Tempos.end(), [](const FTempo& A, const FTempo& B) { return A.Beat < B.Beat; });
+	for (const auto& Marking : Tempos)
+	{
+		const auto Last = Clock.back();
+		if (Marking.Beat > Last.Beat) Clock.push_back({Last.Time + (Marking.Beat - Last.Beat) * SecondsPerBeat, Marking.Beat});
+		if (Marking.BPM > 0) SecondsPerBeat = 60. / Marking.BPM;
+	}
+	Clock.push_back({Clock.back().Time + SecondsPerBeat, Clock.back().Beat + 1});
+	const auto Time = [&Clock](double Beat)
+	{
+		auto B = std::upper_bound(Clock.begin() + 1, Clock.end() - 1, Beat, [](double X, const FBeatPoint& P) { return X < P.Beat; });
+		const auto& A = *(B - 1);
+		return A.Time + (Beat - A.Beat) * (B->Time - A.Time) / (B->Beat - A.Beat);
+	};
+	// Untimed grace notes take a fixed fraction of a beat, including at the very start.
+	double Lead = 0;
+	for (const auto& N : Score.Notes)
+		if (N.Marks & Grace) Lead = std::max(Lead, -Time(N.Beat - .125 * std::max(N.GraceOrder, 1)));
+	for (auto& P : Clock) P.Time += Lead;
+
+	std::vector<FEvent> Out;
+	const auto Send = [&](double T, int Status, int A, int B, int Id = -1)
+	{
+		Out.push_back({std::max(0., T), uint8_t(Status), uint8_t(Clamp(A, 0, 127)), uint8_t(Clamp(B, 0, 127)), Id});
+	};
+	const FDynamics Dynamics(Score);
+	std::set<int> Parts;
+	std::vector<FNote> Notes = Score.Notes;
+	for (int i = 0; i < int(Notes.size()); ++i)
+	{
+		FNote& N = Notes[i];
+		N.Id = i;
+		if (Parts.insert(N.Part).second) Send(0, 0xC0 | ChannelFor(N.Part), N.Part < int(Score.Programs.size()) ? Score.Programs[N.Part] : 0, 0);
+		if (N.Marks & Grace)
+		{
+			N.Beat -= .125 * std::max(1, N.GraceOrder);
+			N.Length = .125;
+		}
+	}
+	for (const auto& M : Score.Techniques)
+	{
+		const int Ch = ChannelFor(M.Part);
+		if (M.Control < 0) Send(Time(M.Beat), 0xC0 | Ch, M.Value, 0);
+		else Send(Time(M.Beat), 0xB0 | Ch, M.Control, M.Value);
+	}
+	for (const auto& P : Score.Pedals) Send(Time(P.Beat), 0xB0 | ChannelFor(P.Part), 64, P.bDown ? 127 : 0);
+
+	std::stable_sort(Notes.begin(), Notes.end(), [](const FNote& A, const FNote& B) { return A.Beat < B.Beat; });
+	std::map<int, size_t> LastOff;
+	for (const auto& N : Notes)
+	{
+		if (N.Pitch < 0 || N.Pitch > 127 || N.Length <= 0) continue;
+		const int Ch = ChannelFor(N.Part), Key = Ch * 128 + N.Pitch;
+		const double On = std::max(0., Time(N.Beat)), Off = Time(N.Beat + N.Length);
+		if (Off <= On) continue;
+		auto Previous = LastOff.find(Key);
+		if (Previous != LastOff.end())
+		{
+			auto& Up = Out[Previous->second];
+			if (std::abs(Out[Previous->second - 1].Time - On) < 1e-8)
+			{
+				Up.Time = std::max(Up.Time, Off);
+				continue;
+			}
+			Up.Time = std::min(Up.Time, On);
+		}
+		Send(On, 0x90 | Ch, N.Pitch, int(std::lround(Velocity(Dynamics.At(N.Part, N.Staff, N.Beat)))), N.Id);
+		LastOff[Key] = Out.size();
+		Send(Off, 0x80 | Ch, N.Pitch, 0, N.Id);
+	}
+	OrderEvents(Out);
+	std::set<int> Down;
+	for (const auto& Ev : Out)
+		if ((Ev.Status & 0xf0) == 0xb0 && Ev.Data1 == 64)
+		{
+			if (Ev.Data2 >= 64) Down.insert(Ev.Status);
+			else Down.erase(Ev.Status);
+		}
+	for (int Channel : Down) Send(Out.back().Time, Channel, 64, 0);
+	return Out;
+}
+
 std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::vector<FBeatPoint>* ClockPoints)
 {
 	if (ClockPoints) ClockPoints->clear();
@@ -688,12 +786,7 @@ std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::v
 		}
 	}
 
-	std::stable_sort(Out.begin(), Out.end(), [](const FEvent& A, const FEvent& B)
-	{
-		if (A.Time != B.Time) return A.Time < B.Time;
-		const auto Order = [](const FEvent& E) { const int K = E.Status & 0xf0; return K == 0xC0 ? 0 : K == 0x80 ? 1 : K == 0xB0 ? 2 : 3; };
-		return Order(A) < Order(B);
-	});
+	OrderEvents(Out);
 	return Out;
 }
 }

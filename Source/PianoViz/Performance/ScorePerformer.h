@@ -50,6 +50,7 @@ struct FSheetNote
 	bool bRest = false, bGrace = false, bWholeBar = false;
 	bool bTie = false, bContinued = false;   // tied to the next note, or from the one before
 	int Source = -1;                         // the note in FScore::Notes that sounds
+	int Stroke = -1;                         // corresponding performed attack, including ornaments
 	double At = -1, AtEnd = -1;              // beats actually played, for a quantized performance
 };
 
@@ -85,6 +86,9 @@ struct FEvent
 	bool IsOn() const { return (Status & 0xf0) == 0x90 && Data2; }
 	bool IsOff() const { return (Status & 0xf0) == 0x80; }
 };
+
+/** Literal beat lengths and explicit tempo, dynamics, programs and controllers. */
+std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock);
 
 std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::vector<FBeatPoint>* ClockPoints = nullptr);
 

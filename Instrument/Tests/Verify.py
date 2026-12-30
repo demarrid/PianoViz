@@ -45,10 +45,16 @@ def check(events, wav):
             pedal[status] = b >= 64
     assert not keys and not any(pedal.values()) and played
     vel = [r[3] for r in played]
-    if events.stem == "replay":
+    if events.stem == "replay-Straight":
         assert rows == [(0,176,64,127),(0,144,60,37),(.5,128,60,0),
                         (.5,144,64,99),(1.5,128,64,0),(1.5,176,64,0)]
-    if events.stem == "marks":
+    if events.stem == "marks-Straight":
+        piano = [r for r in played if r[1] == 145]
+        assert len(played) == 33  # Written attacks including grace, without generated ornaments.
+        assert all(abs(piano[i][0] - i*60/76) < 1e-7 for i in range(4))
+        assert [r[3] for r in piano[:4]] == [49]*4
+        assert not any(s == 178 and a == 1 for t,s,a,b in rows)
+    if events.stem == "marks-ML":
         assert (0,193,0,0) in rows and (0,194,40,0) in rows
         piano = [r for r in played if r[1] == 145]
         releases = [r for r in rows if r[1] == 129]
@@ -61,6 +67,40 @@ def check(events, wav):
         assert [b for t,s,a,b in rows if s == 177 and a == 67] == [127, 0]
         assert [b for t,s,a,b in rows if s == 178 and a == 105] == [1, 0]
     print(events.stem, len(played), "notes, velocity", min(vel), "to", max(vel), metrics(wav), flush=True)
+    return rows
+
+
+def block_chords(path):
+    # A timing exercise. Exactly aligned chord attacks, then a pedal between strikes.
+    track = bytearray()
+    for i in range(8):
+        track.extend(bytes((0, 176, 64, 127)))
+        for pitch in (48, 60, 67, 72):
+            track.extend(bytes((0, 144, pitch, 76)))
+        for pitch in (48, 60, 67, 72):
+            track.extend(bytes((96 if pitch == 48 else 0, 128, pitch, 0)))
+        track.extend(bytes((0, 176, 64, 0)))
+    track.extend(bytes((0, 255, 47, 0)))
+    path.write_bytes(b"MThd\0\0\0\6\0\0\0\1\0\x60MTrk" + len(track).to_bytes(4, "big") + track)
+
+
+def compare(src, straight, ml):
+    if src.suffix != ".mid":
+        return
+    assert [(s,a,b) for t,s,a,b in straight if s != 144] == [(s,a,b) for t,s,a,b in ml if s != 144]
+    raw = [(t,a,b) for t,s,a,b in straight if s == 144]
+    played = [(t,a,b) for t,s,a,b in ml if s == 144]
+    assert sorted(a for t,a,b in raw) == sorted(a for t,a,b in played)
+    assert [t for t,a,b in raw] != [t for t,a,b in played]
+    assert [b for t,a,b in raw] != [b for t,a,b in played]
+    if src.stem == "chords":
+        assert len(raw) == 32 and all(t == (i//4)*.5 and b == 76 for i,(t,a,b) in enumerate(raw))
+        for i in range(0, len(played), 4):
+            group = played[i:i+4]
+            assert 0 < group[-1][0] - group[0][0] < .018
+            touch = {p:v for t,p,v in group}
+            assert touch[72] > touch[60]
+        assert len(set(b for t,a,b in played if a == 72)) >= 3
 
 
 def main():
@@ -80,14 +120,30 @@ def main():
     if args.cached:
         scores.extend(sorted((project / "Saved/PdfScores").glob("*.musicxml")))
     with tempfile.TemporaryDirectory() as temp:
+        chords = Path(temp) / "chords.mid"
+        block_chords(chords)
+        scores.insert(2, chords)
         for src in scores:
-            events = Path(temp) / (src.stem + ".txt")
-            wav = events.with_suffix(".wav")
-            run(args.engine / "Binaries/Win64/UnrealEditor-Cmd.exe", project / "PianoViz.uproject",
-                "-run=PianoPerform", "-Score=" + str(src), "-Out=" + str(events), "-Seed=1",
-                "-nullrhi", "-unattended", "-nosound", "-nosplash")
-            run(host, "--render", events, wav)
-            check(events, wav)
+            def perform(name, *options):
+                events = Path(temp) / (src.stem + "-" + name + ".txt")
+                run(args.engine / "Binaries/Win64/UnrealEditor-Cmd.exe", project / "PianoViz.uproject",
+                    "-run=PianoPerform", "-Score=" + str(src), "-Out=" + str(events), "-Seed=1",
+                    "-nullrhi", "-unattended", "-nosound", "-nosplash", "-DisablePython", *options)
+                return events
+
+            performances = {}
+            for mode in ("Straight", "ML"):
+                events = perform(mode, "-" + mode)
+                wav = events.with_suffix(".wav")
+                run(host, "--render", events, wav)
+                performances[mode] = check(events, wav)
+            compare(src, performances["Straight"], performances["ML"])
+            if src.stem in ("marks", "replay"):
+                mode = "ML" if src.stem == "marks" else "Straight"
+                assert perform("default").read_bytes() == (Path(temp) / (src.stem + "-" + mode + ".txt")).read_bytes()
+            if src == chords:
+                neutral = perform("neutral", "-ML", "-Humanize=0", "-Expression=0")
+                assert neutral.read_bytes() == (Path(temp) / "chords-Straight.txt").read_bytes()
 
 
 if __name__ == "__main__":

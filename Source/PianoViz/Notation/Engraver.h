@@ -34,7 +34,7 @@ struct FSystem
 std::vector<FSystem> Layout(const std::vector<Performer::FSheetNote>& Notes, const std::vector<Performer::FBar>& Bars, float Width);
 
 /** Writes a performance down: nearest simple rhythm, voices, ties over the bar and rests. */
-struct FPlayed { int Pitch; double Beat, Length; int Staff, Hand; };
+struct FPlayed { int Pitch; double Beat, Length; int Staff, Hand; int Stroke = -1; };
 std::vector<Performer::FSheetNote> Transcribe(const std::vector<FPlayed>& Notes, const std::vector<Performer::FBar>& Bars);
 
 /** The key signature that needs the fewest accidentals, in fifths. */

@@ -1,4 +1,10 @@
 #include "UI/MainMenuWidget.h"
+#include "UI/RecitalSections.h"
+#include "UI/RecitalSettings.h"
+#include "UI/RecitalStyle.h"
+#include "GameFramework/PlayerController.h"
+#include "MediaPlayer.h"
+#include "MediaTexture.h"
 
 #include "Async/Async.h"
 #include "Blueprint/WidgetTree.h"
@@ -28,6 +34,12 @@
 // C++ UI construction (no Blueprint dependency)
 // ---------------------------------------------------------------------------
 
+UPianoDevicePicker::UPianoDevicePicker(const FObjectInitializer& Initializer) : Super(Initializer)
+{
+	InitFont(Recital::UI(12));
+	InitIsFocusable(false);
+}
+
 TSharedRef<SWidget> UMainMenuWidget::RebuildWidget()
 {
 	if (WidgetTree && !WidgetTree->RootWidget)
@@ -43,16 +55,17 @@ UButton* UMainMenuWidget::MakeButton(const FString& Label, UTextBlock** OutLabel
 
 	UTextBlock* Txt = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	Txt->SetText(FText::FromString(Label));
-	FSlateFontInfo Font = Txt->GetFont();
-	Font.Size = 13;
-	Txt->SetFont(Font);
-	Txt->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+	const bool Symbol = Label.Len() == 1 && Label[0] >= 0xE000;
+	const bool Record = Label == TEXT("\uE7C8") || Label == TEXT("\uE71A");
+	const bool Primary = Label == TEXT("\uE768");
+	Txt->SetFont(Symbol ? Recital::Icon(Primary ? 17.f : 16.f) : Recital::UI(12,true));
+	Txt->SetColorAndOpacity(FSlateColor(Primary ? Recital::Ink : Record ? Recital::Color(TEXT("FF948B")) : Recital::Ivory));
 	FButtonStyle Style = Btn->GetStyle();
-	const bool Record = Label == TEXT("Record");
-	Style.Normal = FSlateRoundedBoxBrush(Record ? FLinearColor(.32f,.043f,.069f) : FLinearColor(.038f,.043f,.067f), 19.f);
-	Style.Hovered = FSlateRoundedBoxBrush(FLinearColor(.09f,.14f,.17f), 19.f);
-	Style.Pressed = FSlateRoundedBoxBrush(FLinearColor(.025f,.21f,.19f), 19.f);
-	Style.NormalPadding = Style.PressedPadding = FMargin(22.f,11.f);
+	const FLinearColor Base = Record ? Recital::Color(TEXT("37232C")) : Recital::Panel;
+	Style.Normal = FSlateRoundedBoxBrush(Primary ? Recital::Brass : Base, Primary ? 22.f : 10.f);
+	Style.Hovered = FSlateRoundedBoxBrush(Primary ? Recital::Ivory : Recital::Line, Primary ? 22.f : 10.f);
+	Style.Pressed = FSlateRoundedBoxBrush(Primary ? Recital::Jade : Recital::Ink, Primary ? 22.f : 10.f);
+	Style.NormalPadding = Style.PressedPadding = FMargin(13.f,12.f);
 	Btn->SetStyle(Style);
 	Btn->AddChild(Txt);
 
@@ -74,7 +87,8 @@ void UMainMenuWidget::BuildUI()
 	NumbersSlot->SetOffsets(FMargin(0.f));
 
 	auto* Panel = WidgetTree->ConstructWidget<UBorder>();
-	Panel->SetBrushColor(FLinearColor(.007f,.009f,.015f));
+	Header = Panel;
+	Panel->SetBrushColor(Recital::Ink);
 	Panel->SetPadding(FMargin(20.f, 9.f));
 	auto* Dock = Root->AddChildToCanvas(Panel);
 	Dock->SetAnchors(FAnchors(0.f,0.f,1.f,0.f));
@@ -95,41 +109,61 @@ void UMainMenuWidget::BuildUI()
 	{
 		auto* T = WidgetTree->ConstructWidget<UTextBlock>();
 		T->SetText(FText::FromString(Text));
-		auto Font = T->GetFont();
-		Font.Size = Size;
-		T->SetFont(Font);
+		T->SetFont(Size >= 21 ? Recital::Font(Size) : Recital::UI(Size, Size<=11, Size<=11 ? 70 : 0));
 		T->SetColorAndOpacity(FSlateColor(Color));
 		return T;
 	};
-	const FLinearColor Mint(.22f,.84f,.68f);
-	const FLinearColor Muted(.49f,.55f,.63f);
-	// Five bars echo a chord on the note roll.
-	for (int32 H : {16, 28, 39, 25, 18})
+	const FLinearColor Mint = Recital::Brass, Muted = Recital::Mist;
+	// A small fan of organ pipes beside the engraved wordmark.
+	for (int32 H : {15, 27, 40, 31, 21})
 	{
 		auto* Box = WidgetTree->ConstructWidget<USizeBox>();
-		Box->SetWidthOverride(5.f);
+		Box->SetWidthOverride(4.f);
 		Box->SetHeightOverride(H);
-		auto* Bar = WidgetTree->ConstructWidget<UBorder>();
-		Bar->SetBrush(FSlateRoundedBoxBrush(H > 25 ? Mint : FLinearColor(.46f,.34f,1.f), 2.5f));
-		Box->AddChild(Bar);
-		AddBtn(Box, H == 18 ? 14.f : 3.f);
+		auto* Pipe = WidgetTree->ConstructWidget<UBorder>();
+		Pipe->SetBrush(FSlateRoundedBoxBrush(H > 25 ? Mint : Recital::Ivory, 2.f));
+		Box->AddChild(Pipe);
+		AddBtn(Box, H == 21 ? 11.f : 3.f);
 	}
-	AddBtn(Label(TEXT("PianoViz"), 22, FLinearColor::White), 18.f);
-	TxtMode = Label(TEXT("LIVE"), 11, Mint);
-	auto* Badge = WidgetTree->ConstructWidget<UBorder>();
-	Badge->SetBrush(FSlateRoundedBoxBrush(FLinearColor(.014f,.075f,.071f), 14.f));
-	Badge->SetPadding(FMargin(12.f, 5.f));
-	Badge->AddChild(TxtMode);
-	AddBtn(Badge, 60.f);
-	BtnLiveMode      = MakeButton(TEXT("Live"));
-	BtnStartRecord   = MakeButton(TEXT("Record"));
-	BtnStopRecord    = MakeButton(TEXT("End recording"));
-	BtnImportScore   = MakeButton(TEXT("Import score"));
-	AddBtn(BtnLiveMode);
-	AddBtn(BtnStartRecord);
-	AddBtn(BtnStopRecord);
-	AddBtn(BtnImportScore);
-	BtnImportScore->SetToolTipText(FText::FromString(TEXT("Open sheet music (PDF), MIDI or MusicXML")));
+	AddBtn(Label(TEXT("PianoViz"), 28, Recital::Ivory), 18.f);
+	TxtMode = Label(TEXT("LIVE"), 10, Recital::Jade);
+	TxtMode->SetMinDesiredWidth(99.f);
+	AddBtn(TxtMode, 25.f);
+	auto Action = [&](const TCHAR* Glyph, const TCHAR* Tip, float Gap = 6.f, UTextBlock** Out = nullptr)
+	{
+		auto* Btn = MakeButton(Glyph,Out);
+		Btn->SetToolTipText(FText::FromString(Tip));
+		AddBtn(Btn,Gap);
+		return Btn;
+	};
+	BtnLiveMode = Action(TEXT("\uE80F"),TEXT("Return to live piano   /   Backspace"));
+	BtnStartRecord = Action(TEXT("\uE7C8"),TEXT("Record a take   /   F4"));
+	BtnStopRecord = Action(TEXT("\uE71A"),TEXT("Finish recording   /   F4"));
+	BtnImportScore = Action(TEXT("\uE8B7"),TEXT("Open a PDF, MIDI or MusicXML file   /   F2"));
+	BtnSections = Action(TEXT("\uE8F1"),TEXT("Sheets and saved passages   /   F3"));
+	BtnSave = Action(TEXT("\uE74E"),TEXT("Save the current performance as MIDI and save settings   /   Ctrl+S"),23.f);
+	auto* Modes = WidgetTree->ConstructWidget<UBorder>();
+	Modes->SetBrush(FSlateRoundedBoxBrush(Recital::Panel, 6.f));
+	Modes->SetPadding(FMargin(3.f));
+	auto* Choices = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Modes->AddChild(Choices);
+	BtnStraight = MakeButton(TEXT("Straight"));
+	BtnML = MakeButton(TEXT("ML"));
+	BtnStraight->SetToolTipText(FText::FromString(TEXT("Play original MIDI timing and touch, or the written rhythm, through Felt (B)")));
+	BtnML->SetToolTipText(FText::FromString(TEXT("Play and show expressive phrasing learned from this piece (B)")));
+	Choices->AddChildToHorizontalBox(BtnStraight);
+	Choices->AddChildToHorizontalBox(BtnML);
+	AddBtn(Modes, 26.f);
+	SelectedPerformance = -1;
+	TxtPiece = Label(TEXT(""),13,Recital::Ivory);
+	TxtPiece->SetMinDesiredWidth(266.f);
+	AddBtn(TxtPiece,30.f);
+	UTextBlock* CinemaLabel = nullptr;
+	BtnCinema = Action(TEXT("\uE714"),TEXT("Cinematic mode   /   F9"),6.f,&CinemaLabel);
+	TxtCinema = CinemaLabel;
+	BtnPresets = Action(TEXT("\uE790"),TEXT("Presets   /   F5"));
+	BtnKeys = Action(TEXT("\uE765"),TEXT("Keyboard shortcuts   /   F1"));
+	BtnSettings = Action(TEXT("\uE713"),TEXT("Settings   /   F8"),24.f);
 	ImportStatus = Label(TEXT(""), 13, Mint);
 	ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
 	ImportStatus->SetShadowOffset(FVector2D(1.f, 1.5f));
@@ -140,26 +174,30 @@ void UMainMenuWidget::BuildUI()
 	StatusSlot->SetAlignment(FVector2D(.5f, 0.f));
 	StatusSlot->SetPosition(FVector2D(0.f, 146.f));
 
-	TxtCurrentBeat = Label(TEXT("Beat 1"), 12, Muted);
-	TxtCurrentBeat->SetMinDesiredWidth(155.f);
-	TxtCurrentBeat->SetColorAndOpacity(FSlateColor(FLinearColor(.66f,.55f,1.f)));
-	AddBtn(TxtCurrentBeat, 36.f);
-	TxtDeviceStatus = Label(TEXT("MIDI"), 11, Muted);
+	TxtCurrentBeat = Label(TEXT("Beat 1"), 10, Muted);
+	TxtCurrentBeat->SetMinDesiredWidth(116.f);
+	TxtCurrentBeat->SetColorAndOpacity(FSlateColor(Recital::Brass));
+	AddBtn(TxtCurrentBeat, 20.f);
+	TxtDeviceStatus = Label(TEXT("MIDI"), 10, Muted);
 	TxtDeviceStatus->SetMinDesiredWidth(80.f);
 	AddBtn(TxtDeviceStatus, 6.f);
-	DeviceComboBox = WidgetTree->ConstructWidget<UComboBoxString>();
+	DeviceComboBox = WidgetTree->ConstructWidget<UPianoDevicePicker>();
 	auto Combo = DeviceComboBox->GetWidgetStyle();
 	auto& Button = Combo.ComboButtonStyle.ButtonStyle;
-	Button.Normal = FSlateRoundedBoxBrush(FLinearColor(.54f,.66f,.72f), 16.f);
+	Button.Normal = FSlateRoundedBoxBrush(Recital::Color(TEXT("CAD6DC")), 9.f);
 	Button.Hovered = FSlateRoundedBoxBrush(FLinearColor(.50f,.67f,.65f), 6.f);
 	Button.Pressed = Button.Hovered;
 	Button.NormalPadding = Button.PressedPadding = FMargin(14.f, 7.f);
 	DeviceComboBox->SetWidgetStyle(Combo);
-	AddBtn(DeviceComboBox, 0.f);
+	auto* DeviceWidth = WidgetTree->ConstructWidget<USizeBox>();
+	DeviceWidth->SetWidthOverride(248.f);
+	DeviceWidth->AddChild(DeviceComboBox);
+	AddBtn(DeviceWidth, 0.f);
 
 	// --- Transport -----------------------------------------------------------
 	auto* Strip = WidgetTree->ConstructWidget<UBorder>();
-	Strip->SetBrushColor(FLinearColor(.011f,.014f,.022f));
+	Transport = Strip;
+	Strip->SetBrushColor(Recital::Color(TEXT("171D28")));
 	Strip->SetPadding(FMargin(20.f, 4.f));
 	Strip->SetVerticalAlignment(VAlign_Center);
 	auto* StripSlot = Root->AddChildToCanvas(Strip);
@@ -178,7 +216,7 @@ void UMainMenuWidget::BuildUI()
 	{
 		UButton* Button = MakeButton(Text, OutLabel);
 		FButtonStyle Style = Button->GetStyle();
-		Style.NormalPadding = Style.PressedPadding = FMargin(15.f,8.f);
+		Style.NormalPadding = Style.PressedPadding = FMargin(12.f,7.f);
 		Button->SetStyle(Style);
 		Button->SetToolTipText(FText::FromString(Tip));
 		return Button;
@@ -190,19 +228,15 @@ void UMainMenuWidget::BuildUI()
 		return Text;
 	};
 	UTextBlock* Text = nullptr;
-	BtnRestart = Small(TEXT("Start"), TEXT("Back to the beginning (Home)"));
-	BtnPlayPause = Small(TEXT("Play"), TEXT("Play or pause (Space)"), &Text);
-	TxtPlayPause = Fixed(Text, 48.f);
-	BtnStopPlayback = Small(TEXT("Stop"), TEXT("Stop and return to live playing"));
-	Add(BtnRestart);
-	Add(BtnPlayPause);
-	Add(BtnStopPlayback, 16.f);
+	BtnPlayPause = Small(TEXT("\uE768"), TEXT("Play or pause   /   Space"), &Text);
+	TxtPlayPause = Fixed(Text, 21.f);
+	Add(BtnPlayPause, 15.f);
 	TxtTime = Fixed(Label(TEXT("0:00 / 0:00"), 13, FLinearColor(.8f,.86f,.92f)), 104.f);
 	Add(TxtTime, 10.f);
 
 	Timeline = WidgetTree->ConstructWidget<UPianoSlider>();
 	FSliderStyle Track = Timeline->GetWidgetStyle();
-	Track.SetBarThickness(6.f);
+	Track.SetBarThickness(4.f);
 	Track.SetNormalBarImage(FSlateRoundedBoxBrush(FLinearColor(.09f,.12f,.17f), 3.f));
 	Track.SetHoveredBarImage(FSlateRoundedBoxBrush(FLinearColor(.13f,.18f,.24f), 3.f));
 	Track.SetDisabledBarImage(FSlateRoundedBoxBrush(FLinearColor(.035f,.045f,.06f), 3.f));
@@ -215,17 +249,20 @@ void UMainMenuWidget::BuildUI()
 
 	TxtBar = Fixed(Label(TEXT(""), 13, Muted), 104.f);
 	Add(TxtBar, 16.f);
-	BtnSlower = Small(TEXT("-"), TEXT("Slower (Down)"));
+	BtnSlower = Small(TEXT("\uE738"), TEXT("Slower (Down)"));
 	BtnTempo = Small(TEXT("120 BPM"), TEXT("Tempo. Click to reset"), &Text);
-	TxtTempo = Fixed(Text, 124.f);
-	BtnFaster = Small(TEXT("+"), TEXT("Faster (Up)"));
+	TxtTempo = Fixed(Text, 142.f);
+	BtnFaster = Small(TEXT("\uE710"), TEXT("Faster (Up)"));
 	Add(BtnSlower, 3.f);
 	Add(BtnTempo, 3.f);
 	Add(BtnFaster, 16.f);
-	BtnSheet = Small(TEXT("Sheet"), TEXT("Show or hide the sheet music (N)"), &Text);
+	BtnLoop = Small(TEXT("\uE8EE"),TEXT("Repeat   /   R      Mark start and end   /   [   ]"),&Text);
+	TxtLoop = Text;
+	Add(BtnLoop);
+	BtnSheet = Small(TEXT("\uE8A5"), TEXT("Show or hide the sheet music (N)"), &Text);
 	TxtSheet = Text;
-	BtnReveal = Small(TEXT("Follow line"), TEXT("Switch between a moving line and notes that appear as they are played (M)"), &Text);
-	TxtReveal = Fixed(Text, 112.f);
+	BtnReveal = Small(TEXT("\uE7B3"), TEXT("Switch between a moving line and notes that appear as they are played (M)"), &Text);
+	TxtReveal = Text;
 	Add(BtnSheet);
 	Add(BtnReveal, 0.f);
 
@@ -234,6 +271,25 @@ void UMainMenuWidget::BuildUI()
 	auto* SheetSlot = Root->AddChildToCanvas(SheetMusic);
 	SheetSlot->SetAnchors(FAnchors(0.f,0.f,1.f,0.f));
 	SheetSlot->SetOffsets(FMargin(0.f,138.f,0.f,USheetMusicWidget::PanelHeight));
+	Dock->SetZOrder(2);
+	StripSlot->SetZOrder(2);
+	StatusSlot->SetZOrder(3);
+
+	Preferences = WidgetTree->ConstructWidget<URecitalSettings>();
+	Preferences->Menu = this;
+	Preferences->SetVisibility(ESlateVisibility::Collapsed);
+	auto* SettingsSlot = Root->AddChildToCanvas(Preferences);
+	SettingsSlot->SetAnchors(FAnchors(0,0,1,1));
+	SettingsSlot->SetOffsets(FMargin(0));
+	SettingsSlot->SetZOrder(5);
+
+	Sections = WidgetTree->ConstructWidget<URecitalSections>();
+	Sections->Menu = this;
+	Sections->SetVisibility(ESlateVisibility::Collapsed);
+	auto* SectionsSlot = Root->AddChildToCanvas(Sections);
+	SectionsSlot->SetAnchors(FAnchors(0,0,1,1));
+	SectionsSlot->SetOffsets(FMargin(0));
+	SectionsSlot->SetZOrder(5);
 }
 
 // Platform-specific file dialog
@@ -251,6 +307,9 @@ void UMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	BtnCinema->OnClicked.AddDynamic(this, &UMainMenuWidget::OnCinemaClicked);
+	BtnSettings->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSettingsClicked);
+	BtnSections->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSectionsClicked);
 	// Bind buttons
 	if (BtnLiveMode)
 		BtnLiveMode->OnClicked.AddDynamic(this, &UMainMenuWidget::OnLiveModeClicked);
@@ -258,18 +317,21 @@ void UMainMenuWidget::NativeConstruct()
 		BtnStartRecord->OnClicked.AddDynamic(this, &UMainMenuWidget::OnStartRecordClicked);
 	if (BtnStopRecord)
 		BtnStopRecord->OnClicked.AddDynamic(this, &UMainMenuWidget::OnStopRecordClicked);
-	BtnRestart->OnClicked.AddDynamic(this, &UMainMenuWidget::OnRestartClicked);
+	BtnLoop->OnClicked.AddDynamic(this, &UMainMenuWidget::OnLoopClicked);
+	BtnSave->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSaveClicked);
+	BtnPresets->OnClicked.AddDynamic(this, &UMainMenuWidget::OnPresetsClicked);
+	BtnKeys->OnClicked.AddDynamic(this, &UMainMenuWidget::OnShortcutsClicked);
 	BtnPlayPause->OnClicked.AddDynamic(this, &UMainMenuWidget::OnPlayPauseClicked);
 	BtnSlower->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSlowerClicked);
 	BtnTempo->OnClicked.AddDynamic(this, &UMainMenuWidget::OnTempoClicked);
 	BtnFaster->OnClicked.AddDynamic(this, &UMainMenuWidget::OnFasterClicked);
+	BtnStraight->OnClicked.AddDynamic(this, &UMainMenuWidget::OnStraightClicked);
+	BtnML->OnClicked.AddDynamic(this, &UMainMenuWidget::OnMLClicked);
 	BtnSheet->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSheetClicked);
 	BtnReveal->OnClicked.AddDynamic(this, &UMainMenuWidget::OnRevealClicked);
 	Timeline->OnMouseCaptureBegin.AddDynamic(this, &UMainMenuWidget::OnTimelineGrabbed);
 	Timeline->OnMouseCaptureEnd.AddDynamic(this, &UMainMenuWidget::OnTimelineReleased);
 	Timeline->OnValueChanged.AddDynamic(this, &UMainMenuWidget::OnTimelineMoved);
-	if (BtnStopPlayback)
-		BtnStopPlayback->OnClicked.AddDynamic(this, &UMainMenuWidget::OnStopPlaybackClicked);
 	if (BtnImportScore)
 		BtnImportScore->OnClicked.AddDynamic(this, &UMainMenuWidget::OnImportScoreClicked);
 	if (DeviceComboBox)
@@ -278,6 +340,62 @@ void UMainMenuWidget::NativeConstruct()
 
 	PopulateDeviceList();
 #if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
+	{
+		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeCinema"))) ToggleCinema();
+		if (auto* NM = GetNoteManager())
+		{
+			int32 Scene = 0;
+			if (FParse::Value(FCommandLine::Get(), TEXT("ProbeScene="), Scene))
+			{
+				NM->Look.Scene = FMath::Clamp(Scene,0,4);
+				NM->Look.bSceneMotion = FParse::Param(FCommandLine::Get(), TEXT("ProbeMotion"));
+				if (!NM->bCinema) ToggleCinema();
+			}
+			int32 Preset = 0;
+			if (FParse::Value(FCommandLine::Get(),TEXT("ProbePreset="),Preset))
+			{
+				NM->Look = FPianoPreferences::Factory(Preset);
+				NM->ApplyPreferences();
+			}
+			if (FParse::Param(FCommandLine::Get(),TEXT("ProbeSaveStudio")))
+			{
+				auto& Saved = NM->Studio.Presets.AddDefaulted_GetRef();
+				Saved.Name=TEXT("Night study");
+				Saved.Settings=FPianoPreferences::Factory(2);
+				NM->Look.Width=.65f;
+				NM->ApplyPreferences();
+			}
+			if (FParse::Param(FCommandLine::Get(),TEXT("ProbeLoadStudio")))
+			{
+				const bool Good = NM->Studio.Presets.Num()==1 && NM->Studio.Presets[0].Name==TEXT("Night study") &&
+					NM->Studio.Presets[0].Settings.Palette==2 && NM->Look.Width==.65f;
+				UE_LOG(LogTemp, Display,TEXT("[PianoViz] Studio restart %s"),Good ? TEXT("passed") : TEXT("failed"));
+			}
+		}
+		if (FParse::Param(FCommandLine::Get(),TEXT("ProbeControls"))) ProbeControls();
+		int32 Tab = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("ProbeSettings="), Tab))
+		{
+			Preferences->Page = FMath::Clamp(Tab, 0, 8);
+			ToggleSettings();
+		}
+		// The sections panel on a file, with -ProbePages=29-39 marked and opened by -ProbeOpen.
+		FScoreSection Marked;
+		if (FParse::Value(FCommandLine::Get(), TEXT("ProbeSections="), Marked.Source))
+		{
+			FString Range, From, To;
+			FParse::Value(FCommandLine::Get(), TEXT("ProbeTitle="), Marked.Title);
+			ShowSections(true);
+			Sections->Edit(Marked);
+			if (FParse::Value(FCommandLine::Get(), TEXT("ProbePages="), Range) && Range.Split(TEXT("-"), &From, &To))
+			{
+				Sections->PickPage(FCString::Atoi(*From));
+				Sections->PickPage(FCString::Atoi(*To));
+			}
+			if (FParse::Param(FCommandLine::Get(), TEXT("ProbeOpen"))) Sections->SaveAndOpen();
+		}
+	}
 	FString Probe;
 	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) &&
 		FParse::Value(FCommandLine::Get(), TEXT("ProbeScore="), Probe))
@@ -314,17 +432,13 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 	{
 		const bool Recording = NM->GetMode() == EPianoVizMode::Recording;
 		const bool Playing = NM->GetMode() == EPianoVizMode::Playback;
-		BtnLiveMode->SetVisibility(Recording || Playing ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		BtnLiveMode->SetVisibility(Playing ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 		BtnImportScore->SetVisibility(Recording ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		BtnSections->SetVisibility(Recording ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 		BtnStartRecord->SetVisibility(Recording ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 		BtnStopRecord->SetVisibility(Recording ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		UpdateCinema(*NM, MyGeometry);
 		UpdateTransport(*NM);
-		if (TxtCurrentBeat)
-		{
-			TxtCurrentBeat->SetText(
-				FText::FromString(NM->HasInstrument() ? TEXT("    FELT   /   VST3") : TEXT("    AUDIO OFF")));
-		}
-
 		if (TxtMode)
 		{
 			static const TMap<EPianoVizMode, FString> ModeNames =
@@ -334,14 +448,44 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 				{ EPianoVizMode::Recording, TEXT("RECORDING") },
 			};
 			const FString* Name = ModeNames.Find(NM->GetMode());
-			TxtMode->SetText(FText::FromString(Name ? *Name : TEXT("")));
+			TxtMode->SetText(FText::FromString(Playing && NM->Look.Practice ? TEXT("PRACTICE") : Name ? *Name : TEXT("")));
 		}
 
 	}
 }
 
+void UMainMenuWidget::OnStraightClicked()
+{
+	if (auto* NM = GetNoteManager()) NM->SetMLPlayback(false);
+}
+
+void UMainMenuWidget::OnMLClicked()
+{
+	if (auto* NM = GetNoteManager()) NM->SetMLPlayback(true);
+}
+
 void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 {
+	BtnStraight->SetIsEnabled(!NM.IsRecording() && !NM.bMatching && !NM.IsMatched());
+	BtnML->SetIsEnabled(!NM.IsRecording() && !NM.bMatching && !NM.IsMatched());
+	if (SelectedPerformance != int32(NM.UsesML()))
+	{
+		SelectedPerformance = int32(NM.UsesML());
+		const auto Select = [](UButton* Button, bool bActive)
+		{
+			auto Style = Button->GetStyle();
+			const FLinearColor Mint = Recital::Jade;
+			Style.Normal = FSlateRoundedBoxBrush(bActive ? Mint : FLinearColor::Transparent, 4.f);
+			Style.Hovered = FSlateRoundedBoxBrush(bActive ? FLinearColor(.34f,.94f,.78f) : FLinearColor(.074f,.103f,.132f), 4.f);
+			Style.Pressed = FSlateRoundedBoxBrush(bActive ? FLinearColor(.17f,.63f,.52f) : FLinearColor(.025f,.21f,.19f), 4.f);
+			Style.NormalPadding = Style.PressedPadding = FMargin(17.f, 8.f);
+			Button->SetStyle(Style);
+			auto* Label = CastChecked<UTextBlock>(Button->GetChildAt(0));
+			Label->SetColorAndOpacity(FSlateColor(bActive ? FLinearColor(.005f,.028f,.027f) : FLinearColor(.68f,.74f,.82f)));
+		};
+		Select(BtnStraight, !NM.UsesML());
+		Select(BtnML, NM.UsesML());
+	}
 	const bool Playback = NM.GetMode() == EPianoVizMode::Playback;
 	const bool Ready = NM.HasPerformance() && !NM.IsRecording();
 	const auto SetText = [](UTextBlock* Text, const FString& Value)
@@ -354,13 +498,22 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 		return FString::Printf(TEXT("%d:%02d"), Whole / 60, Whole % 60);
 	};
 	BtnPlayPause->SetIsEnabled(Ready);
-	BtnRestart->SetIsEnabled(Ready && Playback);
-	BtnStopPlayback->SetIsEnabled(Playback);
+	BtnLoop->SetIsEnabled(Ready);
+	TxtLoop->SetColorAndOpacity(FSlateColor(NM.bLoop ? Recital::Jade : Recital::Mist));
+	BtnSave->SetIsEnabled(!bImporting);
+	FString Piece = !Loaded.Source.IsEmpty() ? Loaded.GetName() : Ready ? TEXT("Recorded performance") : TEXT("");
+	if (NM.bLoop) Piece = FString::Printf(TEXT("Loop   %.1fs   \u2013   %.1fs"),NM.LoopStart(),NM.LoopEnd());
+	if (Playback && NM.Look.Practice) Piece = NM.IsWaiting() ? NM.PracticePrompt() : FString(TEXT("Guided practice"));
+	if (NM.IsRecording()) Piece = TEXT("Recording");
+	if (FPlatformTime::Seconds() < SavedUntil) Piece = NM.MidiStatus.IsEmpty() ? NM.SaveStatus : NM.MidiStatus;
+	SetText(TxtPiece, Piece.Len() > 26 ? Piece.Left(25)+TEXT("\u2026") : Piece);
+	TxtPiece->SetToolTipText(FText::FromString(Piece));
 	Timeline->SetIsEnabled(Ready);
-	SetText(TxtPlayPause, NM.IsPlayingBack() || (bGrabbed && NM.WillResume()) ? TEXT("Pause") : TEXT("Play"));
+	SetText(TxtPlayPause, NM.IsPlayingBack() || (bGrabbed && NM.WillResume()) ? TEXT("\uE769") : TEXT("\uE768"));
 
-	// A finished import's message goes away once the music starts, whichever way it was started.
-	if (NM.IsPlayingBack() && !bWasPlaying && BtnImportScore->GetIsEnabled()) ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+	// Keep a clean frame during playback, including after a paused seek.
+	if (((NM.IsPlayingBack() && !bWasPlaying) || (NM.bCinema && (NM.HasPerformance() || NM.InRenderedScene()) && bCursorHidden)) && BtnImportScore->GetIsEnabled())
+		ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
 	bWasPlaying = NM.IsPlayingBack();
 
 	const double Length = NM.GetDuration(), At = FMath::Clamp(NM.GetPosition(), 0., Length);
@@ -373,13 +526,21 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 		? FString::Printf(TEXT("%.0f BPM  %.0f%%"), NM.GetCurrentTempo(), NM.GetPlaybackRate() * 100.f)
 		: FString::Printf(TEXT("%.0f BPM"), NM.GetCurrentTempo()));
 
-	const bool Sheet = Playback && NM.bShowSheet && !NM.GetSheet().empty();
+	const bool Sheet = NM.bCinema || (Playback && NM.ShowSheet() && !NM.GetSheet().empty());
+	auto* Page = CastChecked<UCanvasPanelSlot>(SheetMusic->Slot);
+	Page->SetAnchors(FAnchors(0,0,1,NM.bCinema ? 1.f : 0.f));
+	Page->SetOffsets(NM.bCinema ? FMargin(0) : FMargin(0,138,0,USheetMusicWidget::PanelHeight * NM.Look.SheetScale));
 	SheetMusic->SetVisibility(Sheet ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	SetText(TxtSheet, NM.bShowSheet ? TEXT("Hide sheet") : TEXT("Show sheet"));
-	SetText(TxtReveal, NM.bRevealNotes ? TEXT("Notes appear") : TEXT("Follow line"));
-	BtnReveal->SetIsEnabled(NM.bShowSheet);
+	TxtSheet->SetColorAndOpacity(FSlateColor(NM.Look.bSheet ? Recital::Jade : Recital::Mist));
+	TxtReveal->SetColorAndOpacity(FSlateColor(NM.Look.bReveal ? Recital::Jade : Recital::Mist));
+	BtnReveal->SetIsEnabled(NM.Look.bSheet);
+	BtnSheet->SetVisibility(NM.bCinema ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	BtnReveal->SetVisibility(NM.bCinema ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	TxtCinema->SetColorAndOpacity(FSlateColor(NM.bCinema ? Recital::Brass : Recital::Ivory));
+	SetText(TxtCurrentBeat, NM.bMatching ? TEXT("  MATCHING") : NM.IsMatched() ? TEXT("  MATCHED") :
+		NM.HasInstrument() ? TEXT("  FELT   /   VST3") : TEXT("  AUDIO OFF"));
 	if (auto* Below = Cast<UCanvasPanelSlot>(ImportStatus->Slot))
-		Below->SetPosition(FVector2D(0.f, Sheet ? 150.f + USheetMusicWidget::PanelHeight : 146.f));
+		Below->SetPosition(FVector2D(0.f, Sheet && !NM.bCinema ? 150.f + USheetMusicWidget::PanelHeight * NM.Look.SheetScale : 146.f));
 }
 
 // ---------------------------------------------------------------------------
@@ -441,8 +602,9 @@ void UMainMenuWidget::OnLiveModeClicked()
 {
 	if (UNoteManagerSubsystem* NM = GetNoteManager())
 	{
+		if (NM->bCinema) ToggleCinema();
+		if (NM->IsRecording()) { OnStopRecordClicked(); return; }
 		NM->StopPlayback();
-		NM->StopRecording();
 		NM->SetMode(EPianoVizMode::Live);
 	}
 }
@@ -451,7 +613,7 @@ void UMainMenuWidget::OnStartRecordClicked()
 {
 	if (UNoteManagerSubsystem* NM = GetNoteManager())
 	{
-		NM->SetMode(EPianoVizMode::Recording);
+		if (NM->bCinema) ToggleCinema();
 		if (BtnImportScore->GetIsEnabled()) ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
 		NM->StartRecording();
 	}
@@ -462,7 +624,11 @@ void UMainMenuWidget::OnStopRecordClicked()
 	if (UNoteManagerSubsystem* NM = GetNoteManager())
 	{
 		NM->StopRecording();
+		RemoveMedia();
+		if (!NM->MidiStatus.IsEmpty()) SavedUntil = FPlatformTime::Seconds()+4.;
 		NM->LoadLastRecording();
+		SheetMusic->Title = TEXT("Recorded performance");
+		Loaded = FScoreSection();
 		NM->SetMode(EPianoVizMode::Live);
 	}
 }
@@ -475,10 +641,31 @@ void UMainMenuWidget::OnPlayPauseClicked()
 	}
 }
 
-void UMainMenuWidget::OnRestartClicked()
+void UMainMenuWidget::OnLoopClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->Seek(0.);
+	if (auto* NM = GetNoteManager()) NM->ToggleLoop();
 }
+
+void UMainMenuWidget::OnSaveClicked()
+{
+	if (auto* NM = GetNoteManager())
+	{
+		NM->MidiStatus.Reset();
+		if (NM->IsRecording() || NM->HasPerformance()) NM->SaveMidi();
+		NM->SaveStudio();
+		SavedUntil = FPlatformTime::Seconds()+4.;
+	}
+}
+
+void UMainMenuWidget::OpenPage(int32 Index)
+{
+	Preferences->Page = Index;
+	if (!Preferences->IsVisible()) ToggleSettings();
+	else Preferences->Refresh();
+}
+
+void UMainMenuWidget::OnPresetsClicked() { OpenPage(4); }
+void UMainMenuWidget::OnShortcutsClicked() { OpenPage(8); }
 
 void UMainMenuWidget::OnTimelineGrabbed()
 {
@@ -516,20 +703,12 @@ void UMainMenuWidget::OnFasterClicked()
 
 void UMainMenuWidget::OnSheetClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->bShowSheet = !NM->bShowSheet;
+	if (UNoteManagerSubsystem* NM = GetNoteManager()) { NM->Look.bSheet = !NM->Look.bSheet; NM->QueueSave(); }
 }
 
 void UMainMenuWidget::OnRevealClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->bRevealNotes = !NM->bRevealNotes;
-}
-
-void UMainMenuWidget::OnStopPlaybackClicked()
-{
-	if (UNoteManagerSubsystem* NM = GetNoteManager())
-	{
-		NM->StopPlayback();
-	}
+	if (UNoteManagerSubsystem* NM = GetNoteManager()) { NM->Look.bReveal = !NM->Look.bReveal; NM->QueueSave(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -538,6 +717,28 @@ void UMainMenuWidget::OnStopPlaybackClicked()
 
 void UMainMenuWidget::OnImportScoreClicked()
 {
+	ChooseScore(false);
+}
+
+void UMainMenuWidget::OnSectionsClicked()
+{
+	ShowSections(!Sections->IsVisible());
+}
+
+void UMainMenuWidget::ShowSections(bool bShow)
+{
+	if (bShow && Preferences->IsVisible()) ToggleSettings();
+	const bool bWasShown = Sections->IsVisible();
+	Sections->SetVisibility(bShow ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	// Letters typed into a name must not play notes or start the piece.
+	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->bTyping = bShow;
+	if (bShow && !bWasShown) Sections->Edit(Loaded);
+	if (!bShow && bWasShown) FSlateApplication::Get().SetAllUserFocusToGameViewport();
+	LastMotion = FPlatformTime::Seconds();
+}
+
+void UMainMenuWidget::ChooseScore(bool bSections, bool bTakes)
+{
 #if PLATFORM_WINDOWS
 	OPENFILENAMEW Ofn;
 	wchar_t FilePath[MAX_PATH] = { 0 };
@@ -545,13 +746,31 @@ void UMainMenuWidget::OnImportScoreClicked()
 	Ofn.lStructSize = sizeof(Ofn);
 	Ofn.hwndOwner   = nullptr;
 	Ofn.lpstrFilter = L"Sheet music (PDF, MIDI, MusicXML)\0*.pdf;*.mid;*.midi;*.xml;*.musicxml\0Sheet music PDF\0*.pdf\0All Files\0*.*\0";
+	FString Folder;
+	if (bTakes)
+	{
+		Folder=FPaths::ConvertRelativePathToFull(FPianoStudio::Directory()/TEXT("Takes"));
+		IFileManager::Get().MakeDirectory(*Folder,true);
+		FPaths::MakePlatformFilename(Folder);
+		Ofn.lpstrInitialDir=*Folder;
+		Ofn.lpstrFilter=L"PianoViz takes\0*.mid;*.midi\0";
+	}
 	Ofn.lpstrFile   = FilePath;
 	Ofn.nMaxFile    = MAX_PATH;
 	Ofn.Flags       = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
 
 	if (GetOpenFileNameW(&Ofn))
 	{
-		ImportScore(FString(FilePath));
+		const FString Path(FilePath);
+		if (bSections)
+		{
+			FScoreSection Whole;
+			Whole.Source = Path;
+			ShowSections(true);
+			Sections->Edit(Whole);
+		}
+		else if (FPaths::GetExtension(Path).Equals(TEXT("pdf"), ESearchCase::IgnoreCase)) Sections->Offer(Path);
+		else ImportScore(Path);
 	}
 #else
 	UE_LOG(LogTemp, Warning,
@@ -561,16 +780,25 @@ void UMainMenuWidget::OnImportScoreClicked()
 
 void UMainMenuWidget::ImportScore(const FString& Path)
 {
-	const bool bPdf = FPaths::GetExtension(Path).Equals(TEXT("pdf"), ESearchCase::IgnoreCase);
+	FScoreSection Whole;
+	Whole.Source = Path;
+	ImportSection(Whole);
+}
+
+void UMainMenuWidget::ImportSection(const FScoreSection& Section)
+{
+	if (bImporting) return;
+	bImporting = true;
+	const bool bPdf = Section.IsPdf();
 	BtnImportScore->SetIsEnabled(false);
 	BtnStartRecord->SetIsEnabled(false);
 	ImportStatus->SetVisibility(ESlateVisibility::HitTestInvisible);
 	ImportStatus->SetText(FText::FromString(bPdf
 		? TEXT("Reading sheet music locally...")
 		: TEXT("Reading score...")));
-	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<UMainMenuWidget>(this), Path, bPdf]()
+	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<UMainMenuWidget>(this), Section, bPdf]()
 	{
-		FParsedScore Parsed = USheetMusicParser::ParseFileWithProgress(Path, [Weak](int32 Done, int32 Total)
+		FParsedScore Parsed = USheetMusicParser::ParseSection(Section, [Weak](int32 Done, int32 Total)
 		{
 			AsyncTask(ENamedThreads::GameThread, [Weak, Done, Total]()
 			{
@@ -578,10 +806,11 @@ void UMainMenuWidget::ImportScore(const FString& Path)
 					FString::Printf(TEXT("Reading sheet music locally... %d of %d pages"), Done, Total)));
 			});
 		});
-		AsyncTask(ENamedThreads::GameThread, [Weak, bPdf, Score = MoveTemp(Parsed)]()
+		AsyncTask(ENamedThreads::GameThread, [Weak, Section, bPdf, Score = MoveTemp(Parsed)]()
 		{
 			UMainMenuWidget* Menu = Weak.Get();
 			if (!Menu) return;
+			Menu->bImporting = false;
 			Menu->BtnImportScore->SetIsEnabled(true);
 			Menu->BtnStartRecord->SetIsEnabled(true);
 			if (!Score.bSuccess)
@@ -593,13 +822,37 @@ void UMainMenuWidget::ImportScore(const FString& Path)
 			if (UNoteManagerSubsystem* NM = Menu->GetNoteManager())
 			{
 				if (NM->IsRecording()) NM->StopRecording();
+				// A backdrop may be chosen before the score. Only timing is piece-specific.
+				++Menu->MediaJob;
+				NM->bMatching = false;
+				if (Menu->bPerformanceMovie) Menu->ShowMovie(FString(), false);
+				Menu->MediaStatus = FPaths::GetCleanFilename(Menu->MediaPath).Left(48);
 				NM->LoadParsedScore(Score);
+				Menu->SheetMusic->Title = Section.GetName();
+				Menu->Loaded = Section;
+				Menu->LoadedBars = Score.SourceBars;
+				Menu->LoadedCut = Score.CutBars;
+				Menu->LoadedNumber = Score.FirstNumber;
 				// Show the first page and the first notes, ready to fall.
 				NM->Seek(0.);
 				UE_LOG(LogTemp, Display, TEXT("Score loaded: %d notes, %.1f BPM"), Score.Notes.Num(), Score.BPM);
 #if !UE_BUILD_SHIPPING
+				if (FParse::Param(FCommandLine::Get(),TEXT("RenderOffscreen")))
+				{
+					if (FParse::Param(FCommandLine::Get(),TEXT("ProbeSaveStudio"))) NM->SaveMidi();
+					if (FParse::Param(FCommandLine::Get(),TEXT("ProbeGuided"))) { NM->Look.Practice=1; NM->ApplyPreferences(); }
+					if (FParse::Param(FCommandLine::Get(),TEXT("ProbeLoop")))
+					{
+						NM->Seek(.25); NM->SetLoopPoint(false);
+						NM->Seek(1.75); NM->SetLoopPoint(true);
+						NM->Seek(.25);
+					}
+				}
+				FString Clip;
+				if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && FParse::Value(FCommandLine::Get(), TEXT("ProbeMedia="), Clip))
+					Menu->OpenMedia(Clip, FParse::Param(FCommandLine::Get(), TEXT("ProbeMatch")));
 				if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) &&
-					FParse::Param(FCommandLine::Get(), TEXT("ProbePlayback"))) NM->StartPlayback();
+					!NM->bMatching && FParse::Param(FCommandLine::Get(), TEXT("ProbePlayback"))) NM->StartPlayback();
 #endif
 				Menu->ImportStatus->SetText(FText::FromString(FString::Printf(
 					TEXT("%d notes loaded. Press Play. %s"), Score.Notes.Num(),

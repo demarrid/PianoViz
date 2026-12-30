@@ -60,10 +60,12 @@ void APianoManager::BeginPlay()
 
 	FString Mode;
 	FParse::Value(Args,TEXT("PianoRender="),Mode);
-	SetRenderMode(Mode.Equals(TEXT("ReSTIR"),ESearchCase::IgnoreCase) ? Reservoirs :
+	auto* Session = GetNoteManager();
+	if (Mode.IsEmpty() && Session && Session->Studio.Lighting >= 0) SetRenderMode(Session->Studio.Lighting);
+	else SetRenderMode(Mode.Equals(TEXT("ReSTIR"),ESearchCase::IgnoreCase) ? Reservoirs :
 		Mode.Equals(TEXT("SSGI"),ESearchCase::IgnoreCase) ? ScreenGI :
 		Mode.Equals(TEXT("SSAO"),ESearchCase::IgnoreCase) ? ScreenAO : Studio);
-	bSkyView = !bClean2DBackground || FParse::Param(Args,TEXT("PianoSky"));
+	bSkyView = FParse::Param(Args,TEXT("PianoSky")) || (Session && Session->Studio.Sky>=0 ? Session->Studio.Sky==1 : !bClean2DBackground);
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(Args,TEXT("RenderOffscreen")) && FParse::Param(Args,TEXT("PianoDiagnostic"))) DiagnosticFrame = 0;
 	if (FParse::Param(Args,TEXT("RenderOffscreen")) && FParse::Param(Args,TEXT("PianoTour"))) TourFrame = 0;
@@ -339,6 +341,23 @@ void APianoManager::SpawnPianoKeys()
 // Camera
 // ---------------------------------------------------------------------------
 
+FVector2f APianoManager::Framing() const
+{
+	const float Full = CountWhiteKeysBefore(LastMidi + 1) * (WhiteKeyWidth + KeyGap) - KeyGap;
+	const float Center = KeyboardOriginX - KeyGap*.5f;
+	const auto* NM = GetNoteManager();
+	if (!NM || bSkyView || !bUseOrthographicView || !NM->Look.Zoom) return {Center, Full};
+	const bool Fit = NM->Look.Zoom == 1;
+	if (Fit && (NM->GetMode() != EPianoVizMode::Playback || NM->Highest < NM->Lowest)) return {Center,Full};
+	const auto* Low = NM->GetKeyActor(Fit ? NM->Lowest : 48);
+	const auto* High = NM->GetKeyActor(Fit ? NM->Highest : 83);
+	if (!Low || !High) return {Center,Full};
+	const float A = Low->GetActorLocation().X, B = High->GetActorLocation().X;
+	const float Width = FMath::Clamp(B-A+WhiteKeyWidth*5.f,.58f*Full,Full);
+	const float Pan = .5f*(Full-Width);
+	return {FMath::Clamp((A+B)*.5f,Center-Pan,Center+Pan),Width};
+}
+
 void APianoManager::SetupCamera()
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -348,8 +367,9 @@ void APianoManager::SetupCamera()
 	if (W <= 0 || H <= 0) return;
 
 	// Fit the outer edges of A0 and C8 and pin Z=0 to the bottom pixel.
-	const float Width = CountWhiteKeysBefore(LastMidi + 1) * (WhiteKeyWidth + KeyGap) - KeyGap;
-	const float Center = KeyboardOriginX - KeyGap * .5f;
+	const FVector2f Frame = Framing();
+	const float Width = Frame.Y;
+	const float Center = Frame.X;
 	const float Height = bUseOrthographicView ? .5f * Width * H / W : CameraHeightCm;
 	const float EyeHeight = bSkyView ? WhiteKeyHeight * .45f : Height;
 	const FVector CamPos(Center, CameraDistanceCm, EyeHeight);
@@ -380,7 +400,8 @@ void APianoManager::SetupCamera()
 	PP.bOverride_ScreenSpaceReflectionQuality = true;
 	PP.ScreenSpaceReflectionQuality = 80.f;
 	PP.bOverride_BloomIntensity = true;
-	PP.BloomIntensity = .23f;
+	const auto* NM = GetNoteManager();
+	PP.BloomIntensity = NM ? NM->Look.Bloom : .23f;
 
 	if (bSkyView)
 	{
@@ -531,16 +552,28 @@ void APianoManager::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
 	if (bSkyView) OutResult.OffCenterProjectionOffset.Y = LensShift;
 }
 
+void APianoManager::ChangeLighting(int32 Mode)
+{
+	SetRenderMode(Mode);
+	SetupCamera();
+	if (auto* NM = GetNoteManager()) { NM->Studio.Lighting = RenderMode; NM->QueueSave(); }
+}
+
+void APianoManager::ToggleSky()
+{
+	SetSkyView(!bSkyView);
+	if (auto* NM = GetNoteManager()) { NM->Studio.Sky = int32(bSkyView); NM->QueueSave(); }
+}
+
 void APianoManager::UpdateRendering()
 {
 	if (auto* PC = GetWorld()->GetFirstPlayerController())
 	{
 		if (PC->WasInputKeyJustPressed(EKeys::F6))
 		{
-			SetRenderMode((RenderMode+1)%NumModes);
-			SetupCamera();
+			ChangeLighting((RenderMode+1)%NumModes);
 		}
-		if (PC->WasInputKeyJustPressed(EKeys::F7)) SetSkyView(!bSkyView);
+		if (PC->WasInputKeyJustPressed(EKeys::F7)) ToggleSky();
 		PollTransportKeys(PC);
 	}
 #if !UE_BUILD_SHIPPING
@@ -555,7 +588,7 @@ void APianoManager::UpdateRendering()
 		for (int Note : {39,55,60,61,76}) Notes->HandleNoteOn(Note,80);
 	if (DiagnosticFrame == 86) Notes->HandleNoteOff(61);
 	if (DiagnosticFrame == 92) Notes->HandleNoteOn(61,95);
-	if (DiagnosticFrame == 105 && GEngine)
+	if (DiagnosticFrame == 105 && GEngine && !Notes->InRenderedScene())
 	{
 		GEngine->Exec(GetWorld(), TEXT("r.ProfileGPU.ShowUI 0"));
 		GEngine->Exec(GetWorld(), TEXT("ProfileGPU"));
@@ -572,7 +605,9 @@ void APianoManager::UpdateRendering()
 	{
 		const FString Name = FString::Printf(TEXT("Piano_%d_%s_%d.png"),RenderMode,
 			bCascadeShadows ? TEXT("CSM") : TEXT("VSM"),DiagnosticFrame);
-		FScreenshotRequest::RequestScreenshot(Name,false,false);
+		if (Notes->InRenderedScene())
+			FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Recital_%d_%d.png"), Notes->Look.Scene, DiagnosticFrame),true,false);
+		else FScreenshotRequest::RequestScreenshot(Name,false,false);
 	}
 	if (DiagnosticFrame == 255) FPlatformMisc::RequestExit(false);
 #endif
@@ -618,6 +653,7 @@ void APianoManager::BuildTempoGrid()
 		Mat->SetVectorParameterValue(TEXT("Layout"), FLinearColor(KeyboardOriginX - KeyboardWidth*.5f - KeyGap*.5f,
 			GridBottomZ, WhiteKeyWidth + KeyGap));
 		Mat->SetScalarParameterValue(TEXT("Strength"), bShowTempoGrid ? 1.f : 0.f);
+		bGridVisible = bShowTempoGrid;
 	}
 
 	GridRoles.Reset();
@@ -661,16 +697,23 @@ void APianoManager::SyncRollView()
 	UNoteManagerSubsystem* NM = GetNoteManager();
 	int32 W = 0, H = 0;
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->GetViewportSize(W, H);
-	const float Width = CountWhiteKeysBefore(LastMidi + 1) * (WhiteKeyWidth + KeyGap) - KeyGap;
+	const FVector2f Frame = Framing();
+	const float Width = Frame.Y;
 	// SetupCamera fits the keyboard to the width, so the aspect ratio gives the height.
 	const float Top = W > 0 && H > 0 ? Width * H / W : Width;
-	if (NM) NM->SetRollView(GridBottomZ, FMath::Max(Top, GridBottomZ + 100.f) + 10.f, KeyboardOriginX - Width * .5f);
+	if (NM) NM->SetRollView(GridBottomZ, FMath::Max(Top, GridBottomZ + 100.f) + 10.f, Frame.X - Width * .5f);
 }
 
 void APianoManager::UpdateTempoGrid()
 {
 	const UNoteManagerSubsystem* NM = GetNoteManager();
 	if (GridLines.IsEmpty() || !NM) return;
+	if (Backdrop && bGridVisible != NM->Look.bGrid)
+	{
+		bGridVisible = NM->Look.bGrid;
+		if (auto* Mat = Cast<UMaterialInstanceDynamic>(Backdrop->GetMaterial(0)))
+			Mat->SetScalarParameterValue(TEXT("Strength"), bGridVisible ? 1.f : 0.f);
+	}
 
 	const float KeyboardWidth = CountWhiteKeysBefore(109) * (WhiteKeyWidth + KeyGap);
 	TArray<UNoteManagerSubsystem::FRollLine> Lines;
@@ -702,13 +745,30 @@ void APianoManager::UpdateTempoGrid()
 void APianoManager::PollTransportKeys(APlayerController* PC)
 {
 	UNoteManagerSubsystem* NM = GetNoteManager();
-	if (!NM || NM->IsRecording()) return;
+	if (!NM || NM->IsRecording() || NM->bTyping) return;
 	const auto Pressed = [PC](const FKey& Key) { return PC->WasInputKeyJustPressed(Key); };
 	if (Pressed(EKeys::SpaceBar)) NM->TogglePlayback();
 	if (Pressed(EKeys::Up)) NM->StepTempo(1);
 	if (Pressed(EKeys::Down)) NM->StepTempo(-1);
-	if (Pressed(EKeys::N)) NM->bShowSheet = !NM->bShowSheet;
-	if (Pressed(EKeys::M)) NM->bRevealNotes = !NM->bRevealNotes;
+	if (!NM->bCinema && Pressed(EKeys::N)) { NM->Look.bSheet = !NM->Look.bSheet; NM->QueueSave(); }
+	if (Pressed(EKeys::LeftBracket)) NM->SetLoopPoint(false);
+	if (Pressed(EKeys::RightBracket)) NM->SetLoopPoint(true);
+	if (Pressed(EKeys::R)) NM->ToggleLoop();
+	if (Pressed(EKeys::P)) { NM->Look.Practice = NM->Look.Practice ? 0 : 1; NM->ApplyPreferences(); }
+	if (Pressed(EKeys::Backslash)) NM->ClearLoop();
+	if (Pressed(EKeys::Z) || Pressed(EKeys::X))
+	{
+		NM->Look.Octave = FMath::Clamp(NM->Look.Octave + (Pressed(EKeys::X) ? 1.f : -1.f),1.f,6.f);
+		NM->QueueSave();
+	}
+	const FKey Presets[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six};
+	for (int32 I=0; I<UE_ARRAY_COUNT(Presets); ++I) if (Pressed(Presets[I]))
+	{
+		NM->Look = FPianoPreferences::Factory(I);
+		NM->ApplyPreferences();
+	}
+	if (Pressed(EKeys::B)) NM->SetMLPlayback(!NM->UsesML());
+	if (!NM->bCinema && Pressed(EKeys::M)) { NM->Look.bReveal = !NM->Look.bReveal; NM->QueueSave(); }
 	// Only playback has a timeline to move along.
 	if (NM->GetMode() != EPianoVizMode::Playback) return;
 	if (Pressed(EKeys::Left)) NM->Seek(NM->GetPosition() - 5.);
@@ -738,8 +798,8 @@ void APianoManager::UpdateTour()
 	{
 		TArray<UNoteManagerSubsystem::FRollLine> Lines;
 		NM->GetRollLines(Lines);
-		UE_LOG(LogTemp, Log, TEXT("[PianoTour] %s at %.4f of %.4f, beat %.4f, rate %.2f, playing %d, lines %d, first %.4f"),
-			What, NM->GetPosition(), NM->GetDuration(), NM->GetCurrentBeat(), NM->GetPlaybackRate(), NM->IsPlayingBack(), Lines.Num(), Lines.IsEmpty() ? -1.f : Lines[0].Seconds);
+		UE_LOG(LogTemp, Log, TEXT("[PianoTour] %s at %.4f of %.4f, beat %.4f, rate %.2f, playing %d, lines %d, first %.4f, ML %d, sheet %d"),
+			What, NM->GetPosition(), NM->GetDuration(), NM->GetCurrentBeat(), NM->GetPlaybackRate(), NM->IsPlayingBack(), Lines.Num(), Lines.IsEmpty() ? -1.f : Lines[0].Seconds, NM->UsesML(), int32(NM->GetSheet().size()));
 		for (TActorIterator<AFallingNoteActor> It(GetWorld()); It; ++It)
 			if (!It->IsHidden() && Lines.Num()) UE_LOG(LogTemp, Verbose, TEXT("[PianoTour] bar %d %s"), It->GetMidiNote(), *It->GetActorLocation().ToString());
 	};
@@ -760,21 +820,49 @@ void APianoManager::UpdateTour()
 			NM->StopPlayback();
 			for (int32 Note : {48, 60, 64}) NM->HandleNoteOn(Note, 90);
 		}
+		else if (Kind == 'x')
+		{
+			const bool bBefore = NM->UsesML();
+			const bool bPaused = !NM->IsPlayingBack();
+			const float Beat = NM->GetCurrentBeat();
+			NM->SetMLPlayback(!bBefore);
+			ensureAlways(NM->UsesML() != bBefore);
+			if (bPaused && NM->GetMode() == EPianoVizMode::Playback && NM->GetPosition() > 0 && NM->GetPosition() < NM->GetDuration())
+				ensureAlways(!NM->IsPlayingBack() && FMath::IsNearlyEqual(Beat, NM->GetCurrentBeat(), .0001f));
+		}
+		else if (Kind == 't')
+		{
+			// Exercise a real recorder take, including the playback-to-record transition.
+			NM->StartRecording();
+			const bool bBefore = NM->UsesML();
+			NM->SetMLPlayback(!bBefore);
+			ensureAlways(!NM->IsPlayingBack() && NM->UsesML() == bBefore);
+			for (int32 Note : {48, 60, 64}) NM->HandleNoteOn(Note, 90);
+		}
 		else if (Kind == 's') NM->StepTempo(FMath::RoundToInt32((Value - NM->GetPlaybackRate()) * 20));
 		else
 		{
 			if (Kind != 'p') NM->PausePlayback();
-			NM->bRevealNotes = Kind == 'r';
+			NM->Look.bReveal = Kind == 'r';
 			NM->Seek(Value);
 			if (Kind == 'p') NM->StartPlayback();
 		}
 		Report(*Item);
 	}
+	if (Item[0] == 't' && Frame == 55)
+	{
+		for (int32 Note : {48, 60, 64}) NM->HandleNoteOff(Note);
+		NM->StopRecording();
+		NM->LoadLastRecording();
+		ensureAlways(NM->GetRecordingBuffer().Num() == 6);
+		NM->Seek(.25);
+	}
 	if (Item[0] == 'l' && Frame == 30) for (int32 Note : {48, 60, 64}) NM->HandleNoteOff(Note);
 	if (Frame == 70)
 	{
 		Report(TEXT("shot"));
-		Shot(FString::Printf(TEXT("Tour_%d.png"), Step));
+		const bool bModes = Times.Contains(TEXT("x"));
+		Shot(FString::Printf(TEXT("%s_%d.png"), bModes ? TEXT("PlaybackModes") : TEXT("Tour"), Step));
 	}
 }
 #endif
@@ -797,22 +885,24 @@ void APianoManager::PollKeyboardInput()
 		{ EKeys::Y, 8 },  { EKeys::H, 9 },  { EKeys::U, 10 }, { EKeys::J, 11 },
 		{ EKeys::K, 12 }, { EKeys::O, 13 }, { EKeys::L, 14 },
 	};
-	static constexpr int32 BaseNote = 60;
+	const int32 BaseNote = 12*(1+FMath::RoundToInt(NM->Look.Octave));
+	const bool Blocked = NM->bTyping || !NM->Look.bKeys || PC->IsInputKeyDown(EKeys::LeftControl) ||
+		PC->IsInputKeyDown(EKeys::RightControl) || PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt);
 
 	for (const FKeyNote& KN : Map)
 	{
 		const int32 Note = BaseNote + KN.Offset;
-		if (PC->WasInputKeyJustPressed(KN.Key) && !KeyboardHeldNotes.Contains(Note))
+		if (!Blocked && PC->WasInputKeyJustPressed(KN.Key) && !KeyboardHeldNotes.Contains(KN.Offset))
 		{
-			KeyboardHeldNotes.Add(Note);
+			KeyboardHeldNotes.Add(KN.Offset,Note);
 			UE_LOG(LogTemp, Log, TEXT("[PianoViz] Keyboard on %d"),Note);
-			NM->HandleNoteOn(Note, 100);
+			NM->HandleNoteOn(Note, FMath::RoundToInt(NM->Look.TypingTouch));
 		}
-		else if (PC->WasInputKeyJustReleased(KN.Key) && KeyboardHeldNotes.Contains(Note))
+		else if ((Blocked || !PC->IsInputKeyDown(KN.Key)) && KeyboardHeldNotes.Contains(KN.Offset))
 		{
-			KeyboardHeldNotes.Remove(Note);
-			UE_LOG(LogTemp, Log, TEXT("[PianoViz] Keyboard off %d"),Note);
-			NM->HandleNoteOff(Note);
+			const int32 Released = KeyboardHeldNotes.FindAndRemoveChecked(KN.Offset);
+			UE_LOG(LogTemp, Log, TEXT("[PianoViz] Keyboard off %d"),Released);
+			NM->HandleNoteOff(Released);
 		}
 	}
 }

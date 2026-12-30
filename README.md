@@ -15,12 +15,13 @@ Synthesia-style falling/rising note bars.
 | ---------------- | ----------------------------------------------------------- |
 | 3D PBR keyboard  | 88 keys, ivory/ebony materials, Lumen shadows, per-key glow |
 | Live mode        | Notes rise from the keyboard as you play                    |
-| Playback mode    | Notes fall from above (Synthesia style)                     |
+| Playback mode    | Notes fall from above, blue for the left hand, green for the right |
+| Transport        | Pause, timeline, tempo and restart                          |
 | Recording        | Capture your performance; play it back immediately          |
-| Sheet music      | Scrolling grand staff with note highlighting                |
-| Score matching   | Tolerance-window detection; green = correct, red = wrong    |
+| Sheet music      | Engraved grand staff that follows playback                  |
 | MIDI file import | Standard MIDI File (.mid) parser                            |
 | MusicXML import  | MuseScore / Finale XML export (.xml / .musicxml)            |
+| Virtual sheets   | Play one piece or passage out of a longer score             |
 
 
 ---
@@ -115,25 +116,9 @@ Suggested approach:
   - **Note Bar Material** → `M_FallingNote`
   - **Key Strike Effect** → `NS_KeyStrike`
 
-### Create the HUD widget
+### HUD and GameMode
 
-1. **Content Browser → Add → User Interface → Widget Blueprint**
-2. Base class = **MainMenuWidget**
-3. Name it `WBP_MainMenu`
-4. In the Widget Designer, create the following named slots:
-  - `DeviceComboBox` (ComboBox String)
-  - `BtnLiveMode`, `BtnStartRecord`, `BtnStopRecord`,
-  `BtnStartPlayback`, `BtnStopPlayback`, `BtnImportScore` (Buttons)
-  - `TxtCurrentBeat`, `TxtMode`, `TxtDeviceStatus` (Text Blocks)
-  - `SheetMusic` (add a **SheetMusicWidget** user widget — create a Blueprint
-  child of `USheetMusicWidget` first if needed)
-
-### Set up the GameMode
-
-1. **Edit → Project Settings → Maps & Modes**
-2. **Default GameMode** → `PianoVizGameMode`
-3. Open the **PianoVizGameMode Blueprint** (or create one)
-4. Set **HUD Widget Class** → `WBP_MainMenu`
+Set **Default GameMode** to **PianoVizGameMode** in **Project Settings** under **Maps & Modes**. The GameMode builds the HUD, settings, preset browser, sheet and timeline directly in C++.
 
 ---
 
@@ -142,18 +127,81 @@ Suggested approach:
 
 | Key   | Action                           |
 | ----- | -------------------------------- |
-| R     | Start/stop recording             |
-| Space | Start playback of last recording |
-| H     | Toggle sheet music overlay       |
+| Space | Play or pause                    |
+| Left, Right | Move five seconds back or forward |
+| Home  | Back to the beginning            |
+| Up, Down | Change the tempo              |
+| N     | Show or hide the sheet music     |
+| M     | Follow line, or notes that appear as they are played |
+| B     | Switch between Straight and ML playback |
+| Backspace | Return to live playing |
+| [ and ] | Mark the start and end of a loop. Setting the end enables repeat |
+| P | Turn guided practice on or off |
+| R, backslash | Toggle repeat, clear both marks |
+| Z, X | Move the computer piano down or up an octave |
+| F1 | Show the shortcut reference |
+| F2 or Ctrl+O | Open a file |
+| F3 | Open Sheets |
+| F4 | Start or finish a recording |
+| Ctrl+S | Save settings and write the performance to MIDI |
+| F5 | Open the preset library |
+| 1 through 6 | Apply a built-in preset while playing |
+| F6, F7 | Cycle lighting, toggle perspective sky |
+| F8    | Open or close Settings |
+| F9    | Enter or leave cinematic mode |
+| Esc   | Close Settings, then leave cinematic mode |
+
+Click the play icon to start and the pause icon to hold the current position. Hover over an icon for its shortcut. Drag the timeline to any point, or click a place in the sheet music to play from there. In playback the tempo changes in steps of 5% from 25% to 200%, and clicking the tempo resets it. In live mode the same buttons set the speed of the measure lines.
+
+Choose **Straight** or **ML** in the top bar. The first time you use PianoViz, scores open in ML and MIDI files and recordings open in Straight. Clicking either option saves your preference for future imports and sessions. You can switch while paused or playing. The transport stays on the same musical beat at the same speed. Recording and matching to a video lock the choice until you finish recording or clear the match.
+
+* **Straight** sends original MIDI or recorded timings, velocities and pedals to Felt. A printed score follows its written rhythm and explicit tempo changes.
+* **ML** learns the balance of the voices in each piece and shapes timing and touch. The falling notes and sheet highlights follow that performance, including individual attacks in trills and tremolos. The staff rounds rhythms for readability.
+* Live playing and recording always use direct input. Switching playback leaves the original take intact.
+
+Hand colors come from the staves of a MusicXML or PDF score. In a MIDI file they come from track names such as "Left hand", or from two keyboard tracks. When a note has no hand assignment, the keyboard split determines its hand. Choose Pitch for a separate colour per note name.
+
+The music font is [Bravura](https://github.com/steinbergmedia/bravura), under the SIL Open Font License in `Content/Fonts/Bravura-OFL.txt`.
 
 
 ---
 
+## Settings and cinematic playback
+
+Use **Settings** (F8) to customise the piano roll, keyboard, sheet music, effects, playback, audio and cinema. Choose **Rise on strike** to hide upcoming ribbons. Restart ML playback from the beginning to apply new expression and human touch settings. The hand and monitor sliders scale MIDI velocity for listening. The recording keeps your original attacks.
+
+To practise at your own pace, press **P** or choose **Playback** and select both hands, left or right under **Wait for notes**. The roll stops on the selected notes. Play the pitches shown above the keyboard to advance. Only your live notes sound in this mode. For normal playback with one part muted instead, use the hand controls in **Sound & saving**.
+
+### Presets and autosave
+
+Press **F5** to choose a preset or enter a name and click **Save preset**. Use **Update** to select an existing name, then **Update preset** to replace its settings. The six built-in presets stay available after resetting settings. Presets store appearance, keyboard, timing and velocity settings. They leave the current score, loop, playback speed, lighting engine and devices in place.
+
+Changes autosave locally after a short pause. The active setup and named presets live in `Saved/PianoViz/Studio.json`. The previous valid setup is retained in a backup file. Use **Sound & saving** to manage MIDI recording autosave. It writes one file per take under `Saved/PianoViz/Takes`, updating it every five seconds when new events arrive and once more on finish. **Ctrl+S** saves the current take while recording, or exports the loaded performance as a new MIDI file. MIDI export captures performance timing, dynamics and pedal events. The practice speed and monitoring adjustments stay separate. Choose **Open a take** under **Sound & saving** to browse the folder, or use **F2**.
+
+### Rendered pianos
+
+Open **F8 → Cinematic** and select **Stage Grand**, **Home Grand**, **Home Upright** or **Grand Library**. Click **Done** and play live or press **Space** with a take loaded. Each scene shows physical key motion without ribbons, key lights, sparks or score overlays. Move the mouse to bring back the controls. **F9** leaves or returns to the selected view. **Score view** restores notation and any loaded video. Selecting a background video switches back to that view.
+
+The camera defaults to **Fixed**. **Slow pan and zoom** follows a 48-second spline across the 16:9 render, timed to playback so it pauses and seeks with the piece. This is a digital crop. New camera angles require another bake. See [Rendering.md](Rendering.md) for the scene source and diagnostics.
+
+### Cinematic playback
+
+1. Import a score or finish a recording. Pick Straight or ML.
+2. Select **Score view** under **F8 → Cinematic** to see the animated score, or open **Settings → Cinematic** to add local media.
+3. Choose **Background** for a muted looping video. Choose **Match performance** for a video or audio recording of the same music. The first match analyzes the soundtrack locally and may take a little while. A successful match rewinds the piece. Click **Done** and press **Space**.
+4. Move the mouse to show the hidden controls or click a staff to seek. Each note appears on its attack. Cinematic mode overrides N and M while active. F9 restores the normal view and keeps the matched timing. Choose **Clear** in Cinematic settings to remove the media and restore the original timing.
+
+Felt plays the sound in both cases. The matcher uses the recording's pitches and attacks to retime the selected take, including note releases and pedals. It keeps the take's dynamics. Audio-only matching can accompany a separate background. Video offset shifts the picture in milliseconds, with positive values showing a later frame. Local media and matches last for the session. A new piece clears its predecessor's match.
+
+For video, use an H.264 MP4 supported by Windows Media Foundation. Matching also accepts WAV, FLAC, MP3, M4A, AAC and Ogg. Install Python 3.10+, NumPy, SciPy and FFmpeg on PATH for matching. The matcher caches pitch features under `Saved/Cinematic`. Run `python Tools/Cinematic/test_align.py` for local regression checks. Basic score playback and backgrounds work without Python.
+
+Use a clear piano soundtrack and the same order of sections and repeats. Silent footage works as a background. The matcher needs an existing score or take and at least three distinct attacks. Chords share timing anchors. Room noise, long introductions, missed score notes and different cuts can reduce accuracy. Use the preview to check the result.
+
 ## Importing a score for practice
 
-1. Click **Import Score** in the HUD
+1. Click the folder icon or press **F2**
 2. Select a `.mid` or `.musicxml` file (export from MuseScore, IMSLP MIDI files, etc.)
-3. Switch to **Live** mode and start playing — matched notes highlight green
+3. Press **Play**, and slow the tempo or drag the timeline as needed
 
 ---
 
@@ -171,28 +219,52 @@ Source/PianoViz/
 │   └── NoteManagerSubsystem.h/.cpp  Central state — note routing, record, playback
 ├── Components/
 │   └── MidiInputComponent.h/.cpp    Wraps UE5 MIDIDevice plugin
+├── RollClock.h                  Links audio time to the height of notes and measure lines
+├── Notation/
+│   └── Engraver.h/.cpp         Lays notes out as a grand staff
 ├── Parsing/
-│   └── SheetMusicParser.h/.cpp  SMF MIDI + MusicXML → FNoteEvent array
+│   ├── SheetMusicParser.h/.cpp  SMF MIDI + MusicXML → FNoteEvent array
+│   ├── ScoreSection.h/.cpp     Virtual sheets: saving them and cutting a score to its bars
+│   └── PdfPreview.h/.cpp       Draws PDF pages with Windows
 └── UI/
-    ├── SheetMusicWidget.h/.cpp  NativePaint grand-staff renderer
-    └── MainMenuWidget.h/.cpp    HUD overlay — device select, mode, import
+    ├── SheetMusicWidget.h/.cpp  Draws the engraved page and its playback line
+    ├── RecitalSections.h/.cpp  Sheets panel: marks sections of a score and lists them
+    ├── RollNumbersWidget.h/.cpp Measure numbers beside the bar lines
+    └── MainMenuWidget.h/.cpp    HUD overlay — device select, mode, import, transport
 ```
 
 
 
 ## Importing sheet music on Windows
 
-Choose **Import score**, open a PDF of printed sheet music, then press **Play** when the note count appears. MIDI and uncompressed MusicXML work too. Import sets the Play button to the imported piece. Finishing a new recording switches it back to that recording.
+Press **F2**, open a PDF of printed sheet music, then press **Play** when the note count appears. MIDI and uncompressed MusicXML work too. Import sets the Play button to the imported piece. Finishing a new recording switches it back to that recording.
+
+The [experimental visual reader](Tools/PdfScores/Reader/README.md) uses a separate, opt-in cache. See the [evaluation and known limitations](Tools/PdfScores/Reader/REPORT.md) before using it.
 
 PDF recognition runs locally using [Audiveris 5.11.0](https://github.com/Audiveris/audiveris/releases/tag/5.11.0). On a fresh checkout run `Tools\Setup-Pdf.ps1` once in PowerShell. It downloads and verifies the Windows console release and extracts it under Tools. No separate Java setup is needed.
 
 Allow several minutes for a new score. PianoViz reads pages independently and shows the page count during import. It stores MusicXML for each page in `Saved/PdfScores/<hash>_pages`. An interrupted import can resume from the pages already saved. A PDF with multiple movements plays in page order.
 
-PianoViz retries failed pages with different recognition settings. It can also check small, dense print at higher resolution when the first pass appears to have missed beams. It compares the readings before replacing a usable result. The rhythm repair uses note positions, voices and meter. It runs only on PDF imports.
+PianoViz retries failed pages with different recognition settings. It can also check small, dense print at higher resolution when the first pass appears to have missed beams. It compares the readings before replacing a usable result. Oversized pages are read at the highest resolution that Audiveris accepts.
+
+Audiveris finds the notes, and PianoViz then works out when each is played. A small neural network in `Tools/PdfScores/rhythm-model.bin` rates the possible beat of every chord and the step to the next one. One Viterbi search picks the time signature across the bars, and another picks the most probable rhythm inside each bar. This runs on the CPU and only on PDF imports. Without the model file PianoViz falls back to a simpler repair and logs a warning. Whole bars of triplets printed without a 3 are the most common remaining rhythm mistake.
 
 If a page is incomplete, import the same PDF again to retry it. A separate warning lists pages where the reader found no staves, which can include title pages. Check those page numbers against the score. Diagnostics are in the PDF cache folder. To correct a page by hand, save a copy of its MusicXML outside the cache, edit it in a notation editor and open that copy directly. Opening an individual MusicXML file plays only that file.
 
-Dense passages, octave signs and scanned markings can still be misread. Playback follows recognized tempo changes, grace notes, pedals, phrasing and dynamics. The default tempo is 120 BPM when no marking is recognized. MIDI files and recordings bypass score interpretation. See [Felt playback and sound](Instrument/README.md) for listening controls, sound sources, builds and offline tests.
+Dense passages, octave signs and scanned markings can still be misread. Playback follows recognized tempo changes, grace notes, pedals, phrasing and dynamics. The default tempo is 120 BPM when no marking is recognized. MIDI files and recordings keep their original event data for Straight playback. See [Felt playback and sound](Instrument/README.md) for listening controls, sound sources, builds and offline tests.
+
+### Virtual sheets
+
+Mark off one piece or passage of a score and open it like a score of its own. Only the pages of that section are read, so one étude from a book takes a fraction of the time.
+
+1. Click **Import score** and pick the PDF. A PDF with more than 12 pages, or one that already has sheets, opens in the **Sheets** panel. Use **Sheets → Open file** for anything else.
+2. Click the first page of the piece, then the last. *Feux follets* is pages 29 to 39 of a 116-page S.139, for example.
+3. If a piece shares its first or last page with another, drag the line on the large page. The cut falls between systems.
+4. Type a name and click **Save and open**. **Save** keeps the panel open to mark the next piece. **Whole score** imports everything.
+
+For MIDI and MusicXML files, enter the first and last bar, or move playback to the place and click **Use playback position**. The tempo, dynamics, key and pedal in force at the cut carry over.
+
+Saved sheets are listed in the panel. Each one refers to the original file, so keep that file where it is. The list is in `Saved/VirtualSheets.json`. Whole imports and sheets share the pages already read.
 
 ### Checking PDF imports
 
@@ -205,4 +277,14 @@ python Tools\PdfScores\score.py "Saved\PdfChecks\verify-EXAMPLE\01-example.notes
 
 Use the output directory printed by `verify.py`. It checks for failed pages, invalid events and unreleased keys or pedals. With `--repeat` it checks that the second import reuses the cache and writes identical notes and events. The commandlet's optional `-Notes=` file contains the zero-based bar number, offset and duration in quarter notes, and MIDI pitch.
 
+`python Tools\PdfScores\test_sections.py` checks that sections of generated MIDI and MusicXML files play exactly what those bars of the whole file hold. The commandlet takes a section as `-Pages=29-39`, with `-From=` and `-To=` as shares of the page height, or as `-Bars=9-24`.
+
 `score.py` accepts one or more reference movements in order. It aligns bars by pitch content, then measures pitch and onset F1 within each aligned bar. Each onset matches at most once, within one step on a 16-step-per-quarter grid. Simultaneous unisons count once. Grace notes and tied continuations are excluded from the reference. Unmatched notes count against the score. This measures written pitch and beat placement. It does not assess duration, expression, tempo or audio quality.
+
+### Studio regression checks
+
+In a silent offscreen game run with the editor closed, use `-game -RenderOffscreen -PreviewFrame -nosound -NoMIDI` and one of the following combinations. The game captures the frame at five seconds and exits at nine. Studio writes go to `Saved/Tests/PianoVizStudio`.
+
+- `-ProbeControls` exercises F4, the computer keyboard, Ctrl+S, the preset panel, guided practice and MIDI reimport. Look for the Studio check results in the log.
+- `-ProbeSaveStudio -ProbePreset=4 -ProbeSettings=4` saves a test workspace and opens the preset browser. In a second run use `-ProbeLoadStudio` and check the restart result.
+- Add `-ProbeScore="<local test file>" -ProbePlayback` and optionally `-ProbeLoop` or `-ProbeGuided` to check playback. With `-ProbeSaveStudio` the loaded performance is exported to the test Takes folder.

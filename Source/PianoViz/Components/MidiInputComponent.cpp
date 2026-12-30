@@ -15,9 +15,10 @@ void UMidiInputComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	// Synthetic render checks should never open the physical piano.
-	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) &&
-		FParse::Param(FCommandLine::Get(), TEXT("PianoDiagnostic"))) return;
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) ||
+		FParse::Param(FCommandLine::Get(), TEXT("NoMIDI"))) return;
 
+	if (auto* NM = GetNoteManager(); NM && !NM->Studio.Input.IsEmpty()) PreferredDeviceName = NM->Studio.Input;
 	if (PreferredDeviceName.IsEmpty()) PreferredDeviceName = TEXT("Digital Piano");
 	SetStatus(EMidiConnectionStatus::Searching, FString());
 
@@ -193,7 +194,11 @@ void UMidiInputComponent::OpenDeviceByName(const FString& DeviceName)
 		if (Dev.bCanReceiveFrom &&
 		    Dev.DeviceName.Equals(DeviceName, ESearchCase::IgnoreCase))
 		{
-			TryOpenDevice(Dev.DeviceID, Dev.DeviceName);
+			if (TryOpenDevice(Dev.DeviceID, Dev.DeviceName))
+			{
+				PreferredDeviceName = Dev.DeviceName;
+				if (auto* NM = GetNoteManager()) { NM->Studio.Input = Dev.DeviceName; NM->QueueSave(); }
+			}
 			return;
 		}
 	}

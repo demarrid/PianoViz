@@ -3,8 +3,10 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "PianoVizTypes.h"
-#include "Performance/ScorePerformer.h"
+#include "Performance/PlaybackPlan.h"
 #include "RollClock.h"
+#include "PianoPreferences.h"
+#include "Performance/PerformanceMatch.h"
 #include "NoteManagerSubsystem.generated.h"
 
 class APianoKeyActor;
@@ -81,7 +83,37 @@ public:
 	void GetRollLines(TArray<FRollLine>& Out) const;
 
 	/** Left hand blue, right hand green, one colour per pitch when the hand is unknown. */
-	static FLinearColor GetHandColor(int32 MidiNote, int32 Hand);
+	FLinearColor GetHandColor(int32 MidiNote, int32 Hand) const;
+	FPianoPreferences Look;
+	FPianoStudio Studio;
+	void QueueSave();
+	bool SaveStudio();
+	bool SaveMidi(bool bRecordingSnapshot = false);
+	FString SaveStatus, MidiStatus;
+	bool bSavePending = false;
+	void SetLoopPoint(bool bEnd);
+	void ToggleLoop();
+	void ClearLoop();
+	bool bLoop = false;
+	bool IsWaiting() const { return bIsPlayingBack && !RequiredKeys.IsEmpty(); }
+	FString PracticePrompt() const;
+	double LoopStart() const;
+	double LoopEnd() const;
+	int32 Lowest = 108, Highest = 21;
+	bool SustainDown() const { return bLivePedal || (CurrentMode == EPianoVizMode::Playback && bSongPedal); }
+	double PulseBeat() const { return CurrentMode == EPianoVizMode::Playback ? CurrentBeat : LiveClock.At(LiveTime()); }
+	struct FCaption { int32 Pitch; FVector Center; };
+	void GetRollLabels(TArray<FCaption>& Out) const;
+	void ApplyPreferences();
+	bool bCinema = false;
+	bool InRenderedScene() const { return bCinema && Look.Scene > 0; }
+	bool bMatching = false;
+	/** A panel with text fields is open, so the computer keyboard is not a piano. */
+	bool bTyping = false;
+	bool IsMatched() const { return !OriginalEvents.IsEmpty(); }
+	FString MatchInput() const;
+	void ApplyMatch(const FPerformanceMatch& Match);
+	void ClearMatch();
 
 	// -----------------------------------------------------------------------
 	// Note events (called from MidiInputComponent or playback timer)
@@ -150,7 +182,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "PianoViz")
 	bool IsPlayingBack() const { return bIsPlayingBack; }
 
-	bool HasPerformance() const { return !PlaybackEvents.IsEmpty(); }
+	/** Affects file and take playback only. Live input always goes directly to Felt. */
+	bool UsesML() const { return bUseML; }
+	void SetMLPlayback(bool bEnabled);
+
+	bool HasPerformance() const { return !ActivePlan.Events.IsEmpty(); }
 	double GetPosition() const { return Position; }
 	double GetDuration() const { return Duration; }
 
@@ -166,15 +202,15 @@ public:
 	// Sheet music. Beats come from the score, seconds from this performance.
 	// -----------------------------------------------------------------------
 
-	bool bShowSheet = true;
+	bool ShowSheet() const { return bCinema || Look.bSheet; }
 	/** Show each note when it is played instead of a moving line. */
-	bool bRevealNotes = false;
+	bool RevealNotes() const { return bCinema || Look.bReveal; }
 
-	const std::vector<Performer::FSheetNote>& GetSheet() const { return Written.Sheet; }
+	const std::vector<Performer::FSheetNote>& GetSheet() const { return bUseML && !PerformedSheet.empty() ? PerformedSheet : Written.Sheet; }
 	const std::vector<Performer::FBar>& GetBars() const { return Written.Bars; }
 	double GetSheetOn(int32 Index) const { return SheetOn[Index]; }
 	double GetSheetOff(int32 Index) const { return SheetOff[Index]; }
-	/** Changes when another piece is loaded. */
+	/** Changes on load and whenever the active performance changes. */
 	int32 GetSheetRevision() const { return SheetRevision; }
 	double BeatToTime(double Beat) const;
 	double TimeToBeat(double Seconds) const;
@@ -192,7 +228,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PianoViz")
 	void LoadScore(const TArray<FNoteEvent>& Score, float InBPM);
 
-	/** Load an imported file. Notation is interpreted, MIDI is replayed as it is. */
+	/** Load an imported file. Prepare both interpretations from the original source. */
 	void LoadParsedScore(const FParsedScore& Score);
 
 	UFUNCTION(BlueprintCallable, Category = "PianoViz")
@@ -226,7 +262,7 @@ private:
 	struct FRollNote
 	{
 		double Start = 0, End = -1;
-		int32 Pitch = 60, Hand = -1;
+		int32 Pitch = 60, Hand = -1, Staff = -1;
 		TWeakObjectPtr<AFallingNoteActor> Bar;
 	};
 	void ShowBar(FRollNote& Note, double Bottom, double Top, double Struck, double Released);
@@ -247,7 +283,7 @@ private:
 	/** Bring keys and counters to a position without playing what lies between. */
 	void JumpTo(double Seconds);
 	/** Start the instrument at the current position. */
-	void StartAudio(double Lead);
+	void StartAudio(double Lead, double PreviousTime = -1);
 	void SendAhead();
 	void AdvancePlayback(double Song);
 	void ShowPlaybackBars();
@@ -255,8 +291,7 @@ private:
 	void ResetLiveClock();
 	double LiveTime() const;
 
-	/** Play the written score afresh. No two performances are quite the same. */
-	void Interpret();
+	void BuildPlans(const TArray<FRecordedEvent>& Midi, const std::vector<Performer::FBeatPoint>& Clock);
 	void AdvanceScore(float DeltaTime);
 
 	bool TryMatchScoreNote(int32 MidiNote) const;
@@ -273,6 +308,15 @@ private:
 
 	EPianoVizMode CurrentMode = EPianoVizMode::Live;
 
+	double SaveAt = 0., CheckpointAt = 0.;
+	FString TakePath;
+	int32 CheckpointCount = 0;
+	double LoopA = -1., LoopB = -1.;
+	bool bLivePedal = false, bSongPedal = false;
+	TSet<int32> RequiredKeys;
+	int32 ActivePractice = 0;
+	double PracticeLimit(double Song);
+	int32 PlaybackVelocity(const FRecordedEvent& Event) const;
 	// Recording
 	bool              bIsRecording         = false;
 	/** Seconds to beats while recording, so a take keeps its bars. */
@@ -282,7 +326,8 @@ private:
 	// Playback
 	bool              bIsPlayingBack        = false;
 	bool              bFinished             = false;
-	bool              bPlayedBefore         = false;
+	bool              bUseML                = false;
+	bool              bExplicitMode         = false;
 	bool              bScrubbing            = false;
 	bool              bResumeAfterScrub     = false;
 	/** Seconds into the piece at normal speed. Slightly negative during the count-in. */
@@ -298,10 +343,14 @@ private:
 	int32             PlaybackEventIndex    = 0;
 	/** The instrument gets its events early and places them on its own clock. */
 	int32             SentEventIndex        = 0;
-	TArray<FRecordedEvent> PlaybackEvents;
-	/** Notation to interpret at each start. Empty when replaying a performance. */
+	void RefreshExpression();
+	bool bMidiSource = false;
+	Performer::FOptions PlanOptions;
+	FPlaybackPlan ActivePlan, AlternatePlan;
+	TArray<FRecordedEvent> OriginalEvents;
+	std::vector<Performer::FBeatPoint> OriginalClock;
 	Performer::FScore Written;
-	std::vector<Performer::FBeatPoint> BeatClock;
+	std::vector<Performer::FSheetNote> PerformedSheet;
 	/** Several parts may be holding the same physical key. */
 	struct FHold { int32 Count = 0, Velocity = 0, Hand = -1; };
 	TMap<int32, FHold> PlaybackHolds;
