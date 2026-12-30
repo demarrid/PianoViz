@@ -18,7 +18,7 @@ namespace Rhythm
 namespace
 {
 constexpr int Unit = 10080;            // per quarter: exact for tuplets of 3, 5, 7 and 9
-constexpr int Never = 1 << 28;
+constexpr int RepairInfinity = 1 << 28;
 
 int Ticks(double Beats) { return (int)std::lround(Beats * Unit); }
 
@@ -48,7 +48,7 @@ public:
 		Arc(B, A, Weight, Gap);
 	}
 	/** B must come at least Gap after A. */
-	void Require(int A, int B, int Gap) { Arc(A, B, Never, -Gap); }
+	void Require(int A, int B, int Gap) { Arc(A, B, RepairInfinity, -Gap); }
 
 	int64_t Solve(std::vector<int>& Times)
 	{
@@ -76,7 +76,7 @@ public:
 			}
 			if (Changed < 0) break;
 			for (int i = 0; i < Count; ++i) Changed = Arcs[Via[Changed]].From;
-			int Room = Never;
+			int Room = RepairInfinity;
 			int Node = Changed;
 			do { Room = std::min(Room, Arcs[Via[Node]].Room); Node = Arcs[Via[Node]].From; } while (Node != Changed);
 			do

@@ -197,17 +197,18 @@ int32 FittingDpi(const FString& Log, int32 Dpi)
 FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser::FProgress& Progress)
 {
 	const FString& Path = Section.Source;
-	FParsedScore Error;
+	FParsedScore ParseFailure;
 	const FMD5Hash Hash = FMD5Hash::HashFile(*Path);
 	if (!Hash.IsValid())
 	{
-		Error.ErrorMessage = TEXT("Cannot read PDF.");
-		return Error;
+		ParseFailure.ErrorMessage = TEXT("Cannot read PDF.");
+		return ParseFailure;
 	}
 	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/Audiveris/Audiveris/Audiveris.exe"));
 	// Experimental, precomputed visual readings must never mix with Audiveris pages.
-	const bool bVisual = FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bVisual ? TEXT("_visual") : TEXT("_pages"))));
+	const bool bPulse = FParse::Param(FCommandLine::Get(), TEXT("PulseScore"));
+	const bool bVisual = bPulse || FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bPulse ? TEXT("_pulse") : bVisual ? TEXT("_visual") : TEXT("_pages"))));
 	const auto PageFile = [&Root](int32 Page, const TCHAR* Extension) { return Root / FString::Printf(TEXT("%03d.%s"), Page, Extension); };
 	IFileManager& Files = IFileManager::Get();
 
@@ -217,21 +218,21 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	if (FFileHelper::LoadFileToString(CountText, *(Root / TEXT("count.txt")))) PageCount = FCString::Atoi(*CountText);
 	if (bVisual && (PageCount <= 0 || PageCount >= 99999))
 	{
-		Error.ErrorMessage = TEXT("Missing visual reading. Run Tools/PdfScores/Reader/read_score.py first.");
-		return Error;
+		ParseFailure.ErrorMessage = bPulse ? TEXT("Missing timing cache. Run Reader/pulse.py prepare after select_score.py.") : TEXT("Missing visual reading. Run Tools/PdfScores/Reader/read_score.py first.");
+		return ParseFailure;
 	}
 	if (PageCount <= 0 || PageCount >= 99999)
 	{
 		PageCount = 0;
 		if (!FPaths::FileExists(Exe))
 		{
-			Error.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
-			return Error;
+			ParseFailure.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
+			return ParseFailure;
 		}
 		if (!Files.MakeDirectory(*Root, true))
 		{
-			Error.ErrorMessage = TEXT("Cannot create PDF import folder.");
-			return Error;
+			ParseFailure.ErrorMessage = TEXT("Cannot create PDF import folder.");
+			return ParseFailure;
 		}
 		// Asking for a page that cannot exist makes Audiveris report the page count and stop.
 		FString Output, Errors;
@@ -253,8 +254,8 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 		if (PageCount <= 0 || PageCount >= 99999)
 		{
 			UE_LOG(LogTemp, Warning, TEXT("Audiveris exit %d, no page count for %s"), Code, *Path);
-			Error.ErrorMessage = TEXT("Could not open this PDF.");
-			return Error;
+			ParseFailure.ErrorMessage = TEXT("Could not open this PDF.");
+			return ParseFailure;
 		}
 		FFileHelper::SaveStringToFile(FString::FromInt(PageCount), *(Root / TEXT("count.txt")));
 	}
@@ -264,8 +265,8 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	const int32 Wanted = LastPage - FirstPage + 1;
 	if (Wanted <= 0)
 	{
-		Error.ErrorMessage = FString::Printf(TEXT("This PDF has %d pages. The section starts on page %d."), PageCount, FirstPage);
-		return Error;
+		ParseFailure.ErrorMessage = FString::Printf(TEXT("This PDF has %d pages. The section starts on page %d."), PageCount, FirstPage);
+		return ParseFailure;
 	}
 
 	const auto MovementFile = [&PageFile](int32 Page, int32 Movement)
@@ -285,8 +286,8 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 		{
 			if (Cached.Num() != 1 || !Read.Load(Cached) || !Read.Pitches)
 			{
-				Error.ErrorMessage = FString::Printf(TEXT("Invalid visual reading on page %d."), Page);
-				return Error;
+				ParseFailure.ErrorMessage = FString::Printf(TEXT("Invalid visual reading on page %d."), Page);
+				return ParseFailure;
 			}
 			UE_LOG(LogTemp, Display, TEXT("Visual page %d: %d bars, %d heads"), Page, Read.Bars, Read.Pitches);
 			continue;
@@ -308,8 +309,8 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	}
 	if (!Waiting.IsEmpty() && !FPaths::FileExists(Exe))
 	{
-		Error.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
-		return Error;
+		ParseFailure.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
+		return ParseFailure;
 	}
 
 	// A process needs about 1 GB and keeps two cores busy.
@@ -355,8 +356,8 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 			if (!Job.Process.IsValid())
 			{
 				for (FPageJob& Other : Running) { FPlatformProcess::TerminateProc(Other.Process, true); FPlatformProcess::CloseProc(Other.Process); }
-				Error.ErrorMessage = TEXT("Could not start Audiveris.");
-				return Error;
+				ParseFailure.ErrorMessage = TEXT("Could not start Audiveris.");
+				return ParseFailure;
 			}
 			Running.Add(MoveTemp(Job));
 		}
@@ -464,7 +465,7 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 			if (Progress) Progress(Done, Wanted);
 		}
 	}
-	if (IsEngineExitRequested()) return Error;
+	if (IsEngineExitRequested()) return ParseFailure;
 
 	TArray<const FXmlNode*> Roots;
 	TArray<int32> RootPages;
@@ -478,8 +479,8 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	}
 	if (Roots.IsEmpty())
 	{
-		Error.ErrorMessage = TEXT("Could not read this PDF. Try a clearer scan or MusicXML.");
-		return Error;
+		ParseFailure.ErrorMessage = TEXT("Could not read this PDF. Try a clearer scan or MusicXML.");
+		return ParseFailure;
 	}
 	TArray<int32> FirstBars;
 	FParsedScore Result = ParsePages(Roots, !bVisual && !FParse::Param(FCommandLine::Get(), TEXT("PdfRaw")), &FirstBars);
@@ -949,19 +950,19 @@ FParsedScore USheetMusicParser::ParseMidiFile(const FString& AbsoluteFilePath)
 
 FParsedScore USheetMusicParser::ParseMusicXml(const FString& AbsoluteFilePath)
 {
-	FParsedScore Error;
+	FParsedScore ParseFailure;
 	FXmlFile Xml;
 	if (!Xml.LoadFile(AbsoluteFilePath))
 	{
-		Error.ErrorMessage = FString::Printf(TEXT("Failed to load XML: %s"), *Xml.GetLastError());
-		return Error;
+		ParseFailure.ErrorMessage = FString::Printf(TEXT("Failed to load XML: %s"), *Xml.GetLastError());
+		return ParseFailure;
 	}
 	const FXmlNode* Root = Xml.GetRootNode();
 	if (Root && Root->GetTag() != TEXT("score-partwise")) Root = Root->FindChildNode(TEXT("score-partwise"));
 	if (!Root)
 	{
-		Error.ErrorMessage = TEXT("Not a score-partwise MusicXML file.");
-		return Error;
+		ParseFailure.ErrorMessage = TEXT("Not a score-partwise MusicXML file.");
+		return ParseFailure;
 	}
 	return ParsePages({Root}, false);
 }
