@@ -63,16 +63,25 @@ public:
 	void OpenMedia(const FString& Path, bool bMatch);
 	void ToggleCinema();
 	void ToggleSettings();
+	/** Who plays in ML mode, and how. The music goes on while it is open. */
+	void ShowInterpretation(bool bShow, int32 Tab = -1);
+	/** Play the original recording at this place in the music, with the score following it. Again to stop. */
+	void HearRecording(const FString& Id);
+	bool IsHearing(const FString& Id) const { return Hearing == Id; }
 	/** Show the panel that marks off virtual sheets and lists the saved ones. */
-	void ShowSections(bool bShow);
+	void ShowSections(bool bShow, bool bUseLoaded = true);
 	/** Pick a file. A long PDF goes to the sections panel, or any file when bSections is set. */
 	void ChooseScore(bool bSections, bool bTakes=false);
+	/** Open a score. A PDF first asks which reader to use. */
 	void ImportSection(const FScoreSection& Section);
+	void CancelImport();
+	void StartImport(const FScoreSection& Section);
 	bool IsImporting() const { return bImporting; }
 	/** What is open now, the bars its file has, and how many of them come before it. */
 	FScoreSection Loaded;
 	int32 LoadedBars = 0, LoadedCut = 0, LoadedNumber = 1;
 	FString MediaStatus;
+	bool bVideoAudio = false;
 	float VideoOffset = 0.f;
 	bool HasMedia() const { return !MediaPath.IsEmpty(); }
 	virtual void NativeTick(const FGeometry& MyGeometry, float DeltaTime) override;
@@ -222,6 +231,10 @@ private:
 	void OpenPage(int32 Index);
 #if !UE_BUILD_SHIPPING
 	void ProbeControls();
+	/** Writes every line of the sheet as the game draws it to -ProbeSheet=folder, then quits. */
+	void ProbeSheet(const FString& Folder);
+	void ProbeSwitching();
+	void ProbeBook();
 #endif
 	UPROPERTY(Transient) TObjectPtr<UButton> BtnSave;
 	UPROPERTY(Transient) TObjectPtr<UButton> BtnPresets;
@@ -242,8 +255,22 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtCinema;
 	UPROPERTY(Transient) TObjectPtr<URecitalSettings> Preferences;
 	UPROPERTY(Transient) TObjectPtr<URecitalSections> Sections;
+	UPROPERTY(Transient) TObjectPtr<class UPdfReaderCard> ReaderCard;
 	UPROPERTY(Transient) TObjectPtr<UButton> BtnSections;
+	UFUNCTION() void OnInterpretationClicked();
+	void SyncRecording(UNoteManagerSubsystem& NM);
+	void StopHearing();
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnInterpretation;
+	UPROPERTY(Transient) TObjectPtr<class URecitalInterpretation> Interpretation;
+	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> Reference;
+	UPROPERTY(Transient) TObjectPtr<class UMediaSoundComponent> ReferenceSound;
+	FString Hearing;
+	double HearFrom = -1., HearSince = 0.;
+	bool bWasTyping = false;
 	bool bImporting = false;
+	TSharedPtr<TAtomic<bool>> ImportCancel;
+	void PauseForPicker();
+	UPROPERTY(Transient) TObjectPtr<class UMediaSoundComponent> MovieSound;
 	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> Movie;
 	UPROPERTY(Transient) TObjectPtr<UMediaTexture> Frames;
 	FVector2D LastMouse = FVector2D::ZeroVector;

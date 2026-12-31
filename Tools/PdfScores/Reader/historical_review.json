@@ -1,0 +1,102 @@
+{
+ "source": "Player review of Historical-errors.mp4, examples 1 through 10. Bar numbers are one-based legacy reference indices.",
+ "pins": {
+  "op25no5": {
+   "pdf": "7b692c5cbe4b831ce91873b68f671acc9d03daf7fc7be0a0272858e6966b8a15",
+   "notes": "011bd5293b3b71003425040e9c8cd013c5cccb0fbc21681e67a78d9b6756d5d6"
+  },
+  "op13no8": {
+   "pdf": "99e948bbb76fce370043da93d50c9ac28534284284a0ce5d4b74b4e28b9381c3",
+   "notes": "b5cef6077782a137a267b5b6e5257943980076984ca922d2433e5dd6111be1be"
+  },
+  "s141no6": {
+   "pdf": "a53153fd197c60b8b1ab93521b58b146f46488435c2aff2d0b3e90e255e5da46",
+   "notes": "c74e1ac9c674b2a85abf6faa0a9008c3da959a83eb68d151ba83a1559487e611"
+  },
+  "s144no3": {
+   "pdf": "224f5da7540c47bafe1a4ca09948642ed52becbe0d78bcf89a354b5f64fbc657",
+   "notes": "216be1258e6525601be3cfa99bed7cd06fa2121ade8f322a700317b4f81d4867"
+  },
+  "s541no3": {
+   "pdf": "67433ec2faaab99147933c5a275a777dde9966d0fa66a4bd9357a81196e6a532",
+   "notes": "ab8b62109022a8e1c1d224a6c60bb33aeae9261e8435111e32e79cf16b6f7153"
+  }
+ },
+ "reviews": [
+  {
+   "example": 1,
+   "work": "op25no5",
+   "reference_bar": 123,
+   "discrepancy": "onset",
+   "verdict": "reader_error"
+  },
+  {
+   "example": 2,
+   "work": "op13no8",
+   "reference_bar": 86,
+   "discrepancy": "onset",
+   "verdict": "reader_error"
+  },
+  {
+   "example": 3,
+   "work": "s141no6",
+   "reference_bar": 39,
+   "discrepancy": "onset",
+   "verdict": "reader_error"
+  },
+  {
+   "example": 4,
+   "work": "op13no8",
+   "reference_bar": 210,
+   "discrepancy": "missing",
+   "verdict": "reader_error",
+   "note": "Player on 2026-12-30: the print shows four half notes in the bass, not the eight attacks of the reference and the later reading. The four are beamed in pairs (tremolo shorthand). Not settled as an accepted reading."
+  },
+  {
+   "example": 5,
+   "work": "s141no6",
+   "reference_bar": 123,
+   "discrepancy": "missing",
+   "verdict": "accepted"
+  },
+  {
+   "example": 6,
+   "work": "s541no3",
+   "reference_bar": 55,
+   "discrepancy": "pitch/mixed",
+   "verdict": "reader_error",
+   "earlier_verdict": "accepted",
+   "note": "Corrected by the player on 2026-12-30: the reference is right. The 8va over the octave A in the right hand was not read."
+  },
+  {
+   "example": 7,
+   "work": "op13no8",
+   "reference_bar": 338,
+   "discrepancy": "extra",
+   "verdict": "accepted",
+   "note": "Player on 2026-12-30: low E flat, E flat, G and B flat are printed on the first beat, so the earlier reading is the closest and the later one, which lost the B flat attack, is worse. The print also shows a tie running into low E flat, G and B flat from the page before. To be settled with the player."
+  },
+  {
+   "example": 8,
+   "work": "op13no8",
+   "reference_bar": 552,
+   "discrepancy": "semitone",
+   "verdict": "reader_error"
+  },
+  {
+   "example": 9,
+   "work": "s144no3",
+   "reference_bar": 72,
+   "discrepancy": "pitch/mixed",
+   "verdict": "accepted"
+  },
+  {
+   "example": 10,
+   "work": "op13no8",
+   "reference_bar": 151,
+   "discrepancy": "segmentation",
+   "verdict": "accepted",
+   "note": "Player on 2026-12-30: four half notes cannot fit this bar and the meter must decide, suggesting quarter notes. The print writes the same figure out as eighths in bar 149 before using hollow beamed pairs, so the pairs are tremolo shorthand. The later reading is a reader error: it put a left-hand G on the upper staff."
+  }
+ ]
+}

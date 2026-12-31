@@ -147,7 +147,8 @@ def _periods(m, top):
     return out
 
 def staff_space(ink):
-    c = _periods(ink.m, ink.h // 40).astype(float); c[:6] = 0
+    # A single line cut from a page is far wider than any page. Its staff is large next to its height.
+    c = _periods(ink.m, max(ink.h, int(.7 * ink.w)) // 40).astype(float); c[:6] = 0
     if c.sum() < 200: return None
     s = np.convolve(c, [1, 1, 1], 'same'); k = int(s.argmax()); i = np.arange(max(0, k - 1), min(len(c), k + 2))
     return float((c[i] * i).sum() / c[i].sum())

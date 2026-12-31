@@ -36,8 +36,10 @@ void APianoVizGameMode::BeginPlay()
 			GetWorldTimerManager().SetTimer(Down, [Probe](){ Probe(IE_Pressed); }, 4.5f, false);
 			GetWorldTimerManager().SetTimer(Up, [Probe](){ Probe(IE_Released); }, 5.2f, false);
 		}
-		GetWorldTimerManager().SetTimer(Shot, [](){ FScreenshotRequest::RequestScreenshot(true); }, 5.f, false);
-		GetWorldTimerManager().SetTimer(Done, [](){ FPlatformMisc::RequestExit(false); }, 9.f, false);
+		float At = 5.f;                      // seconds, or -PreviewAt=
+		FParse::Value(FCommandLine::Get(), TEXT("PreviewAt="), At);
+		GetWorldTimerManager().SetTimer(Shot, [](){ FScreenshotRequest::RequestScreenshot(true); }, At, false);
+		GetWorldTimerManager().SetTimer(Done, [](){ FPlatformMisc::RequestExit(false); }, At + 4.f, false);
 	}
 
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();

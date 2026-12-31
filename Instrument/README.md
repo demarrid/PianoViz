@@ -6,16 +6,16 @@ Choose **Straight** or **ML** in the top bar or press **B**. Both use the same F
 
 ## Playback modes
 
-**Straight** preserves the source order of simultaneous MIDI events and the original timestamps, velocities, channels, programs, bends and pedals. For sheet music without recorded timing, it integrates explicit tempo changes and uses written note lengths, dynamics and controllers. Untimed grace notes take one eighth of a quarter note each. Unisons on the same channel sound once.
+**Straight** preserves the source order of simultaneous MIDI events and the original timestamps, velocities, channels, programs, bends and pedals. For sheet music without recorded timing, it integrates explicit tempo changes and uses written note lengths, dynamics and controllers. Untimed grace notes take one eighth of a quarter note each. Repeats and endings are played, and trills, turns, mordents and tremolos sound in even note values. Unisons on the same channel sound once.
 
-**ML** uses the score interpreter for notation, then fits a two-component Gaussian mixture to the attacks in the piece. For MIDI and recordings it fits the same model directly to the existing events. The features are register relative to the piece, chord position, relative duration and voice continuity. The inferred melodic weight shapes the velocity balance and timing of arrivals. Precisely aligned MIDI gets more phrase shaping and a small spread between fingers of simultaneous chords. A shared tempo map retimes notes, controllers and the visual playhead together.
+**ML** is a performer trained on recordings of pianists. It plans the whole piece first, then its sections, phrases and beats, and last the single notes of each chord. A small model in `Content/Performance/Interpretation.model` suggests tempo, loudness, length and voicing from the score around each attack. The 62 controls under **Interpretation** decide how much of that is heard and add what the score asks for. MIDI and recordings keep their own timing and touch as the starting point. See [Tools/Performance](../Tools/Performance/README.md).
 
-The model runs locally at load time, without a download or a training collection. Both versions stay in memory so seeking, restarting and switching back reproduce the same performance. The sheet in ML mode is transcribed from the performed attacks. Drawn rhythms snap to the staff grid and highlights keep the actual attack and release times.
+Everything runs locally on a background thread, never on the audio thread. The same settings and take number give the same performance. Scores with other instruments than a keyboard, and installations without the model file, use the earlier performer. The sheet in ML mode is transcribed from the performed attacks. Drawn rhythms snap to the staff grid and highlights keep the actual attack and release times.
 
 ## Interpretation
 
 * The performer reads dynamic marks, crescendos and diminuendos, slurs, accents, tenuto, staccato, ties, ornaments, rolled chords, tremolo, grace notes, pedal changes, tempo changes and fermatas. It understands common words including *rit.*, *accel.*, *una corda*, *tre corde*, *pizz.*, *arco* and *senza vibrato*.
-* The Unreal console variables `piano.Humanize` (0 to 1) and `piano.Expression` (0 to 2) default to 1. Adjust **Human touch** and **Phrase expression** under Settings, then restart ML playback from the beginning to apply them. Clear any video match first. Straight ignores these settings. Setting both to 0 keeps explicit markings while disabling extra timing variation and phrase shaping.
+* Press **I** in the game for the controls. Changes are heard at the next beat. Straight ignores them. With **Expression** and **Freedom** at 0 a MIDI file plays exactly as it does in Straight.
 * The sheet cursor follows the playback tempo map. When score recognition supplies no tempo, playback starts at 120 quarter notes per minute. The game reserves MIDI channel 1 for live notes during score playback and channel 10 for drums. Up to 14 written parts can have separate channels. Additional parts share channels.
 * The score interpreter lives in PianoViz. Loading the VST3 by itself gives a MIDI instrument. It has no notation input or editor.
 
@@ -30,7 +30,8 @@ The bank contains 406 isolated CC0 notes by Versilian Studios and contributors. 
 | MIDI control | Behavior |
 | --- | --- |
 | CC1, 7, 11, 91 | Sustained dynamics, volume, expression, hall send |
-| CC64, 66, 67, 68 | Damper, sostenuto, soft pedal, legato |
+| CC64, 66, 67, 68 | Damper, sostenuto, soft pedal, legato. The soft pedal of the grand has depth |
+| CC71 to 79 | Voicing around 64: sustain, release, hammer, brightness, sympathetic resonance, pedal noise, stereo width, room, distance. At 64 the sound is untouched |
 | CC102 | Detuning in cents relative to 64 |
 | CC104 | Player count up to 16. Zero uses the patch default |
 | CC105, 106 | Modeled vibrato depth and speed. Recorded vibrato remains in the samples |
@@ -51,9 +52,11 @@ python .\Instrument\MakeBank.py .\Intermediate\FeltNotes
 .\Instrument\Bin\PianoHost.exe --check
 ```
 
+`PianoHost.exe --capture out.wav` takes the same commands as the game sends, in real time, and writes the sound to a file instead of the sound card.
+
 After building the Unreal module, run `python .\Instrument\Tests\Verify.py --cached` with NumPy installed. Omit `--cached` to check the fixtures and repeated-chord exercise. These tests run the score commandlet and real VST3 without opening a playback device. The fixtures exercise articulation, technique changes, controller order, tempo and MIDI replay.
 
-Add `-ML` or `-Straight` to select the offline mode. Without a switch the commandlet uses ML for notation and Straight for MIDI, independent of the game setting. To render your own file, set `$score` to its absolute path. Run the commands in a background shell. The host writes stereo 48 kHz, 24-bit PCM.
+Add `-ML`, `-Straight` or `-Previous` (the performer before the trained one) to select the offline mode. ML takes `-Preset=romantic`, `-Second=baroque -Mix=0.5`, `-Set=rubato:150,legato:80` and `-Recordings=<file name>:1`. `-Clock=<file>` writes beats and seconds. Without a switch the commandlet uses ML for notation and Straight for MIDI, independent of the game setting. To render your own file, set `$score` to its absolute path. Run the commands in a background shell. The host writes stereo 48 kHz, 24-bit PCM.
 
 ```powershell
 $engine = Join-Path $HOME 'Epic Games\UE_5.9\Engine'
@@ -62,6 +65,6 @@ if ($LASTEXITCODE) { throw 'Score interpretation failed' }
 .\Instrument\Bin\PianoHost.exe --render .\Saved\take.txt .\Saved\take.wav
 ```
 
-The text format is one event per line with seconds, decimal MIDI status including channel, data byte 1 and data byte 2. For the live pipe, prefix timed events with `E`, start a queue with `S 0.35`, and stop with `X`. A plain note number and velocity play immediately, with zero for release. `C 64 127` presses the live damper. EOF or `-1 0` closes the host.
+The text format is one event per line with seconds, decimal MIDI status including channel, data byte 1 and data byte 2. For the live pipe, prefix timed events with `E`, start a queue with `S 0.35`, forget what is queued from a time on with `K 2.75`, and stop with `X`. A plain note number and velocity play immediately, with zero for release. `C 64 127` presses the live damper. EOF or `-1 0` closes the host.
 
 These binaries are local development builds. Review JUCE licensing before redistribution.

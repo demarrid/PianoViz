@@ -41,34 +41,38 @@ void USheetMusicWidget::Refresh(const UNoteManagerSubsystem& Notes, const FVecto
 	Revision = Notes.GetSheetRevision();
 	LaidOutSize = Size;
 	const double Before = FPlatformTime::Seconds();
-	float Upper = 0.f, Lower = Engraver::Height;
-	// Music that reaches far off the staves gets a smaller staff, down to three quarters.
+	const Performer::FScore* Page = Notes.GetPrinted();
+	Engraver::FSetting Setting;
+	Setting.bSourceLines = Print.System >= 0 && Print.bSourceLines;
+	Setting.bNumbers = Print.System < 0;
+	// Music that reaches far off the staves gets a smaller staff, down to two thirds.
+	float Tall = Engraver::Height;
 	for (int32 Pass = 0; Pass < 3; ++Pass)
 	{
-		Space = Size.Y / (Lower - Upper);
-		Top = -Upper * Space;
-		Systems = Engraver::Layout(Notes.GetSheet(), Notes.GetBars(), (Size.X - 2 * Margin) / Space);
-		float High = 0.f, Low = Engraver::Height;
-		for (const Engraver::FSystem& System : Systems)
-			for (const Engraver::FItem& Item : System.Items)
-			{
-				const bool bSpan = Item.Kind != Engraver::FItem::Glyph && Item.Kind != Engraver::FItem::Text;
-				High = FMath::Min(High, (bSpan ? FMath::Min(Item.Y, Item.Y2) : Item.Y) - .8f);
-				Low = FMath::Max(Low, (bSpan ? FMath::Max(Item.Y, Item.Y2) : Item.Y) + .8f);
-			}
-		if (High >= Upper && Low <= Lower) break;
-		Upper = FMath::Min(Upper, High);
-		Lower = FMath::Max(Lower, Low);
-		constexpr float Most = Engraver::Height / .75f;
-		if (const float Excess = Lower - Upper - Most; Excess > 0.f)
-		{
-			const float Above = -Upper, Below = Lower - Engraver::Height;
-			Upper += Excess * Above / (Above + Below);
-			Lower -= Excess * Below / (Above + Below);
-		}
+		Space = Print.System >= 0 ? Print.Space : Size.Y / Tall;
+		const float Width = (Size.X - 2 * Margin) / Space;
+		Systems = Page ? Engraver::Layout(*Page, Width, Setting) : Engraver::Layout(Notes.GetSheet(), Notes.GetBars(), Width);
+		if (Print.System >= 0) break;
+		float Most = Engraver::Height;
+		for (const Engraver::FSystem& System : Systems) Most = FMath::Max(Most, System.Bottom - System.Top + 1.f);
+		Most = FMath::Min(Most, Engraver::Height * 1.5f);
+		if (Most <= Tall + .01f) break;
+		Tall = Most;
 	}
 	UE_LOG(LogTemp, Log, TEXT("[PianoViz] Sheet: %d notes and rests, %d bars, %d lines, %.1f px a space, %.1f ms"), (int32)Notes.GetSheet().size(),
 		(int32)Notes.GetBars().size(), (int32)Systems.size(), Space, (FPlatformTime::Seconds() - Before) * 1000.);
+}
+
+float USheetMusicWidget::LeftEdge() const { return Margin; }
+
+float USheetMusicWidget::TopOf(const Engraver::FSystem& System, float Height) const
+{
+	// The staves stay in the middle unless their music needs the room.
+	const float Room = Height / Space, Middle = (System.Treble + System.Bass) * .5f;
+	float Up = Room * .5f - Middle;
+	if (System.Bottom - System.Top + 1.f > Room) Up = Room * .5f - (System.Top + System.Bottom) * .5f;
+	else Up = FMath::Clamp(Up, .5f - System.Top, Room - .5f - System.Bottom);
+	return Up * Space;
 }
 
 const Engraver::FSystem* USheetMusicWidget::SystemAt(double Beat) const
@@ -84,16 +88,11 @@ const Engraver::FSystem* USheetMusicWidget::SystemAt(double Beat) const
 
 int32 USheetMusicWidget::PageIndex(const UNoteManagerSubsystem& Notes, int32 Rows) const
 {
-	const auto* System = SystemAt(FMath::Max(0., Notes.TimeToBeat(Notes.GetPosition())));
+	const auto Place = Notes.GetSheetPlace(Notes.GetPosition());
+	const auto* System = SystemAt(Notes.GetBars().empty() ? Place.Beat : Notes.GetBars()[Place.Bar].Beat);
 	if (!System) return -1;
 	const int32 Index = int32(System - Systems.data());
-	const int32 First = Index - Index % Rows;
-	// An expressive attack may precede the notated downbeat.
-	if (Notes.RevealNotes() && First + Rows < int32(Systems.size()))
-		for (const auto& Item : Systems[First + Rows].Items)
-			if (Item.bHead && Item.Note >= 0 && Notes.GetSheetOn(Item.Note) <= Notes.GetPosition())
-				return First + Rows;
-	return First;
+	return Index - Index % Rows;
 }
 
 int32 USheetMusicWidget::NativePaint(
@@ -110,6 +109,13 @@ int32 USheetMusicWidget::NativePaint(
 	const FVector2f Size = AllottedGeometry.GetLocalSize();
 	if (!Notes || Size.X < 100.f || Size.Y < 50.f) return LayerId;
 
+	if (Print.System >= 0)
+	{
+		static const FSlateColorBrush White(FLinearColor::White);
+		FSlateDrawElement::MakeBox(Out, ++LayerId, AllottedGeometry.ToPaintGeometry(), &White, ESlateDrawEffect::None, FLinearColor::White);
+		Refresh(*Notes, Size);
+		return Print.System < int32(Systems.size()) ? DrawSystem(*Notes, Systems[Print.System], AllottedGeometry, Out, LayerId, 0.f, 0.f, Size.Y) : LayerId;
+	}
 	if (Notes->InRenderedScene()) return PaintScene(*Notes, AllottedGeometry, Out, LayerId);
 	const bool Cinema = Notes->bCinema;
 	const int32 Rows = Cinema && Notes->Look.bTwoSystems ? 2 : 1;
@@ -186,25 +192,40 @@ int32 USheetMusicWidget::NativePaint(
 	for (int32 Row = 0; Row < Count; ++Row)
 	{
 		const float Offset = .5f * (Size.Y - Count * RowHeight - (Count-1)*Gap) + Row * (RowHeight+Gap);
-		LayerId = DrawSystem(*Notes, Systems[First+Row], AllottedGeometry, Out, LayerId, Offset, Inset);
+		LayerId = DrawSystem(*Notes, Systems[First+Row], AllottedGeometry, Out, LayerId, Offset, Inset, RowHeight);
 	}
 	return LayerId;
 }
 
 int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const Engraver::FSystem& Line,
-	const FGeometry& AllottedGeometry, FSlateWindowElementList& Out, int32 LayerId, float Offset, float Inset) const
+	const FGeometry& AllottedGeometry, FSlateWindowElementList& Out, int32 LayerId, float Offset, float Inset, float RowHeight) const
 {
 	const auto* Notes = &Manager;
 	const auto* System = &Line;
 	const FVector2f Size = AllottedGeometry.GetLocalSize();
-	const double Position = Notes->GetPosition(), Beat = FMath::Max(0., Notes->TimeToBeat(Position));
-	const bool Dark = Notes->bCinema || Notes->Look.bDarkSheet;
+	const double Position = Notes->GetPosition(), Beat = Notes->GetSheetPlace(Position).Beat;
+	const bool bPrint = Print.System >= 0;
+	const bool Dark = !bPrint && (Notes->bCinema || Notes->Look.bDarkSheet);
+	const float Top = TopOf(Line, RowHeight);
 	static const FSlateColorBrush Solid(FLinearColor::White);
 	const int32 Lines = ++LayerId, Heads = ++LayerId, Front = ++LayerId;
-	const auto Place = [this, Inset, Offset](float X, float Y) { return FVector2f(Inset + Margin + X * Space, Offset + Top + Y * Space); };
+	const auto Place = [this, Inset, Offset, Top](float X, float Y) { return FVector2f(Inset + Margin + X * Space, Offset + Top + Y * Space); };
 	const auto Box = [&](FVector2f At, FVector2f Extent, int32 Layer, const FLinearColor& Color)
 	{
 		FSlateDrawElement::MakeBox(Out, Layer, AllottedGeometry.ToPaintGeometry(Extent, FSlateLayoutTransform(At)), &Solid, ESlateDrawEffect::None, Color);
+	};
+
+	// Strokes that meet at both ends and part toward the middle make a curve that swells.
+	const auto Arc = [&](FVector2f A, FVector2f B, float Lean, float Lift, float Other, float Half, const FLinearColor& Color)
+	{
+		const float Thick = FMath::Max(1.f, Space * .07f), Reach = Half * Space;
+		const int32 Strokes = 1 + 2 * FMath::CeilToInt32(Reach / (Thick * .7f));
+		for (int32 i = 0; i < Strokes; ++i)
+		{
+			const float More = Strokes > 1 ? FMath::Lerp(-Reach, Reach, float(i) / (Strokes - 1)) * 1.33f : 0.f, Across = (B.X - A.X) * Lean;
+			FSlateDrawElement::MakeCubicBezierSpline(Out, Lines, AllottedGeometry.ToPaintGeometry(), A,
+				FVector2f(A.X + Across, FMath::Lerp(A.Y, B.Y, Lean) + Lift * Space + More), FVector2f(B.X - Across, FMath::Lerp(B.Y, A.Y, Lean) + Other * Space + More), B, Thick, ESlateDrawEffect::None, Color);
+		}
 	};
 
 	// SMuFL fonts make four staff spaces one em. Slate sizes are points at 96 dpi.
@@ -223,18 +244,24 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 	};
 	const FSlateFontInfo Small = Recital::Font(10, true);
 
-	const bool bReveal = Notes->RevealNotes();
+	const bool bReveal = !bPrint && Notes->RevealNotes();
 	const auto& Sheet = Notes->GetSheet();
 	for (const Engraver::FItem& Item : System->Items)
 	{
 		const bool bNote = Item.Note >= 0;
-		if (bNote && bReveal && (Position <= 0. || Notes->GetSheetOn(Item.Note) > Position)) continue;
-		FLinearColor Color = Dark ? Recital::Ivory : Ink;
+		const float Age = bNote ? float(Position - Notes->GetSheetOn(Item.Note)) : 0.f;
+		// Practice groups attacks within 45 ms. Show the whole chord while waiting,
+		// including an opening chord at time zero.
+		if (bNote && bReveal && (Notes->IsWaiting() ? Age < -.045f : Position <= 0. || Age < 0.f)) continue;
+		FLinearColor Color = bPrint ? FLinearColor::Black : Dark ? Recital::Ivory : Ink;
 		if (Dark && !bNote && Item.Kind == Engraver::FItem::Line) Color.A = .48f;
-		const bool Sounding = bNote && Item.bHead && Notes->Look.bHighlight &&
-			Position >= Notes->GetSheetOn(Item.Note) && Position < Notes->GetSheetOff(Item.Note);
+		const bool Sounding = !bPrint && bNote && Item.bHead && Notes->Look.bHighlight &&
+			Age >= 0.f && Position < Notes->GetSheetOff(Item.Note);
 		if (Sounding)
 			Color = Dark ? Recital::Brass : SoundingInk(Sheet[Item.Note].Hand);
+		// Score time keeps the bloom still on pause and repeatable after a seek.
+		const bool Appearing = bNote && bReveal && Age >= 0.f && Age < .55f;
+		if (Appearing && Notes->IsPlayingBack() && !Notes->IsWaiting()) Color.A *= .34f + .66f * FMath::SmoothStep(0.f, .13f, Age);
 		const FVector2f A = Place(Item.X, Item.Y), B = Place(Item.X2, Item.Y2);
 		switch (Item.Kind)
 		{
@@ -242,14 +269,33 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		{
 			const auto& Font = FontFor(Item.Size);
 			const FString Text = FString::Chr(TCHAR(Item.Code));
-			if (Sounding && Dark)
+			if (Item.bHead && (Appearing || (Sounding && Dark)))
 			{
 				static const FSlateRoundedBoxBrush Halo(FLinearColor::White, 100.f);
-				for (float R : {1.2f, 1.8f, 2.4f})
+				const FVector2f Center = A + FVector2f(.6f*Space,0);
+				const float Pulse = Appearing ? 1.f - FMath::SmoothStep(0.f,.55f,Age) : 0.f;
+				auto Light = [&](FVector2f At, FVector2f Radius, FLinearColor Tint, float Alpha)
 				{
-					const FVector2f Radius(R*Space);
+					Tint.A = Alpha;
 					FSlateDrawElement::MakeBox(Out, Lines, AllottedGeometry.ToPaintGeometry(Radius*2.f,
-						FSlateLayoutTransform(A + FVector2f(.6f*Space,0) - Radius)), &Halo, ESlateDrawEffect::None, FLinearColor(1,.56f,.18f,.065f));
+						FSlateLayoutTransform(At - Radius)), &Halo, ESlateDrawEffect::None, Tint);
+				};
+				const auto Tint = Dark ? Recital::Brass : SoundingInk(Sheet[Item.Note].Hand);
+				for (int32 I = 1; I <= 7; ++I)
+				{
+					const float R = (.46f + .28f*I + .65f*Pulse) * Space;
+					Light(Center, FVector2f(R*1.15f,R), Tint, ((Sounding && Dark ? .056f : 0.f) + .11f*Pulse)*(1.f-I*.115f));
+				}
+				if (Appearing)
+				{
+					Light(Center, FVector2f(Space*(3.f-Pulse), .065f*Space), Tint, .68f*Pulse);
+					for (int32 I=0; I<4; ++I)
+					{
+						const float Angle = Item.Note * 2.4f + I * 1.57f;
+						const FVector2f Ray(FMath::Cos(Angle), FMath::Sin(Angle));
+						const auto At = Center + Space * (Ray*(.65f+Age*3.f) - FVector2f(0,Age*2.f));
+						Light(At, FVector2f(Space*.115f*Pulse), Tint, .85f*Pulse);
+					}
 				}
 			}
 			FSlateDrawElement::MakeText(Out, Heads, AllottedGeometry.ToPaintGeometry(FVector2f(Space * 8.f * Item.Size, Space * 4.f),
@@ -271,10 +317,34 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 			break;
 		case Engraver::FItem::Tie:
 		{
-			const float Lift = Item.Size * Space * FMath::Clamp((B.X - A.X) / Space * .12f, .8f, 1.7f);
-			const float Across = (B.X - A.X) * .25f;
-			FSlateDrawElement::MakeCubicBezierSpline(Out, Lines, AllottedGeometry.ToPaintGeometry(), A,
-				FVector2f(A.X + Across, A.Y + Lift), FVector2f(B.X - Across, B.Y + Lift), B, FMath::Max(1.2f, Space * .16f), ESlateDrawEffect::None, Color);
+			const float Lift = Engraver::LiftOf(Item);
+			Arc(A, B, .25f, Lift, Lift, .11f, Color);
+			break;
+		}
+		case Engraver::FItem::Slur:
+		{
+			Arc(A, B, Engraver::SlurLean, Item.Size, Item.Size2, .13f, Color);
+			break;
+		}
+		case Engraver::FItem::Wave:
+		{
+			TArray<FVector2f> Points;
+			for (float Y = FMath::Min(A.Y, B.Y); Y <= FMath::Max(A.Y, B.Y); Y += .125f * Space)
+				Points.Emplace(A.X + .22f * Space * FMath::Sin(2.f * PI * (Y - A.Y) / Space), Y);
+			FSlateDrawElement::MakeLines(Out, Lines, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true, Space * .17f);
+			break;
+		}
+		case Engraver::FItem::Words:
+		{
+			static const TSharedPtr<const FCompositeFont> Faces[] = {Recital::Face(TEXT("times.ttf")), Recital::Face(TEXT("timesi.ttf")), Recital::Face(TEXT("timesbd.ttf"))};
+			const auto& Face = Faces[Item.Style];
+			const float Points = Space * Item.Size * .75f;
+			const FSlateFontInfo Font = Face ? FSlateFontInfo(Face.ToSharedRef(), Points) : FCoreStyle::GetDefaultFontStyle(Item.Style == Engraver::FItem::Italic ? "Italic" : "Regular", Points);
+			const float Zoom = AllottedGeometry.Scale;
+			const float Drop = (Measure->GetMaxCharacterHeight(Font, Zoom) + Measure->GetBaseline(Font, Zoom)) / Zoom;
+			const FString Text = UTF8_TO_TCHAR(System->Words[Item.Code].c_str());
+			FSlateDrawElement::MakeText(Out, Heads, AllottedGeometry.ToPaintGeometry(FVector2f(Space * Item.Size * Text.Len() + 8.f, Space * Item.Size * 1.5f),
+				FSlateLayoutTransform(A - FVector2f(0.f, Drop))), Text, Font, ESlateDrawEffect::None, Color);
 			break;
 		}
 		case Engraver::FItem::Dash:
@@ -287,7 +357,7 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		}
 	}
 
-	if (!bReveal)
+	if (!bReveal && !bPrint && Beat >= System->Start - 1e-3 && Beat <= System->End + 1e-3)
 	{
 		const FVector2f At = Place(System->XAt(Beat), 0.f);
 		Box(FVector2f(At.X - Space * .9f, 5.f), FVector2f(Space * 1.8f, Size.Y - 10.f), Lines, FLinearColor(.10f, .55f, .45f, .16f));
@@ -307,6 +377,6 @@ FReply USheetMusicWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, con
 	if (Index < 0) return FReply::Unhandled();
 	if (Rows == 2 && Index+1 < int32(Systems.size()) && Point.Y > .5f * Size.Y) ++Index;
 	const float X = (Point.X - Margin - (Notes->bCinema ? Size.X*.046f : 0.f)) / Space;
-	Notes->Seek(Notes->BeatToTime(Systems[Index].BeatAt(X)));
+	Notes->SeekSheet(Systems[Index].BeatAt(X));
 	return FReply::Handled();
 }

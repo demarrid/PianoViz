@@ -153,11 +153,12 @@ def signs(systems, dets):
         if q and 'x' not in n: meters[q[0]].append(((x0 + x1) / 2, int(n[0]), int(n[1]), q[1]))
     return clefs, keys, meters
 
-def key_timeline(L, change=1.2):
+def key_timeline(L, change=1.2, blank=0.):
     """L: [(system, key votes)] through the whole document. Returns per system [(x, fifths)].
 
     What each line prints at its start is decided together, as one path through all lines; a new key that is
-    also printed in the line before, at a bar line or as a warning at its end, costs less."""
+    also printed in the line before, at a bar line or as a warning at its end, costs less. With blank, a line that opens
+    without any trace of a signature speaks for none."""
     K = range(-7, 8); n = len(L); E = np.zeros((n, 15)); mid = []; spare = []
     for i, (sy, votes) in enumerate(L):
         s = sy.staves[0]; sp = s.space; groups = []
@@ -174,12 +175,14 @@ def key_timeline(L, change=1.2):
             # a change stands just after a bar line
             if any(-1.5 * sp < x0 - b < 6.5 * sp for b in sy.bars[1:]) and (len({r for r, _ in g}) * 2 >= len(sy.staves) or w.max() > .8): G.append((x0, x1, w))
             elif w.max() > .15: loose.append((x0, x1, w))
+        if blank and not E[i].any(): E[i, 7] += blank
         mid.append(G); spare.append(loose)
     S = np.full((n, 15), -1e9); P = np.zeros((n, 15), int); S[0] = E[0] - .3 * (np.arange(15) != 7)
     for i in range(1, n):
         seen = sum((np.minimum(1.1, 2.2 * w) for _, _, w in mid[i-1]), np.zeros(15))
+        again = np.minimum(1., sum((w for _, _, w in mid[i-1]), np.zeros(15))) * blank     # nobody prints the key in force again: it is being cancelled
         for k in range(15):
-            c = S[i-1] - change * (np.arange(15) != k); c += seen[k] * (np.arange(15) != k); P[i, k] = c.argmax(); S[i, k] = c.max() + E[i, k]
+            c = S[i-1] - change * (np.arange(15) != k); c += (seen[k] + again) * (np.arange(15) != k); P[i, k] = c.argmax(); S[i, k] = c.max() + E[i, k]
     path = [int(S[-1].argmax())]
     for i in range(n - 1, 0, -1): path.append(int(P[i, path[-1]]))
     path = path[::-1]; out = []
@@ -190,15 +193,30 @@ def key_timeline(L, change=1.2):
             if x0 < L[i][0].bars[-1] - 4 * sp: at.append((x0, nxt - 7)); out.append(at); continue
         for g, (x0, x1, w) in enumerate(mid[i]):
             v = w.copy(); v[cur] = 0
+            if blank and nxt is not None and nxt != cur and w[cur] > .5 and g == len(mid[i]) - 1 and v.max() < .5: at.append((x0, nxt - 7)); cur = nxt; continue
             if nxt is not None and g == len(mid[i]) - 1: v[nxt] += .5 if nxt != cur and w[nxt] > .04 else 0
             k = int(v.argmax()); last = g == len(mid[i]) - 1
             if k != cur and (v[k] > .7 or last and nxt == k and nxt != cur or v[k] > .3 and v[k] > 2 * w[cur] and not (last and nxt == cur)): at.append((x0, k - 7)); cur = k
         out.append(at)
     return out
 
-def accidentals(dets, sp):
-    """[(alteration, x0, y, x1, conf)], with two flats side by side read as one double flat."""
-    A = [dict(d) for d in unique([d for d in dets if d['cls'].startswith('accid_') and d['conf'] > .2], .5) if d['cls'][6:] in ALTER]
+def gathered(dets, sp):
+    """Boxes of one accidental that the scales drew too differently to be merged. Their shares of the vote belong together."""
+    out = []
+    for d in sorted((d for d in dets if d['cls'].startswith('accid_')), key=lambda d: -d['conf']):
+        x, y = (d['xyxy'][0] + d['xyxy'][2]) / 2, (d['xyxy'][1] + d['xyxy'][3]) / 2
+        o = next((o for o in out if o['cls'] == d['cls'] and abs((o['xyxy'][0] + o['xyxy'][2]) / 2 - x) < .35 * sp
+                  and abs((o['xyxy'][1] + o['xyxy'][3]) / 2 - y) < .35 * sp), None)
+        if o: o['conf'] = min(1., o['conf'] + d['conf'])
+        else: out.append(dict(d))
+    return out
+
+def accidentals(dets, sp, floor=.35, squiggle=0., gather=False):
+    """[(alteration, x0, y, x1, conf)], with two flats side by side read as one double flat.
+    A sign lying on a rolled chord's wavy line can be asked for more confidence."""
+    if gather: dets = [d for d in dets if not d['cls'].startswith('accid_')] + gathered(dets, sp)
+    waves = [d['xyxy'] for d in dets if d['cls'] == 'arpeg' and d['conf'] > .3] if squiggle else []
+    A = [dict(d) for d in unique([d for d in dets if d['cls'].startswith('accid_') and d['conf'] > min(.2, floor)], .5) if d['cls'][6:] in ALTER]
     F = sorted((d for d in A if d['cls'] == 'accid_flat'), key=lambda d: d['xyxy'][0]); gone = set()
     for i, a in enumerate(F):
         p = a['xyxy']
@@ -211,7 +229,8 @@ def accidentals(dets, sp):
     out = []; doubles = [d['xyxy'] for d in A if d['cls'] == 'accid_dflat']
     for d in A:
         x0, y0, x1, y1 = d['xyxy']
-        if id(d) in gone or d['conf'] < .35: continue
+        if id(d) in gone or d['conf'] < floor: continue
+        if d['conf'] < squiggle and any(q[0] - .1 * sp < (x0 + x1) / 2 < q[2] + .1 * sp and q[1] - .3 * sp < (y0 + y1) / 2 < q[3] + .3 * sp for q in waves): continue
         if d['cls'] == 'accid_flat' and any(min(x1, q[2]) - max(x0, q[0]) > .6 * (x1 - x0) and abs(y0 - q[1]) < .3 * sp for q in doubles): continue
         a = ALTER[d['cls'][6:]]; out.append((a, x0, y0 + .72 * (y1 - y0) if a < 0 or 'flat' in d['cls'] else (y0 + y1) / 2, x1, d['conf']))
     return out
@@ -225,15 +244,15 @@ def read_page(gray, dets, supported=False):
     ink, Y = layout(gray, dets, supported); H = heads(ink, Y, dets)
     return Page(Y, H, octave_lines(ink, Y, dets, H), dets, ink.w, ink.h)
 
-def name_all(pages):
+def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3)):
     """Fill in clef, step, alteration, octave and MIDI pitch of every head, with what carries over from page to page."""
     pages = [p for p in pages if p.systems]; G = [signs(p.systems, p.dets) for p in pages]
     L = [(sy, g[1].get(i, [])) for p, g in zip(pages, G) for i, sy in enumerate(p.systems)]
     if not L: return
-    T = key_timeline(L); held_clef = {}; carry = False; k = 0
+    T = key_timeline(L, blank=blank); held_clef = {}; carry = False; k = 0
     for p, (clefs, _, meters) in zip(pages, G):
-        Y, H, D = p.systems, p.heads, p.dets; p.lines, carry = settle(p.lines, Y, carry); lines = p.lines; keys = p.keys = T[k:k + len(Y)]; k += len(Y); p.meters = meters
-        accs = accidentals(D, float(np.median([s.space for y in Y for s in y.staves]))) if Y else []; by = defaultdict(list)
+        Y, H, D = p.systems, p.heads, p.dets; p.lines, carry = settle(p.lines, Y, carry, *dashed); lines = p.lines; keys = p.keys = T[k:k + len(Y)]; k += len(Y); p.meters = meters
+        accs = accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), floor, squiggle, gather) if Y else []; by = defaultdict(list)
         for h in H: by[h.system, h.staff].append(h)
         for i, sy in enumerate(Y):
             for s in sy.staves:

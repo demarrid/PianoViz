@@ -169,6 +169,7 @@ void URecitalSections::Offer(const FString& Path)
 	Sheets = FScoreSection::LoadAll();
 	Draft = FScoreSection();
 	Draft.Source = Path;
+	bReveal = false;
 	Editing = Doomed = INDEX_NONE;
 	bPicking = false;
 	Problem.Reset();
@@ -198,7 +199,7 @@ void URecitalSections::OpenPdf(bool bOffer)
 		for (int32 i = 0; i < Count; ++i) Self->Small.Add(nullptr);
 		Self->Preview->DrawAll();
 		Self->EnlargeEnds();
-		if (bOffer && Self->Menu.IsValid()) Self->Menu->ShowSections(true);
+		if (bOffer && Self->Menu.IsValid()) Self->Menu->ShowSections(true, false);
 		Self->Refresh();
 	},
 	[Weak = TWeakObjectPtr<URecitalSections>(this)](int32 Page, bool bLarge, const FImage& Image)

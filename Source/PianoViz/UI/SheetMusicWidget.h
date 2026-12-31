@@ -30,6 +30,15 @@ public:
 	bool bShowFilm = false;
 	float FilmAspect = 16.f / 9.f;
 
+	/** For checks against print: one line of music, black on white, with every note shown and no cursor. */
+	struct FPrintView { int32 System = -1; float Space = 20.f; bool bSourceLines = true; };
+	FPrintView Print;
+	/** Lines of the page as last drawn. */
+	const std::vector<Engraver::FSystem>& GetSystems() const { return Systems; }
+	/** Where the zero height of a line of music sits in a strip this tall, and its left edge, in pixels. */
+	float TopOf(const Engraver::FSystem& System, float Height) const;
+	float LeftEdge() const;
+
 protected:
 	virtual int32 NativePaint(const FPaintArgs& Args,
 		const FGeometry& AllottedGeometry,
@@ -53,10 +62,10 @@ private:
 
 	int32 PageIndex(const UNoteManagerSubsystem& Notes, int32 Rows) const;
 	int32 DrawSystem(const UNoteManagerSubsystem& Notes, const Engraver::FSystem& System,
-		const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, float Offset, float Inset) const;
+		const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, float Offset, float Inset, float RowHeight) const;
 	mutable std::vector<Engraver::FSystem> Systems;
 	mutable int32 Revision = -1;
 	mutable FVector2f LaidOutSize = FVector2f::ZeroVector;
-	/** Pixels between two staff lines, and where the page's zero height sits. */
-	mutable float Space = 10.f, Top = 0.f;
+	/** Pixels between two staff lines. */
+	mutable float Space = 10.f;
 };

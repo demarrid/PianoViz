@@ -7,7 +7,10 @@
 /**
  * Writes the performance of a score as text, one "seconds status data1 data2" per
  * line, for Instrument/Bin/PianoHost.exe --render.
- * -run=PianoPerform -Score=<file> -Out=<file> [-ML | -Straight] [-Seed=1] [-Humanize=1] [-Expression=1]
+ * -run=PianoPerform -Score=<file> -Out=<file> [-ML | -Straight | -Previous] [-Seed=1] [-Humanize=1] [-Expression=1]
+ * ML also takes -Preset=romantic, -Second=lyrical -Mix=0.5, -Set=rubato:150,range:80 and -Recordings=op10no4pollini:1.
+ * -Clock=<file> writes the beat and second of the tempo curve, and adds the written beat to every event.
+ * -Previous is the performer that ML used before it learned from recordings.
  */
 UCLASS()
 class UPianoPerformCommandlet : public UCommandlet

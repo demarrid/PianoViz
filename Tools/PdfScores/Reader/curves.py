@@ -1,0 +1,243 @@
+"""Ties, found from the drawn curve first.
+
+A curve offers its two ends. The heads beside those ends are then asked whether they can be one held note:
+the same staff height, one ending exactly when the other begins, nothing struck between. Equal pitch alone never
+makes a tie, and a curve whose ends sit better on other heads is a slur."""
+from dataclasses import dataclass
+import numpy as np
+from pitch import SEMI
+
+RULE = dict(reach=2.3, inside=1.6, rise=2.1, confidence=.15, evidence=1.3, belief=.4, share=.5, blind=1.5)
+
+
+@dataclass(eq=False)
+class Held:
+    event: object
+    head: object
+    page: int
+    at: float                                       # quarters from the start of the document
+    end: float
+    system: int                                     # running number through the document
+    small: float = None                             # where the grace notes in front of it begin
+
+
+def arc(ink, box):
+    """Heights of the curve's ends and which way it bows (+1 above its notes), read from the ink when there is any."""
+    l, t, r, b = box
+    if ink is not None:
+        w = max(2, int((r-l)*.12))
+        def mid(x0, x1):
+            m = ink[max(0, int(t)):int(b)+1, max(0, int(x0)):int(x1)+1]
+            y = np.nonzero(m)[0]
+            return t+float(np.median(y)) if len(y) else None
+        a, c, z = mid(l, l+w), mid((l+r)/2-w, (l+r)/2+w), mid(r-w, r)
+        if None not in (a, c, z):
+            return a, z, 1 if c < (a+z)/2 else -1
+    return None
+
+
+def sides(box):
+    l, t, r, b = box
+    return [(b, b, 1), (t, t, -1)]
+
+
+FEATURES = ['confidence', 'width', 'height', 'dx left', 'dy left', 'dx right', 'dy right', 'bow known', 'evidence start',
+            'evidence end', 'gap', 'between', 'rivals left', 'rivals right', 'level', 'same voice', 'chord ties', 'crosses bar',
+            'crosses line', 'left cost', 'right cost', 'distance', 'hole', 'overlap', 'voice next']
+
+
+def gather(pages, ends, L, evs):
+    """Sounding heads in document order and the curves drawn beside each line."""
+    held, arcs, spaces, edges = [], [], {}, {}
+    start = np.cumsum([0]+list(L))
+    n = system = 0
+    from clock import Q
+    for q, p in enumerate(pages):
+        first = system
+        small = sorted((h for h in p.heads if h.grace), key=lambda h: -h.x)
+        for sy in p.systems:
+            spaces[system] = sy.staves[0].space
+            edges[system] = sy.bars[-1] if sy.bars else 0
+            for _ in range(len(sy.bars)-1):
+                for e in evs[n]:
+                    for h in e.heads:
+                        held.append(Held(e, h, q, start[n]+e.on/Q, start[n]+(e.on+e.duration)/Q, system, graced(small, h, spaces[system])))
+                        held[-1].bar = n
+                n += 1
+            system += 1
+        if not p.systems:
+            continue
+        for k, d in enumerate(p.dets):
+            if d['cls'] == 'curve':
+                y = (d['xyxy'][1]+d['xyxy'][3])/2
+                i = int(np.argmin([min(abs(s.mid()-y) for s in sy.staves) for sy in p.systems]))
+                arcs.append((q, first+i, d['xyxy'], d['conf'], ends[q].get(k)))
+    return held, arcs, spaces, edges
+
+
+def graced(small, h, sp):
+    """Where the grace notes that lead into this head begin."""
+    x = None
+    for g in small:
+        if g.staff == h.staff and abs(g.y-h.y) < 6*sp and .4*sp < (h.x if x is None else x)-g.x < 2.6*sp:
+            x = g.x
+    return x
+
+
+def candidates(held, arcs, spaces, right_edges, rule=RULE):
+    """[(features, curve, first head, second head)]: pairs a drawn curve could hold together. The curve comes first."""
+    by = {}
+    for h in held:
+        by.setdefault(h.system, []).append(h)
+    strikes = {}
+    for h in held:
+        strikes.setdefault((h.event.staff, h.head.midi), []).append(h.at)
+    for v in strikes.values():
+        v.sort()
+    voices = {}
+    for h in held:
+        voices.setdefault(h.event.staff, []).append(h.at)
+    for k, v in voices.items():
+        voices[k] = np.unique(np.round(v, 4))
+    out = []
+    stubs = arrivals(by, arcs, spaces, rule)
+    for c, (page, system, box, conf, ends) in enumerate(arcs):
+        if conf < rule['confidence']:
+            continue
+        here = by.get(system, [])
+        sp = spaces[system]
+        l, t, r, b = box
+        best = {}
+        for y0, y1, bow in ([ends] if ends else sides(box)):
+            left = near(here, l, y0, bow, sp, rule, True)
+            right = near(here, r, y1, bow, sp, rule, False)
+            options = [(ca, a, cz, z, 0) for ca, a in left for cz, z in right]
+            if r > right_edges[system]-2.5*sp:                       # runs off the line and goes on in the next
+                options += [(ca, a, stubs.get(id(z), rule['blind']), z, 1) for ca, a in left for z in by.get(system+1, [])
+                            if z.head.x < min([q.head.x for q in by[system+1]])+3*sp]
+            for ca, a, cz, z, over in options:
+                if not joins(a, z) or figure(a, z):
+                    continue
+                if not over and z.small is not None and a.head.x < z.small and l > (a.head.x+z.small)/2:
+                    continue                                         # a slur from the grace notes to their note
+                cost = ca+cz
+                if (id(a), id(z)) in best and best[id(a), id(z)][0] <= cost:
+                    continue
+                inside = sum(a.at+.01 < u < z.at-.01 for u in strikes[a.event.staff, a.head.midi])
+                partners = sum(o.head.step == q.head.step and q.at > o.at for o in here if o.event is a.event
+                               for q in (here if not over else by[system+1]) if q.event is z.event)
+                best[id(a), id(z)] = (cost, [
+                    conf, (r-l)/sp, (b-t)/sp, (l-a.head.x)/sp, (a.head.y-y0)/sp*bow, (z.head.x-r)/sp if not over else 9.,
+                    (z.head.y-y1)/sp*bow if not over else 9., bool(ends), likely(a), likely(z), z.at-a.at, inside,
+                    sum(ca-u for u, q in left if q.head.midi != a.head.midi and u < ca),
+                    sum(cz-u for u, q in right if q.head.midi != z.head.midi and u < cz) if not over else 0.,
+                    abs(y1-y0)/sp, a.event.stem == z.event.stem, partners/max(1, len(a.event.heads)), a.bar != z.bar, over,
+                    ca, cz, (z.head.x-a.head.x)/sp if not over else 0.,
+                    max(0., z.at-a.end), max(0., a.end-z.at), next_in(voices[a.event.staff], a, z)], a, z)
+        out += [([float(v) for v in f], c, a, z) for _, f, a, z in best.values()]
+    return out
+
+
+def arrivals(by, arcs, spaces, rule):
+    """{note: cost} for notes a short curve leads into from before the first note of the line."""
+    out = {}
+    for _, system, (l, t, r, b), conf, ends in arcs:
+        here, sp = by.get(system, []), spaces[system]
+        if conf < rule['confidence'] or not here or r-l > 6*sp or l > min(h.head.x for h in here)-.8*sp:
+            continue
+        for y0, y1, bow in ([ends] if ends else sides((l, t, r, b))):
+            for c, z in near(here, r, y1, bow, sp, rule, False):
+                out[id(z)] = min(c, out.get(id(z), 9.))
+    return out
+
+
+def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
+    """[(first, second, confidence)]. Each curve holds one pair, each head is held once on either side.
+    The curves that were used are added to taken."""
+    rows = candidates(held, arcs, spaces, right_edges, rule)
+    if not rows:
+        return []
+    p = belief([f for f, *_ in rows])
+    used, start, stop, out = set(), set(), set(), []
+    for k in np.argsort(-p):
+        _, c, a, z = rows[k]
+        if p[k] < rule['belief']:
+            break
+        if c in used or id(a) in start or id(z) in stop:
+            continue
+        used.add(c); start.add(id(a)); stop.add(id(z))
+        out.append((a, z, float(p[k])))
+        if taken is not None:
+            taken.append((arcs[c][0], tuple(arcs[c][2])))
+    return out+whole(held, out, start, stop, rule['share'])
+
+
+def whole(held, ties, start, stop, share):
+    """When most of a chord is seen to be held into the next, a curve lost between the others is supplied."""
+    of = {}
+    for h in held:
+        of.setdefault(id(h.event), []).append(h)
+    pairs = {}
+    for a, z, _ in ties:
+        pairs.setdefault((id(a.event), id(z.event)), []).append((a, z))
+    out = []
+    for (i, j), seen in pairs.items():
+        open_z = {z.head.step: z for z in of[j] if id(z) not in stop}
+        rest = [(a, open_z[a.head.step]) for a in of[i] if id(a) not in start and a.head.step in open_z]
+        rest = [(a, z) for a, z in rest if joins(a, z)]
+        if rest and len(seen) >= share*(len(seen)+len(rest)):
+            out += [(a, z, .5) for a, z in rest]
+    return out
+
+
+def belief(F):
+    """Chance that the pair is one held note, from the fit of the curve's ends and the note's own tie reading.
+
+    Trees over all of FEATURES were fitted on labelled scans and did no better on unseen songs (train_ties.py)."""
+    F = np.array(F, np.float32)
+    return 1/(1+np.exp(2.*(F[:, 19]+F[:, 20]-1.3*(F[:, 8]-.5)-1.6)))
+
+
+def next_in(times, a, z):
+    """Other moments struck on this staff while the note would be held."""
+    return int(np.searchsorted(times, z.at-.01)-np.searchsorted(times, a.at+.01))
+
+
+def likely(a):
+    t = getattr(a.head, 'ties', None)
+    return float(np.mean(t)) if t else .5
+
+
+def near(here, x, y, bow, sp, rule, left):
+    out = []
+    for h in here:
+        k = h.head
+        dx = (x-k.x)/sp if left else (k.x-x)/sp
+        if not -rule['inside'] <= dx <= rule['reach']+.5:
+            continue
+        dy = (k.y-y)/sp*bow                          # how far the head lies on the open side of the curve
+        if not -.6 <= dy <= rule['rise']+.6:
+            continue
+        cost = abs(dx-.55)*.7+abs(dy-.75)*.9
+        out.append((cost, h))
+    return sorted(out, key=lambda q: q[0])[:6]
+
+
+def joins(a, z):
+    if a is z or z.at <= a.at+.01 or z.at-a.at > 8.1 or a.head.step != z.head.step or a.head.shift != z.head.shift:
+        return False
+    if z.head.printed is not None and z.head.alter != a.head.alter:
+        return False
+    return True
+
+
+def figure(a, z):
+    """Two ends of one beamed run with other notes between them. A curve over it is a slur."""
+    return a.bar == z.bar and bool(a.event.beams & z.event.beams) and z.at-a.end > .05
+
+
+def carry(a, z):
+    """An accidental lasts as long as the note it is on, across the barline too."""
+    if z.head.printed is None and z.head.alter != a.head.alter:
+        z.head.alter = a.head.alter
+        z.head.midi = 12*(z.head.step//7+1)+SEMI[z.head.step % 7]+z.head.alter+12*z.head.shift

@@ -17,6 +17,9 @@ struct FScoreSection
 	UPROPERTY() FString Title;
 	UPROPERTY() FString Source;
 
+	/** Who reads a PDF: 0 is Clock, 1 is Audiveris. */
+	UPROPERTY() int32 Reader = 0;
+
 	/** PDF pages from 1, both included. 0 leaves that end open. */
 	UPROPERTY() int32 FirstPage = 0;
 	UPROPERTY() int32 LastPage = 0;

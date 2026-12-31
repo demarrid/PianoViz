@@ -10,7 +10,11 @@ full     strict onset, and the duration agrees within 1/16 of a quarter or 10%
 
 Tied continuations are left out on both sides and simultaneous unisons count once. Grace notes in the
 reference are optional: files disagree on whether a small-note cadenza is written as grace notes or as
-measured ones, so reading one as a played note is neither credited nor counted as an extra.
+measured ones, so reading one as a played note is neither credited nor counted as an extra. Grace notes
+in a reading, which an import writes with no length, are left out as well.
+
+A tremolo between two chords is one sign on the page and many strokes in a MIDI file. Pass played=True
+to write out the strokes of a MusicXML reading before it is compared with something that was played.
 """
 import sys, struct, zipfile, argparse
 from collections import Counter, defaultdict, namedtuple
@@ -25,7 +29,13 @@ Note = namedtuple('Note', 'on dur pitch voice staff')          # quarter notes f
 class Bar(list):
     small = ()                                                  # pitches of its grace and cue notes
 
-def read_xml(path):
+def strokes(first, second, beams):
+    """The strokes of a tremolo between two chords, as the game plays them (Shaken in ScoreRoute.cpp)."""
+    start = first[0].on; total = second[0].on + second[0].dur - start
+    n = max(2, min(128, round(total * 2 ** min(5, beams))))
+    return [q._replace(on=start + total * k / n, dur=total / n) for k in range(n) for q in (second if k % 2 else first)]
+
+def read_xml(path, played=False):
     path = Path(path)
     if path.suffix == '.mxl':
         z = zipfile.ZipFile(path)
@@ -33,7 +43,7 @@ def read_xml(path):
     else: root = ET.parse(path).getroot()
     notes, length = [], []
     for pi, part in enumerate(root.findall('part')):
-        div, open_ = 1., {}
+        div, open_, shake, sign = 1., {}, {}, None
         for mi, m in enumerate(part.findall('measure')):
             while len(notes) <= mi: notes.append(Bar()); notes[-1].small = []; length.append(0.)
             t = on = 0.
@@ -49,6 +59,11 @@ def read_xml(path):
                     key = STEP[p.findtext('step').strip()] + 12 * (int(p.findtext('octave')) + 1) + round(float(p.findtext('alter') or 0))
                     ties = {x.get('type') for x in c.findall('tie') + c.findall('notations/tied')}
                     v, s = (pi, c.findtext('voice') or '1'), (pi, c.findtext('staff') or '1')
+                    if played and c.find('chord') is None: sign = c.find('notations/ornaments/tremolo')   # of the whole chord
+                    if sign is not None and sign.get('type') in ('start', 'stop'):
+                        pair_ = shake.setdefault((mi, v), [])
+                        if sign.get('type') == 'start' and (not pair_ or pair_[-1][1]): pair_.append(([], [], int(sign.text or 0)))
+                        if pair_: pair_[-1][sign.get('type') == 'stop'].append(Note(on, d, key, v, s)); continue
                     if 'stop' in ties and (pi, key) in open_:
                         i, k = open_[pi, key]; notes[i][k] = notes[i][k]._replace(dur=notes[i][k].dur + d)
                     elif 'stop' not in ties:
@@ -58,14 +73,17 @@ def read_xml(path):
                     if c.find('cue') is not None and c.find('chord') is None: t += float(c.findtext('duration') or 0) / div
                     p = c.find('pitch'); notes[mi].small.append(STEP[p.findtext('step').strip()] + 12 * (int(p.findtext('octave')) + 1) + round(float(p.findtext('alter') or 0)))
                 length[mi] = max(length[mi], t)
+        for (mi, _), pairs in shake.items():
+            for a, b, n in pairs: notes[mi] += strokes(a, b, n) if a and b else a + b
     return notes, length
 
 def read_notes(path):
-    out = []
+    out = []                                                    # a grace note has no length here
     for line in open(path, encoding='utf-8-sig'):
         b, o, d, p = line.split()
-        while len(out) <= int(b): out.append([])
-        out[int(b)].append(Note(float(o), float(d), int(p), None, None))
+        while len(out) <= int(b): out.append(Bar()); out[-1].small = []
+        if float(d) > 0: out[int(b)].append(Note(float(o), float(d), int(p), None, None))
+        else: out[int(b)].small.append(int(p))
     return out, [max([1.] + [round((n.on + n.dur) * 4) / 4 for n in b]) for b in out]
 
 def read_midi(path):
@@ -102,10 +120,10 @@ def read_midi(path):
         out[k].append(Note(t - bars[k][0], dur, p, (tr, '1'), (tr, '1')))
     return out, [b[1] for b in bars]
 
-def load(paths):
+def load(paths, played=False):
     notes, length = [], []
     for p in ([paths] if isinstance(paths, (str, Path)) else paths):
-        p = str(p); a, b = (read_midi if p.endswith(('.mid', '.midi')) else read_notes if p.endswith('.notes') else read_xml)(p)
+        p = str(p); a, b = read_midi(p) if p.endswith(('.mid', '.midi')) else read_notes(p) if p.endswith('.notes') else read_xml(p, played)
         notes += a; length += b
     seen = []
     for bar in notes:                                           # unisons count once
@@ -251,5 +269,5 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('reading', nargs='+', help='.notes, .mid or partwise MusicXML, pages in order'); ap.add_argument('--ref', nargs='+', required=True)
     ap.add_argument('--scope', action='store_true', help='leave out bars read before and after the aligned span')
-    a = ap.parse_args(); C, why, per = compare(load(a.ref), load(a.reading), a.scope)
+    a = ap.parse_args(); C, why, per = compare(load(a.ref), load(a.reading, True), a.scope)
     print(HEAD); print(line(Path(a.reading[0]).stem[:21], C)); print(dict(why))

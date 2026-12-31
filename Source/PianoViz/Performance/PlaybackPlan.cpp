@@ -300,3 +300,77 @@ FPlaybackPlan FPlaybackPlan::Build(const Performer::FScore& Score, const TArray<
 	if (bML) PianoExpression::Interpret(Plan, BPM, !Midi.IsEmpty(), Options);
 	return Plan;
 }
+
+double FPlaybackPlan::BeatAt(double Time) const
+{
+	if (Clock.size() < 2) return Time * 2;
+	auto After = std::upper_bound(Clock.begin() + 1, Clock.end() - 1, Time, [](double T, const Performer::FBeatPoint& P) { return T < P.Time; });
+	const auto& A = *(After - 1);
+	return A.Beat + (Time - A.Time) * (After->Beat - A.Beat) / std::max(1e-9, After->Time - A.Time);
+}
+
+double FPlaybackPlan::TimeAt(double Beat) const
+{
+	if (Clock.size() < 2) return Beat / 2;
+	auto After = std::upper_bound(Clock.begin() + 1, Clock.end() - 1, Beat, [](double B, const Performer::FBeatPoint& P) { return B < P.Beat; });
+	const auto& A = *(After - 1);
+	return A.Time + (Beat - A.Beat) * (After->Time - A.Time) / std::max(1e-9, After->Beat - A.Beat);
+}
+
+FPlaybackPlan FPlaybackPlan::Join(const FPlaybackPlan& Next, double Beat, double& From) const
+{
+	FPlaybackPlan Out;
+	Out.Beats = Next.Beats;
+	const double Here = TimeAt(Beat), There = Next.TimeAt(Beat), Shift = Here - There;
+	From = Here;
+	// Notes change sides by the beat they are written on, not by the clock. A melody note that comes a little
+	// early in one performance and late in the other is then neither lost nor struck twice.
+	const auto IsLater = [Beat](const FPlaybackPlan& Plan, const FRecordedEvent& E, double Time)
+	{
+		return E.Status == 0 && E.Source >= 0 && E.Source < int32(Plan.Beats.size()) ? Plan.Beats[E.Source] >= Beat - 1e-4 : E.TimestampSeconds >= Time;
+	};
+	std::map<int, int> Before, After;             // controllers in force on both sides of the seam
+	const auto Control = [](const FRecordedEvent& E) { return E.Channel * 256 + E.MidiNote; };
+	for (const auto& E : Events)
+	{
+		if (IsLater(*this, E, Here)) { From = std::min(From, E.TimestampSeconds); continue; }
+		if (E.Status == 0xB0) Before[Control(E)] = E.Velocity;
+		Out.Events.Add(E);
+	}
+	const int32 Kept = Out.Events.Num();
+	std::map<int, double> Struck;                 // the first new attack on every key
+	for (const auto& E : Next.Events)
+	{
+		if (!IsLater(Next, E, There)) { if (E.Status == 0xB0) After[Control(E)] = E.Velocity; continue; }
+		auto& New = Out.Events.Add_GetRef(E);
+		New.TimestampSeconds = std::max(0., E.TimestampSeconds + Shift);
+		From = std::min(From, New.TimestampSeconds);
+		if (E.Status == 0 && E.bIsNoteOn) Struck.try_emplace(E.Channel * 128 + E.MidiNote, New.TimestampSeconds);
+	}
+	const auto Resting = [](int Key) { const int C = Key % 256; return C == 91 ? 50 : C >= 71 && C <= 79 ? 64 : 0; };
+	const auto Put = [&](int Key, int Value)
+	{
+		FRecordedEvent E;
+		E.Status = 0xB0; E.Channel = Key / 256; E.MidiNote = Key % 256; E.Velocity = Value; E.bIsNoteOn = false; E.TimestampSeconds = Here;
+		Out.Events.Add(E);
+	};
+	for (const auto& [Key, Value] : After) { const auto Old = Before.find(Key); if (Value != (Old == Before.end() ? Resting(Key) : Old->second)) Put(Key, Value); }
+	for (const auto& [Key, Value] : Before) if (!After.count(Key) && Value != Resting(Key)) Put(Key, Resting(Key));
+	// A key that is still down when the new performance wants it comes up first.
+	std::map<int, double> Down;
+	for (int32 i = 0; i < Kept; ++i)
+	{
+		auto& E = Out.Events[i];
+		if (E.Status) continue;
+		const int Key = E.Channel * 128 + E.MidiNote;
+		if (E.bIsNoteOn) Down[Key] = E.TimestampSeconds;
+		else if (const auto Hit = Struck.find(Key); Hit != Struck.end() && E.TimestampSeconds > Hit->second - .012 && Down.count(Key) && Down[Key] < Hit->second)
+			E.TimestampSeconds = std::max(Down[Key] + .01, Hit->second - .012);
+	}
+	From -= .015;
+	Out.Events.StableSort([](const FRecordedEvent& A, const FRecordedEvent& B) { return A.TimestampSeconds < B.TimestampSeconds; });
+	for (const auto& P : Clock) if (P.Beat < Beat - 1e-6 && P.Time < Here - 1e-7) Out.Clock.push_back(P);
+	Out.Clock.push_back({Here, Beat});
+	for (const auto& P : Next.Clock) if (P.Beat > Beat + 1e-6 && P.Time > There + 1e-7) Out.Clock.push_back({P.Time + Shift, P.Beat});
+	return Out;
+}

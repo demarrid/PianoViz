@@ -192,6 +192,14 @@ void CutScore(FParsedScore& Score, int32 First, int32 End)
 	const double To = bToTheEnd ? 1e12 : Written.Bars[End].Beat;
 	const auto Inside = [&](double Beat) { return Beat >= From - Close && Beat < To - Close; };
 
+	// The player stays inside the section. A repeat whose beginning or other ending lies outside is played once.
+	const std::vector<int> Targets = Performer::RepeatTargets(Written.Bars);
+	for (int32 i = First; i < End; ++i)
+		if (Targets[i] >= 0 && (Targets[i] < First || (Written.Bars[i].Ending && i + 1 == End && End < Count && Written.Bars[End].Ending)))
+		{
+			Written.Bars[i].bRepeatEnd = true;
+			Written.Bars[i].Times = 1;
+		}
 	// A note tied over the first bar line is struck there instead.
 	TSet<int32> TiedIn;
 	for (const Performer::FSheetNote& Item : Written.Sheet)
@@ -207,7 +215,9 @@ void CutScore(FParsedScore& Score, int32 First, int32 End)
 			Note.Length -= From - Note.Beat;
 			Note.Beat = From;
 		}
-		if (!Inside(Note.Beat)) continue;
+		// Small notes that close a bar stand at the beat where the next one begins.
+		if (Note.Bar >= 0 && !TiedIn.Contains(i) ? Note.Bar < First || Note.Bar >= End : !Inside(Note.Beat)) continue;
+		if (Note.Bar >= 0) Note.Bar = FMath::Max(0, Note.Bar - First);
 		if (!(Note.Marks & Performer::Grace)) Note.Length = FMath::Max(.01, FMath::Min(Note.Length, To - Note.Beat));
 		Note.Beat = FMath::Max(0., Note.Beat - From);
 		Moved[i] = (int32)Notes.size();
@@ -216,9 +226,13 @@ void CutScore(FParsedScore& Score, int32 First, int32 End)
 	Written.Notes = MoveTemp(Notes);
 
 	std::vector<Performer::FSheetNote> Sheet;
+	std::vector<int32> OnPage(Written.Sheet.size(), INDEX_NONE);
+	int32 Place = -1;
 	for (Performer::FSheetNote Item : Written.Sheet)
 	{
-		if (!Inside(Item.Beat)) continue;
+		++Place;
+		if (Item.Bar >= 0 ? Item.Bar < First || Item.Bar >= End : !Inside(Item.Beat)) continue;
+		if (Item.Bar >= 0) Item.Bar -= First;
 		if (Item.Beat + Item.Length >= To - Close) Item.bTie = false;
 		if (Item.Source >= 0)
 		{
@@ -227,9 +241,21 @@ void CutScore(FParsedScore& Score, int32 First, int32 End)
 			Item.Source = Moved[Item.Source];
 		}
 		Item.Beat = FMath::Max(0., Item.Beat - From);
+		OnPage[Place] = (int32)Sheet.size();
 		Sheet.push_back(Item);
 	}
 	Written.Sheet = MoveTemp(Sheet);
+	for (Performer::FSheetSlur& Slur : Written.SheetSlurs) { Slur.First = OnPage[Slur.First]; Slur.Last = OnPage[Slur.Last]; }
+	std::erase_if(Written.SheetSlurs, [](const Performer::FSheetSlur& Slur) { return Slur.First < 0 || Slur.Last < 0; });
+	CutMarks(Written.SheetClefs, From, To, [](const Performer::FSheetClef& Clef) { return Clef.Staff; });
+	for (Performer::FSheetClef& Clef : Written.SheetClefs) Clef.Bar = FMath::Max(0, Clef.Bar - First);
+	std::erase_if(Written.SheetSigns, [&](const Performer::FSheetSign& Sign) { return Sign.End < From - Close || Sign.Beat >= To - Close || (Sign.End == Sign.Beat && !Inside(Sign.Beat)); });
+	for (Performer::FSheetSign& Sign : Written.SheetSigns)
+	{
+		Sign.Beat = FMath::Max(Sign.Beat, From) - From;
+		Sign.End = FMath::Min(Sign.End, To) - From;
+		Sign.Bar = FMath::Max(0, Sign.Bar - First);
+	}
 
 	CutMarks(Written.Dynamics, From, To, [](const Performer::FDynamic& Mark) { return Mark.Part * 16 + Mark.Staff; });
 	CutMarks(Written.Pedals, From, To, [](const Performer::FPedal& Mark) { return Mark.Part; });
@@ -264,7 +290,7 @@ void CutScore(FParsedScore& Score, int32 First, int32 End)
 	}
 
 	Written.Bars = std::vector<Performer::FBar>(Written.Bars.begin() + First, Written.Bars.begin() + End);
-	for (Performer::FBar& Bar : Written.Bars) Bar.Beat -= From;
+	for (Performer::FBar& Bar : Written.Bars) { Bar.Beat -= From; Bar.Written = int32(&Bar - Written.Bars.data()); }
 	for (const int32 Tied : TiedIn)
 	{
 		const Performer::FNote& Note = Written.Notes[Moved[Tied]];

@@ -48,23 +48,38 @@ use the commandlet above with `-RollOnly` in place of `-BounceOnly`.
 
 ## Rendered cinematic scenes
 
-The four original sets in `Tools/Cinematic/bake_scenes.py` are procedural 3D geometry in meters. Blender Cycles uses OptiX where available. It traces direct and indirect lighting, diffuse color bleeding, ambient occlusion, reflections, soft shadows and contact shadows. The materials include subsurface keytops, variable roughness, wood grain, lacquer, and metallic inlays. The sets use volume scattering for haze, a physical depth of field, glare and AgX tone mapping. The delivered textures are display-referred sRGB, with lighting already baked. F6 changes the practice scene only.
+Each room, instrument, light and camera is built with 3D objects in `Tools/Cinematic/bake_scenes.py`. The current scene and menu bakes use no image backdrops. The earlier optional `--plates` workflow remains separate. The modeled sets use Cycles path tracing, physical materials, volume scattering, depth of field, glare and AgX tone mapping. Each beveled key rotates about its balance pin. F6 affects the practice scene only.
 
-`Content/RecitalScenes` contains 320 × 180 menu previews and compressed 2560 × 1440 scene assets. The PV01 header precedes a little-endian uncompressed byte count and zlib stream. The stream stores the width, height, BGRA rest frame and 88 projected key rectangles in MIDI order, each followed by two signed 16-bit RGB differences from the rest pose. Rendering widely separated pitches together reduces bake time. At runtime the actor's press fraction blends the two poses with rest. Only the affected rectangle is uploaded. Overlapping key shadows are approximate. A digital spline moves the entire image including the keys. A camera move with parallax needs new projections and lighting.
+`Content/RecitalScenes` contains 320 × 180 menu previews and compressed 3840 × 2160 scene assets. The PV01 header precedes a little-endian uncompressed byte count and zlib stream. The stream stores the width, height, BGRA rest frame and 88 projected key rectangles in MIDI order, each followed by two signed 16-bit RGB differences from the rest pose. Rendering widely separated pitches together reduces bake time. At runtime the actor's press fraction blends the two poses with rest. Only the affected rectangle is uploaded. Overlapping key shadows are approximate. A digital spline moves the entire image including the keys. A camera move with parallax needs new projections and lighting.
 
-### Rebuild one set
+The current bake uses 128 samples for the room and 18 for the menu card. Stage Grand uses 128 samples and glare for each keyboard strip to preserve the moving treble highlights. The other rooms use 24 samples per strip without glare. For a quick lighting or geometry check use 960 16 without the menu and key flags. Keep preview output separate from the final bake. Back up the active files before installing replacements.
 
-Use an isolated Python 3.11 environment with `bpy==4.5.3`, `numpy==1.26.4` and Pillow. The game has no Blender dependency. From the project root with that environment active, use the following PowerShell commands. Keep the full-size render and thumbnail output folders separate.
+### Rebuild the four sets
+
+Each room is laid out from its reference photograph. The camera was solved from measured pixels, and rays cast through further pixels place the walls, furniture and instrument, so a render can be compared with the photograph at the same framing. The photographs were only measured. The builder never opens or projects them.
+
+The builder generates the room, furniture and ornaments directly from geometry and procedural materials. Printed and woven surfaces are drawn by code. The `Cloth` class paints leaves, flowers, stripes and lines into an array in memory at bake time for the damask, curtains, carpets, book pages and canvases, and converts the gilt balcony ornament on Stage Grand from a drawn height map into displaced geometry. It reads no image files. The garden outside Home Grand is a wall of small emissive leaves in front of an emissive noise backdrop, and the daylight behind the door in Home Upright is an emissive surface. A few lights are linked to single groups of objects, such as the loveseat or the sofa, in the way a photographer would flag a lamp. Keep the linked keyboard lights and the wider pose spacing on Stage Grand when changing the cameras or lighting.
+
+Use an isolated Python 3.11 environment with `bpy==4.5.3`, `numpy==1.26.4`, and Pillow. The game does not require these tools for scene playback. From the project root with that environment active, run the following PowerShell commands.
 
 ```powershell
 $py = (Get-Command python).Source
-$set = 'StageGrand' # HomeGrand, HomeUpright or GrandLibrary
-foreach ($argsLine in @("$set Saved/RecitalBake 2560 40 --keys","$set Saved/RecitalThumbs 320 24")) {
-    $job = Start-Process -FilePath $py -ArgumentList "Tools/Cinematic/bake_scenes.py $argsLine" -WindowStyle Hidden -PassThru -Wait
+$sets = 'StageGrand','HomeGrand','HomeUpright','GrandLibrary'
+$dest = 'Saved/RecitalBake-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+foreach ($set in $sets) {
+    $line = "Tools/Cinematic/bake_scenes.py $set $dest 3840 128 --previews --keys"
+    $job = Start-Process -FilePath $py -ArgumentList $line -WindowStyle Hidden -PassThru -Wait
     if ($job.ExitCode) { throw "Bake failed for $set" }
+    Copy-Item "$dest/$set.pvrender" -Destination "$dest/cards"
 }
-Copy-Item "Saved/RecitalBake/$set.pvrender","Saved/RecitalThumbs/$set.png" -Destination Content/RecitalScenes
-python Tools/Cinematic/verify_scenes.py
+& $py Tools/Cinematic/verify_scenes.py --assets "$dest/cards"
+if ($LASTEXITCODE) { throw 'Staged asset check failed.' }
+# Inspect the full-size room PNGs in $dest and back up any files being replaced.
+foreach ($set in $sets) {
+    Copy-Item "$dest/cards/$set.pvrender","$dest/cards/$set.png" -Destination Content/RecitalScenes
+}
+& $py Tools/Cinematic/verify_scenes.py
 ```
+
 
 After a Development Editor build, run `./Tools/Cinematic/Test-Scenes.ps1` with Unreal Editor closed. The script captures the four scenes offscreen, checks the ribbon log, compares idle, held and released frames, and checks both poses of every key. The checks use NumPy and Pillow. For individual runs use `-PianoDiagnostic -RenderOffscreen -game -ProbeScene=1` through `4`. Add `-ProbeSettings=3` to inspect the picker or `-ProbeMotion` for the moving view.

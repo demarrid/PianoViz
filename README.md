@@ -134,6 +134,9 @@ Set **Default GameMode** to **PianoVizGameMode** in **Project Settings** under *
 | N     | Show or hide the sheet music     |
 | M     | Follow line, or notes that appear as they are played |
 | B     | Switch between Straight and ML playback |
+| I     | Open or close Interpretation |
+| C     | Compare: switch between interpretation A and B |
+| Page Up, Page Down | Previous or next piece of a collection |
 | Backspace | Return to live playing |
 | [ and ] | Mark the start and end of a loop. Setting the end enables repeat |
 | P | Turn guided practice on or off |
@@ -155,8 +158,8 @@ Click the play icon to start and the pause icon to hold the current position. Ho
 
 Choose **Straight** or **ML** in the top bar. The first time you use PianoViz, scores open in ML and MIDI files and recordings open in Straight. Clicking either option saves your preference for future imports and sessions. You can switch while paused or playing. The transport stays on the same musical beat at the same speed. Recording and matching to a video lock the choice until you finish recording or clear the match.
 
-* **Straight** sends original MIDI or recorded timings, velocities and pedals to Felt. A printed score follows its written rhythm and explicit tempo changes.
-* **ML** learns the balance of the voices in each piece and shapes timing and touch. The falling notes and sheet highlights follow that performance, including individual attacks in trills and tremolos. The staff rounds rhythms for readability.
+* **Straight** sends original MIDI or recorded timings, velocities and pedals to Felt. A printed score follows its written rhythm and explicit tempo changes, plays its repeats, and sounds trills, turns, mordents and tremolos in even note values.
+* **ML** plays the way you choose under **Interpretation**, with a model trained on recordings of pianists. The falling notes and sheet highlights follow that performance, including individual attacks in trills and tremolos. The staff rounds rhythms for readability.
 * Live playing and recording always use direct input. Switching playback leaves the original take intact.
 
 Hand colors come from the staves of a MusicXML or PDF score. In a MIDI file they come from track names such as "Left hand", or from two keyboard tracks. When a note has no hand assignment, the keyboard split determines its hand. Choose Pitch for a separate colour per note name.
@@ -166,9 +169,24 @@ The music font is [Bravura](https://github.com/steinbergmedia/bravura), under th
 
 ---
 
+## Interpretation
+
+Press **I** or the slider icon beside **ML**. Every change is worked out in the background and joins at the next beat, so the music keeps its place, speed and pedal. Straight, live playing and recording are never affected.
+
+* **Style** has 18 presets, from Faithful and Mechanically Precise to Romantic and Highly Expressive. Star the ones you like, blend one into another, or save, rename, import and export your own. **A** and **B** hold two complete interpretations. Press **C** to compare them at the same place in the music.
+* **Controls** shows the most useful sliders, or all 62 under **All controls**: timing, dynamics, articulation, pedal, interpretation and the instrument itself. Hover for what a slider does. The arrow beside a changed slider resets it.
+* **Recordings** lists the recordings that were studied. **Hear it** plays the recording while the score follows. **Share in the performance** makes ML play after that pianist, and several recordings of one work can be mixed. **Follow recording** sets how closely. **Add a recording** or **Search my folder** finds out which piece and which bars a new file holds, even if it is only part of the score. When PianoViz is not sure it asks you.
+* **Pieces** lists the pieces and movements of a collection such as Liszt's S.139, with their tempo. Play one, repeat it, or play the whole book. Under **Correct this piece** you can split, join, rename, move the beginning or set the tempo. Corrections survive a new import, and each can be undone.
+
+The buttons at the top choose what you are changing: everywhere, only this piece, or only this section. **Another take** plays the same interpretation with new small variations. The lock keeps one take exactly the same every time.
+
+Your own presets, settings and corrections are in `Saved/PianoViz/Interpretation`. Original recordings are only ever read. Finding pieces and studying recordings needs the Python environment under `Saved/Omr` and FFmpeg. Without them ML still plays with the trained model in `Content/Performance`. [Tools/Performance](Tools/Performance/README.md) explains the training, the measurements and what the model does not do well.
+
+---
+
 ## Settings and cinematic playback
 
-Use **Settings** (F8) to customise the piano roll, keyboard, sheet music, effects, playback, audio and cinema. Choose **Rise on strike** to hide upcoming ribbons. Restart ML playback from the beginning to apply new expression and human touch settings. The hand and monitor sliders scale MIDI velocity for listening. The recording keeps your original attacks.
+Use **Settings** (F8) to customise the piano roll, keyboard, sheet music, effects, playback, audio and cinema. Choose **Rise on strike** to hide upcoming ribbons. How ML plays is set under **Interpretation**. The hand and monitor sliders scale MIDI velocity for listening. The recording keeps your original attacks.
 
 To practise at your own pace, press **P** or choose **Playback** and select both hands, left or right under **Wait for notes**. The roll stops on the selected notes. Play the pitches shown above the keyboard to advance. Only your live notes sound in this mode. For normal playback with one part muted instead, use the hand controls in **Sound & saving**.
 
@@ -216,7 +234,15 @@ Source/PianoViz/
 │   ├── FallingNoteActor.h/.cpp  Note bar — live (rise) or playback (fall)
 │   └── PianoManager.h/.cpp      Spawns 88 keys, hosts MIDI component, sets camera
 ├── Subsystems/
-│   └── NoteManagerSubsystem.h/.cpp  Central state — note routing, record, playback
+│   ├── NoteManagerSubsystem.h/.cpp  Central state — note routing, record, playback
+│   └── PlaybackInterpretation.cpp   Changes the interpretation while the music goes on
+├── Performance/
+│   ├── Interpretation*.h/.cpp   The performer, its controls and presets (no engine code)
+│   ├── ScoreMap.h/.cpp          Pieces, movements and sections of a score, and corrections
+│   ├── Interpreter.h/.cpp       What the player chose, profiles, import and export
+│   ├── PreparedPlayback.h/.cpp  A performance with its ribbons and page, made in the background
+│   ├── ScoreRoute.cpp           From the printed page to the order it is played in: repeats, endings, jumps
+│   └── PlaybackPlan.h/.cpp      Events and clock of one performance
 ├── Components/
 │   └── MidiInputComponent.h/.cpp    Wraps UE5 MIDIDevice plugin
 ├── RollClock.h                  Links audio time to the height of notes and measure lines
@@ -229,6 +255,7 @@ Source/PianoViz/
 └── UI/
     ├── SheetMusicWidget.h/.cpp  Draws the engraved page and its playback line
     ├── RecitalSections.h/.cpp  Sheets panel: marks sections of a score and lists them
+    ├── RecitalInterpretation.h/.cpp  Interpretation panel
     ├── RollNumbersWidget.h/.cpp Measure numbers beside the bar lines
     └── MainMenuWidget.h/.cpp    HUD overlay — device select, mode, import, transport
 ```
@@ -239,9 +266,15 @@ Source/PianoViz/
 
 Press **F2**, open a PDF of printed sheet music, then press **Play** when the note count appears. MIDI and uncompressed MusicXML work too. Import sets the Play button to the imported piece. Finishing a new recording switches it back to that recording.
 
-The [experimental visual reader](Tools/PdfScores/Reader/README.md) uses a separate, opt-in cache. See the [evaluation and known limitations](Tools/PdfScores/Reader/REPORT.md) before using it.
+When you open a PDF, PianoViz asks which reader to use. A progress bar then shows the current step. Everything runs on this computer.
 
-PDF recognition runs locally using [Audiveris 5.11.0](https://github.com/Audiveris/audiveris/releases/tag/5.11.0). On a fresh checkout run `Tools\Setup-Pdf.ps1` once in PowerShell. It downloads and verifies the Windows console release and extracts it under Tools. No separate Java setup is needed.
+- **Clock** is the default and the more accurate reader. The first time, it reads the whole PDF with Python and the graphics card, even if you open only one section, so a long book takes a while. The reading is kept in `Saved/PdfScores/<hash>_clock` and later opens quickly. It needs the Python environment and models under `Saved/Omr`, which are not in this repository. See [how it works and what it still gets wrong](Tools/PdfScores/Reader/CLOCK.md).
+  The sheet shows the printed page set again: its bars and lines, repeats and endings, slurs, dynamics, ornaments, tremolos and headings. Playback takes the repeats, endings, D.C., D.S. and Coda, and the playhead goes back with the music, in ML playback too. Covers and pages of text are skipped and named. A page of music that cannot be read stops the import with its number.
+- **Audiveris** is the earlier reader. PianoViz offers it when Clock is not set up or cannot read the file. The rest of this section is about Audiveris.
+
+On the command line, `-AudiverisScore` always uses Audiveris. `-ClockScore`, `-JointScore`, `-PulseScore` and `-VisualScore` use only a reading that was made earlier.
+
+Audiveris recognition uses [Audiveris 5.11.0](https://github.com/Audiveris/audiveris/releases/tag/5.11.0). On a fresh checkout run `Tools\Setup-Pdf.ps1` once in PowerShell. It downloads and verifies the Windows console release and extracts it under Tools. No separate Java setup is needed.
 
 Allow several minutes for a new score. PianoViz reads pages independently and shows the page count during import. It stores MusicXML for each page in `Saved/PdfScores/<hash>_pages`. An interrupted import can resume from the pages already saved. A PDF with multiple movements plays in page order.
 
@@ -255,7 +288,7 @@ Dense passages, octave signs and scanned markings can still be misread. Playback
 
 ### Virtual sheets
 
-Mark off one piece or passage of a score and open it like a score of its own. Only the pages of that section are read, so one étude from a book takes a fraction of the time.
+Mark off one piece or passage of a score and open it like a score of its own. Audiveris reads only the pages of that section. Clock reads the whole file once, and then every section opens quickly.
 
 1. Click **Import score** and pick the PDF. A PDF with more than 12 pages, or one that already has sheets, opens in the **Sheets** panel. Use **Sheets → Open file** for anything else.
 2. Click the first page of the piece, then the last. *Feux follets* is pages 29 to 39 of a 116-page S.139, for example.
@@ -277,6 +310,8 @@ python Tools\PdfScores\score.py "Saved\PdfChecks\verify-EXAMPLE\01-example.notes
 
 Use the output directory printed by `verify.py`. It checks for failed pages, invalid events and unreleased keys or pedals. With `--repeat` it checks that the second import reuses the cache and writes identical notes and events. The commandlet's optional `-Notes=` file contains the zero-based bar number, offset and duration in quarter notes, and MIDI pitch.
 
+`python Tools\PdfScores\Reader\route_test.py` checks the order in which repeats, endings and jumps are played. `-ProbeScore=<file> -ProbeSheet=<folder>` in an offscreen game run draws the sheet for `round_trip.py`, which compares it with the scanned page.
+
 `python Tools\PdfScores\test_sections.py` checks that sections of generated MIDI and MusicXML files play exactly what those bars of the whole file hold. The commandlet takes a section as `-Pages=29-39`, with `-From=` and `-To=` as shares of the page height, or as `-Bars=9-24`.
 
 `score.py` accepts one or more reference movements in order. It aligns bars by pitch content, then measures pitch and onset F1 within each aligned bar. Each onset matches at most once, within one step on a 16-step-per-quarter grid. Simultaneous unisons count once. Grace notes and tied continuations are excluded from the reference. Unmatched notes count against the score. This measures written pitch and beat placement. It does not assess duration, expression, tempo or audio quality.
@@ -287,4 +322,8 @@ In a silent offscreen game run with the editor closed, use `-game -RenderOffscre
 
 - `-ProbeControls` exercises F4, the computer keyboard, Ctrl+S, the preset panel, guided practice and MIDI reimport. Look for the Studio check results in the log.
 - `-ProbeSaveStudio -ProbePreset=4 -ProbeSettings=4` saves a test workspace and opens the preset browser. In a second run use `-ProbeLoadStudio` and check the restart result.
+- Add `-ProbeReader` with a PDF as `-ProbeScore` to show the reader card, or `-ProbeReaderOpen` to answer it and show the progress bar. `-PreviewAt=<seconds>` moves the capture.
 - Add `-ProbeScore="<local test file>" -ProbePlayback` and optionally `-ProbeLoop` or `-ProbeGuided` to check playback. With `-ProbeSaveStudio` the loaded performance is exported to the test Takes folder.
+- `-ProbeInterpretation=0` to `3` opens a tab of the interpretation panel, with `-ProbeAdvanced` for every control.
+- `-ProbeSwitching` changes presets, sliders, mode, speed and position while a score plays, and `-ProbeBook` checks presets, corrections, single pieces and following a recording. It wants a collection, for example `-ProbeSections="<S.139 PDF>" -ProbePages=3-115 -ProbeTitle=S139 -ProbeOpen -ProbeSaveStudio -ProbeLoadStudio`. Look for `Switching` and `Book` in the log.
+- `-ProbeWire=<file>` writes down what the instrument was told. Check it with `Tools/Performance/check_wire.py`. `-ProbeCapture=<file.wav>` has the real instrument play into a file. Leave out `-nosound` to test following a recording. It stays silent offscreen.

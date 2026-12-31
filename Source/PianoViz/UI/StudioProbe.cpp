@@ -6,6 +6,12 @@
 #include "UI/RecitalSettings.h"
 #include "Subsystems/NoteManagerSubsystem.h"
 #include "Parsing/SheetMusicParser.h"
+#include "UI/SheetMusicWidget.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "ImageUtils.h"
+#include "Misc/FileHelper.h"
+#include "Slate/WidgetRenderer.h"
+#include "TextureResource.h"
 
 // Run only in an offscreen instance without a score. All writes use Saved/Tests.
 void UMainMenuWidget::ProbeControls()
@@ -51,7 +57,7 @@ void UMainMenuWidget::ProbeControls()
 		UE_LOG(LogTemp,Display,TEXT("Studio wrong key check %s: %s"),NM->IsWaiting() ? TEXT("passed") : TEXT("failed"),*NM->PracticePrompt());
 	});
 	Press(EKeys::A,5.95f,.3f);
-	Schedule(6.45f,[NM]()
+	Schedule(6.45f,[this,NM,Schedule]()
 	{
 		UE_LOG(LogTemp,Display,TEXT("Studio right key check %s: %.3f"),!NM->IsWaiting() && NM->GetPosition()>.6 ? TEXT("passed") : TEXT("failed"),NM->GetPosition());
 		TArray<FString> Paths;
@@ -68,6 +74,335 @@ void UMainMenuWidget::ProbeControls()
 			Good=Event.MidiNote==Record[I].MidiNote && FMath::Abs(Event.TimestampSeconds-Record[I].TimestampSeconds)<.002;
 		}
 		UE_LOG(LogTemp,Display,TEXT("Studio take reimport %s: %d notes, %d events"),Good ? TEXT("passed") : TEXT("failed"),Score.Notes.Num(),Score.Performance.Num());
+
+		// Cancel before the worker can publish on the game thread, even for a tiny MIDI.
+		NM->Seek(0.);
+		NM->StartPlayback();
+		const bool Playing = NM->IsPlayingBack();
+		PauseForPicker();
+		const double PausedAt = NM->GetPosition();
+		const FString Before = Loaded.Source;
+		ImportScore(FPaths::ConvertRelativePathToFull(Folder/Paths.Last()));
+		const bool Started = IsImporting();
+		CancelImport();
+		Schedule(.45f,[this,NM,Playing,PausedAt,Before,Started]()
+		{
+			const bool Passed = Playing && Started && !NM->IsPlayingBack() && NM->GetPosition() == PausedAt &&
+				!IsImporting() && !NM->bTyping && Loaded.Source == Before;
+			UE_LOG(LogTemp,Display,TEXT("Studio picker pause and cancel %s"),Passed ? TEXT("passed") : TEXT("failed"));
+		});
 	});
+}
+
+// What the game draws, line by line, for comparison with the page it was read from.
+void UMainMenuWidget::ProbeSheet(const FString& Folder)
+{
+	auto* NM = GetNoteManager();
+	if (!NM || !GetWorld()) return;
+	if (IsImporting() || !NM->HasPerformance())
+	{
+		// An import that failed never brings a performance.
+		if (GetWorld()->GetTimeSeconds() > 600.f) { FPlatformMisc::RequestExit(false); return; }
+		FTimerHandle Timer;
+		GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this, Folder]() { ProbeSheet(Folder); }), .5f, false);
+		return;
+	}
+	const TCHAR* Line = FCommandLine::Get();
+	float Width = 130.f, Space = 20.f;
+	FParse::Value(Line, TEXT("SheetWidth="), Width);
+	FParse::Value(Line, TEXT("SheetSpace="), Space);
+	FString Range, From = TEXT("0"), To = TEXT("9999"), Times;
+	if (FParse::Value(Line, TEXT("SheetSystems="), Range) && !Range.Split(TEXT("-"), &From, &To)) From = To = Range;
+	FParse::Value(Line, TEXT("SheetTimes="), Times, false);
+
+	FWidgetRenderer Renderer(true, true);
+	auto* Sheet = CreateWidget<USheetMusicWidget>(GetOwningPlayer());
+	Sheet->AddToRoot();
+	const auto Draw = [&](const FVector2D& Size, const FString& Path)
+	{
+		auto* Target = NewObject<UTextureRenderTarget2D>();
+		Target->AddToRoot();
+		Target->ClearColor = FLinearColor::White;
+		Target->InitCustomFormat(int32(Size.X), int32(Size.Y), PF_B8G8R8A8, false);
+		Target->UpdateResourceImmediate(true);
+		// The second pass has every glyph in the font atlas.
+		for (int32 Pass = 0; Pass < 2; ++Pass) { Renderer.DrawWidget(Target, Sheet->TakeWidget(), Size, 0.f); FlushRenderingCommands(); }
+		TArray<FColor> Pixels;
+		Target->GameThread_GetRenderTargetResource()->ReadPixels(Pixels);
+		for (FColor& Pixel : Pixels) Pixel.A = 255;
+		FImageUtils::SaveImageByExtension(*Path, FImageView(Pixels.GetData(), int32(Size.X), int32(Size.Y)));
+		Target->RemoveFromRoot();
+	};
+	const bool bExpressive = NM->UsesML();
+	for (const bool bMode : {false, true})
+	{
+		NM->SetMLPlayback(bMode);
+		const FString Here = Folder / (bMode ? TEXT("expressive") : TEXT("straight"));
+		FString Text;
+		Sheet->Print.Space = Space;
+		Sheet->Print.System = 0;
+		const FVector2D Page((Width + 2.f) * Space, 44.f * Space);
+		Draw(Page, Here / TEXT("line000.png"));
+		const int32 Count = int32(Sheet->GetSystems().size());
+		for (int32 Row = FMath::Max(0, FCString::Atoi(*From)); Row < FMath::Min(Count, FCString::Atoi(*To) + 1); ++Row)
+		{
+			Sheet->Print.System = Row;
+			Draw(Page, Here / FString::Printf(TEXT("line%03d.png"), Row));
+			const Engraver::FSystem& System = Sheet->GetSystems()[Row];
+			Text += FString::Printf(TEXT("line %d bars %d %d space %.3f left %.3f top %.3f treble %.3f bass %.3f\n"), Row, System.First, System.Last, Space, Sheet->LeftEdge(), Sheet->TopOf(System, float(Page.Y)), System.Treble, System.Bass);
+			// Where each bar begins and ends, for a comparison bar by bar.
+			for (const Engraver::FColumn& Column : System.Columns) Text += FString::Printf(TEXT("column %.4f %.3f\n"), Column.Beat, Column.X);
+		}
+		FFileHelper::SaveStringToFile(Text, *(Here / TEXT("lines.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		// The strip as a player sees it, on the way through the piece.
+		Sheet->Print.System = -1;
+		TArray<FString> Stops;
+		Times.ParseIntoArray(Stops, TEXT(","));
+		Text.Empty();
+		for (const FString& Stop : Stops)
+		{
+			NM->Seek(FCString::Atod(*Stop));
+			const auto Place = NM->GetSheetPlace(NM->GetPosition());
+			Text += FString::Printf(TEXT("time %s bar %d beat %.4f played %.4f\n"), *Stop, Place.Bar + 1, Place.Beat, NM->GetCurrentBeat());
+			Draw(FVector2D(1920., USheetMusicWidget::PanelHeight), Here / FString::Printf(TEXT("play%s.png"), *Stop));
+		}
+		if (Stops.Num()) FFileHelper::SaveStringToFile(Text, *(Here / TEXT("play.txt")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	}
+	NM->SetMLPlayback(bExpressive);
+	Sheet->RemoveFromRoot();
+	UE_LOG(LogTemp, Display, TEXT("[PianoViz] Sheet lines written to %s"), *Folder);
+	FPlatformMisc::RequestExit(false);
+}
+
+// Change everything about an interpretation while it plays, and see that the music goes on. With -ProbeWire=<file>
+// Tools/Performance/check_wire.py then checks what the instrument was told.
+void UMainMenuWidget::ProbeSwitching()
+{
+	auto* NM = GetNoteManager();
+	if (!NM || !GetWorld()) return;
+	struct FWatch { double Beat = 0, Clock = 0, Worst = 0, Slowest = 0; bool bJump = true; int32 Ticks = 0, Joins = 0; };
+	const auto Watch = MakeShared<FWatch>();
+	const auto Say = [NM](const TCHAR* What, bool bGood, const FString& More = FString())
+	{
+		UE_LOG(LogTemp, Display, TEXT("Switching %s %s: beat %.3f of %.0f s, waited %.0f ms, work %.0f ms %s"), What, bGood ? TEXT("passed") : TEXT("failed"),
+			NM->GetCurrentBeat(), NM->GetDuration(), NM->LastWait * 1000, NM->LastWork * 1000, *More);
+	};
+	const auto At = [this](float Seconds, TFunction<void()> Job)
+	{
+		FTimerHandle Timer;
+		GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [Job]() { Job(); }), Seconds + 1, false);   // after the hitch of loading
+	};
+	// The place in the music may never jump unless somebody asked for it.
+	FTimerHandle Every;
+	GetWorld()->GetTimerManager().SetTimer(Every, FTimerDelegate::CreateWeakLambda(this, [NM, Watch]()
+	{
+		const double Beat = NM->GetCurrentBeat(), Now = FPlatformTime::Seconds();
+		if (!Watch->bJump && NM->IsPlayingBack() && NM->GetPosition() > 0)
+		{
+			const double Pace = NM->BeatToTime(Beat + 1) - NM->BeatToTime(Beat), Step = (Beat - Watch->Beat) * Pace / NM->GetPlaybackRate();
+			Watch->Worst = FMath::Max(Watch->Worst, FMath::Abs(Step - (Now - Watch->Clock)));
+			++Watch->Ticks;
+		}
+		Watch->bJump = false;
+		Watch->Beat = Beat; Watch->Clock = Now;
+		if (NM->LastWork > 0) Watch->Slowest = FMath::Max(Watch->Slowest, NM->LastWork);
+	}), .02f, true);
+	auto* I = &NM->Interpreter;
+	const auto Knob = [](const char* Id) { return Interpretation::FindKnob(Id); };
+	NM->Look.bLead = false;
+	At(0, [NM]() { NM->StartPlayback(); });
+	At(3, [I]() { I->Choose(TEXT("romantic")); });
+	At(4.5f, [I, Knob]() { I->Set(Knob("rubato"), 220); });
+	for (int32 k = 0; k < 30; ++k) At(6 + k * .05f, [I, Knob, k]() { I->Set(Knob("range"), 60 + k * 4); I->Set(Knob("brightness"), k * 3 - 45); });
+	At(8.5f, [Say]() { Say(TEXT("a dragged slider"), true); });
+	At(9, [I]() { I->Choose(TEXT("practice")); });
+	At(9.2f, [I]() { I->Choose(TEXT("baroque")); });
+	At(9.4f, [I]() { I->Choose(TEXT("impressionist")); });
+	At(9.6f, [I]() { I->Choose(TEXT("precise")); });
+	At(9.8f, [I]() { I->Choose(TEXT("highly_expressive")); });
+	At(12, [NM, I, Watch, At, Say]()
+	{
+		NM->PausePlayback();
+		const double Beat = NM->GetCurrentBeat();
+		I->Choose(TEXT("lyrical"));
+		At(1.2f, [NM, Beat, Watch, Say]()
+		{
+			Say(TEXT("while paused"), !NM->IsPlayingBack() && FMath::Abs(NM->GetCurrentBeat() - Beat) < .01, FString::Printf(TEXT("moved %.4f beats"), NM->GetCurrentBeat() - Beat));
+			Watch->bJump = true;
+			NM->StartPlayback();
+		});
+	});
+	At(15, [NM]() { NM->StepTempo(2); });
+	At(16, [I]() { I->Choose(TEXT("dramatic")); });
+	At(18, [NM]() { NM->SetMLPlayback(false); });
+	At(18.6f, [I]() { I->Choose(TEXT("delicate")); });
+	At(20, [NM]() { NM->SetMLPlayback(true); });
+	At(20.05f, [I]() { I->Choose(TEXT("concert")); });
+	At(22, [I]() { I->Blend(TEXT("intimate"), .5f); });
+	At(23, [NM, I]() { NM->Interpreter.Scope = FInterpreter::EScope::Piece; I->Choose(TEXT("passionate")); });
+	At(24.5f, [I]() { I->SwapSides(); });
+	At(25, [I]() { I->Set(Interpretation::FindKnob("legato"), 20); });
+	At(26, [I]() { I->SwapSides(); });
+	At(28, [NM, Watch, Say]()
+	{
+		Say(TEXT("while playing"), NM->IsPlayingBack() && Watch->Worst < .12 && Watch->Ticks > 200, FString::Printf(TEXT("largest irregularity %.0f ms, slowest work %.0f ms, %d looks"), Watch->Worst * 1000, Watch->Slowest * 1000, Watch->Ticks));
+		Watch->bJump = true;
+		NM->Seek(NM->GetDuration() * .5);
+	});
+	At(28.1f, [I]() { I->Choose(TEXT("virtuosic")); });
+	At(30, [NM, I, Say]()
+	{
+		const bool bOwn = I->HasOwn(FInterpreter::EScope::Piece, I->Piece);
+		Say(TEXT("after a jump"), NM->IsPlayingBack() && bOwn, FString::Printf(TEXT("piece %d of %d has its own settings: %d"), I->Piece + 1, I->Pieces().Num(), bOwn));
+		NM->StopPlayback();
+	});
+}
+
+// Presets, own settings of a piece, corrections and the order of pieces, in a folder for tests. Wants a score with several pieces.
+void UMainMenuWidget::ProbeBook()
+{
+	auto* NM = GetNoteManager();
+	if (!NM || !GetWorld()) return;
+	auto& I = NM->Interpreter;
+	int32 Failed = 0;
+	const auto Say = [&Failed](const TCHAR* What, bool bGood, const FString& More = FString())
+	{
+		Failed += !bGood;
+		UE_LOG(LogTemp, Display, TEXT("Book %s %s %s"), What, bGood ? TEXT("passed") : TEXT("failed"), *More);
+	};
+	const int Rubato = Interpretation::FindKnob("rubato"), Range = Interpretation::FindKnob("range");
+	const auto Now = [&I](int Knob) { return I.Current().Style.V[Knob]; };
+
+	// Presets.
+	I.Scope = FInterpreter::EScope::Everywhere;
+	int32 Known = 0;
+	for (const auto& P : Interpretation::Factory()) { I.Choose(UTF8_TO_TCHAR(P.Id)); Known += I.Current().Style == P.Style; }
+	Say(TEXT("factory presets"), Known == int32(Interpretation::Factory().size()), FString::Printf(TEXT("%d of %d"), Known, int32(Interpretation::Factory().size())));
+	I.Choose(TEXT("romantic"));
+	const float Romantic = Now(Rubato);
+	I.Set(Rubato, 33);
+	I.Reset(Rubato);
+	const bool bOne = Now(Rubato) == Romantic;
+	I.Set(Rubato, 44); I.Set(Range, 55);
+	I.ResetAll();
+	Say(TEXT("reset"), bOne && I.Current().Style == Interpretation::FindPreset("romantic")->Style);
+	I.Blend(TEXT("precise"), .5f);
+	Say(TEXT("blend"), FMath::IsNearlyEqual(Now(Rubato), (Romantic + Interpretation::FindPreset("precise")->Style.V[Rubato]) / 2, .6f), FString::SanitizeFloat(Now(Rubato)));
+	I.Choose(TEXT("lyrical")); I.Set(Rubato, 123);
+	const bool bSaved = I.SaveAs(TEXT("Probe one"));
+	I.Choose(TEXT("natural")); I.Choose(TEXT("mine:Probe one"));
+	const bool bBack = Now(Rubato) == 123;
+	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Tests/Interpretation/probe.pianostyle"));
+	const bool bOut = I.Export(File);
+	const bool bNamed = I.Rename(TEXT("mine:Probe one"), TEXT("Probe two"));
+	I.ToggleFavourite(TEXT("mine:Probe two"));
+	const bool bLoved = I.Book.Favourites.Contains(TEXT("mine:Probe two"));
+	const FString In = I.Import(File);
+	Say(TEXT("own presets"), bSaved && bBack && bOut && bNamed && bLoved && !In.IsEmpty(), In);
+	I.Remove(In);
+	FInterpretationChoice Gone;
+	Say(TEXT("removing"), !I.Resolve(In, Gone) && I.Resolve(TEXT("mine:Probe two"), Gone));
+	I.Choose(TEXT("dramatic")); const float A = Now(Range);
+	I.SwapSides(); I.Choose(TEXT("intimate")); const float B = Now(Range);
+	I.SwapSides(); const bool bA = Now(Range) == A;
+	I.SwapSides(); Say(TEXT("A and B"), bA && Now(Range) == B);
+	Say(TEXT("rubbish refused"), I.Import(NM->Interpreter.Source).IsEmpty());
+
+	if (!I.bMap || I.Map.Pieces.size() < 3) { Say(TEXT("pieces"), false, TEXT("this score has too few")); return; }
+	// A piece with settings of its own, and one with its own section.
+	const int32 Count = int32(I.Map.Pieces.size()), Bar = I.Map.Pieces[2].Bar, Next = I.Map.Pieces[2].End;
+	I.Scope = FInterpreter::EScope::Piece; I.Piece = 2;
+	I.Choose(TEXT("practice"));
+	I.Piece = 1;
+	const bool bOther = I.Current().Preset != TEXT("practice");
+	I.Piece = 2;
+	Say(TEXT("settings of one piece"), bOther && I.Current().Preset == TEXT("practice") && I.HasOwn(FInterpreter::EScope::Piece, 2));
+
+	// Corrections.
+	const auto Do = [&I](const char* Kind, int32 At, int32 To = 0, const char* Title = "", double BPM = 0)
+	{
+		ScoreMap::FEdit E; E.Kind = Kind; E.Bar = At; E.ToBar = To; E.Title = Title; E.BPM = BPM;
+		return I.Correct(E);
+	};
+	const int32 Before = int32(I.Edits.List.size()), Middle = (Bar + Next) / 2;
+	const bool bSplit = Do("split", Middle, 0, "Probe half") && int32(I.Map.Pieces.size()) == Count + 1 && I.Map.Pieces[3].Bar == Middle && I.Map.Pieces[2].End == Middle;
+	const bool bName = Do("name", Middle, 0, "Probe name") && I.Map.Pieces[3].Title == "Probe name";
+	const bool bTempo = Do("tempo", Middle, 0, "", 77) && FMath::IsNearlyEqual(I.Map.Pieces[3].BPM, 77., .01);
+	const bool bMove = Do("move", Bar, Bar + 2) && I.Map.Pieces[2].Bar == Bar + 2 && I.Map.Pieces[1].End == Bar + 2;
+	const bool bKept = I.HasOwn(FInterpreter::EScope::Piece, 2);
+	Say(TEXT("corrections"), bSplit && bName && bTempo && bMove && bKept, FString::Printf(TEXT("split %d, name %d, tempo %d, move %d, settings moved along %d"), bSplit, bName, bTempo, bMove, bKept));
+
+	// The same file opened again, by another interpreter.
+	const bool bWrote = I.Save();
+	FInterpreter Later;
+	Later.Load();
+	Later.Open(I.Source, NM->GetSourcePage(), NM->GetSourceCut(), int32(I.Bars), true);
+	Say(TEXT("opening again"), bWrote && int32(Later.Map.Pieces.size()) == Count + 1 && Later.Map.Pieces[3].Title == "Probe name" && Later.Map.Pieces[2].Bar == Bar + 2
+		&& Later.HasOwn(FInterpreter::EScope::Piece, 2) && Later.Book.Mine.Num() == I.Book.Mine.Num() && Later.Book.Everywhere.Style == I.Book.Everywhere.Style,
+		FString::Printf(TEXT("%d pieces, %d own presets"), int32(Later.Map.Pieces.size()), Later.Book.Mine.Num()));
+	const bool bMerge = Do("merge", Middle) && int32(I.Map.Pieces.size()) == Count;
+	while (int32(I.Edits.List.size()) > Before) I.Undo();
+	Say(TEXT("merge and undo"), bMerge && int32(I.Map.Pieces.size()) == Count && I.Map.Pieces[2].Bar == Bar && I.Map.Pieces[2].End == Next);
+	I.Scope = FInterpreter::EScope::Piece; I.Piece = 2; I.DropOwn();
+	I.Remove(TEXT("mine:Probe two"));
+	I.Scope = FInterpreter::EScope::Everywhere; I.Choose(TEXT("natural"));
+	UE_LOG(LogTemp, Display, TEXT("Book settings: %d failed"), Failed);
+
+	// Playing one piece to its end, and one again and again.
+	const auto At = [this](float Seconds, TFunction<void()> Job)
+	{
+		FTimerHandle Timer;
+		GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [Job]() { Job(); }), Seconds, false);
+	};
+	const auto Tell = [](const TCHAR* What, bool bGood, const FString& More) { UE_LOG(LogTemp, Display, TEXT("Book %s %s %s"), What, bGood ? TEXT("passed") : TEXT("failed"), *More); };
+	At(4, [NM, Bar, Next]() { NM->PlaySourceBars(Bar, Next, false); });
+	At(6, [NM, Bar, Next, Tell]()
+	{
+		const int32 Here = NM->GetSourceBar();
+		Tell(TEXT("playing one piece"), NM->IsPlayingBack() && Here >= Bar && Here < Bar + 6, FString::Printf(TEXT("bar %d, piece from %d"), Here, Bar));
+		NM->PlaySourceBars(Next - 1, Next, false);
+	});
+	At(14, [NM, Bar, Next, Tell]()
+	{
+		const int32 Here = NM->GetSourceBar();
+		Tell(TEXT("stopping at its end"), !NM->IsPlayingBack() && Here >= Next - 1 && Here <= Next, FString::Printf(TEXT("bar %d of %d"), Here, Next));
+		NM->PlaySourceBars(Next - 1, Next, true);
+	});
+	At(24, [NM, Next, Tell]()
+	{
+		const int32 Here = NM->GetSourceBar();
+		Tell(TEXT("repeating"), NM->IsPlayingBack() && Here == Next - 1, FString::Printf(TEXT("bar %d of %d"), Here, Next));
+		NM->PausePlayback();
+	});
+	// The score follows the sound of a recording, and playback goes on from there in the manner of that pianist.
+	const auto* Heard = I.Recordings.FindByPredicate([](const FStudiedRecording& R) { return R.bHere && R.Profile && !R.Profile->Sound.empty(); });
+	if (!Heard) return;
+	const FString Id = Heard->Id;
+	const auto Was = MakeShared<double>(0);
+	At(25, [this, NM, Id, Bar = Heard->First]() { NM->SeekSourceBar(Bar + 4); HearRecording(Id); });
+	At(31, [NM, Was]() { *Was = NM->GetCurrentBeat(); });
+	At(35, [this, NM, Was, Id, Tell]()
+	{
+		const auto* R = NM->Interpreter.Find(Id);
+		// Where the study of this recording says the pianist is four seconds later.
+		const auto& Sound = R->Profile->Sound;
+		const auto Beat = [&](size_t i) { return NM->SourceBeat(Sound[i].Bar) + Sound[i].Beat; };
+		double Due = -1;
+		for (size_t i = 0; i + 1 < Sound.size(); ++i)
+		{
+			if (Beat(i + 1) <= *Was || Beat(i + 1) <= Beat(i)) continue;
+			const double Then = Sound[i].Time + (*Was - Beat(i)) / (Beat(i + 1) - Beat(i)) * (Sound[i+1].Time - Sound[i].Time) + 4;
+			while (i + 2 < Sound.size() && Sound[i+1].Time < Then) ++i;
+			Due = Beat(i) + (Beat(i + 1) - Beat(i)) * (Then - Sound[i].Time) / (Sound[i+1].Time - Sound[i].Time);
+			break;
+		}
+		Tell(TEXT("following a recording"), NM->IsFollowing() && NM->GetCurrentBeat() > *Was + .5 && FMath::Abs(NM->GetCurrentBeat() - Due) < .5, FString::Printf(TEXT("from beat %.1f to %.1f in 4 s, the pianist was at %.1f"), *Was, NM->GetCurrentBeat(), Due));
+		HearRecording(Id);
+		NM->Interpreter.Scope = FInterpreter::EScope::Everywhere;
+		NM->Interpreter.UseRecording(Id, 1);
+		NM->Interpreter.Set(Interpretation::FindKnob("reference"), 100);
+		NM->StartPlayback();
+	});
+	At(39, [NM, Tell]() { Tell(TEXT("playing after it"), NM->IsPlayingBack() && !NM->IsFollowing(), FString::Printf(TEXT("beat %.1f, waited %.0f ms"), NM->GetCurrentBeat(), NM->LastWait * 1000)); });
 }
 #endif

@@ -29,6 +29,9 @@ struct PIANOVIZ_API FParsedScore
 	UPROPERTY(BlueprintReadOnly, Category = "PianoViz")
 	FString ErrorMessage;
 
+	/** The Clock reader could not run or finish. Audiveris may still read this PDF. */
+	bool bClockFailed = false;
+
 	/** Set when the score was read but parts of it are missing. */
 	UPROPERTY(BlueprintReadOnly, Category = "PianoViz")
 	FString Warning;
@@ -64,19 +67,22 @@ class PIANOVIZ_API USheetMusicParser : public UObject
 
 public:
 	/**
-	 * PDF recognition blocks until Audiveris exits. Call on a worker thread.
+	 * PDF recognition blocks until the chosen reader is done. Call on a worker thread.
 	 * Auto-detects file type from extension (.mid / .midi → SMF, .xml / .musicxml → MusicXML).
 	 * @param AbsoluteFilePath  Full path to the score file.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "PianoViz|Parsing")
 	static FParsedScore ParseFile(const FString& AbsoluteFilePath);
 
-	/** Pages finished and pages in total. Called on the thread that parses. */
-	using FProgress = TFunction<void(int32 Done, int32 Total)>;
+	/** What is being done now, and how much of the whole is finished, 0 to 1. Called on the thread that parses. */
+	using FProgress = TFunction<void(const FString& Step, float Share)>;
 	static FParsedScore ParseFileWithProgress(const FString& AbsoluteFilePath, const FProgress& Progress);
 
+	/** The Clock reader has already read this PDF. */
+	static bool HasClockReading(const FString& Pdf);
+
 	/** Parse part of a file. Only the pages of the section are recognized. */
-	static FParsedScore ParseSection(const FScoreSection& Section, const FProgress& Progress);
+	static FParsedScore ParseSection(const FScoreSection& Section, const FProgress& Progress, const TAtomic<bool>* Cancel = nullptr);
 
 	/** Parse a Standard MIDI File directly. */
 	UFUNCTION(BlueprintCallable, Category = "PianoViz|Parsing")

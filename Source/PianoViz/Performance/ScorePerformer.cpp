@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -199,6 +200,7 @@ int Upper(int Pitch, int Fifths, int Direction)
 }
 }
 
+float LevelAt(const FScore& Score, int Part, int Staff, double Beat) { return FDynamics(Score).At(Part, Staff, Beat); }
 int ChannelFor(int Part) { static const int Map[] = {1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15}; return Map[Part % 14]; }
 bool IsKeyboard(int Program) { return Program < 8; }
 
@@ -210,6 +212,59 @@ static void OrderEvents(std::vector<FEvent>& Out)
 		const auto Order = [](const FEvent& E) { const int K = E.Status & 0xf0; return K == 0xC0 ? 0 : K == 0x80 ? 1 : K == 0xB0 ? 2 : 3; };
 		return Order(A) < Order(B);
 	});
+}
+
+/** Trills, mordents, turns and repeated notes in even written values. Every stroke keeps the Id of its note. */
+static std::vector<FNote> Measured(const std::vector<FNote>& Notes, const std::vector<FBar>& Bars, const std::function<double(double)>& Time)
+{
+	std::vector<FNote> Out;
+	Out.reserve(Notes.size());
+	for (const FNote& N : Notes)
+	{
+		if ((N.Marks & Grace) || N.Length <= 0 || !(N.Tremolo > 0 || (N.Marks & (Trill | Mordent | InvertedMordent | Turn)))) { Out.push_back(N); continue; }
+		auto Bar = std::upper_bound(Bars.begin(), Bars.end(), N.Beat + 1e-6, [](double X, const FBar& B) { return X < B.Beat; });
+		const int Fifths = Bar == Bars.begin() ? 0 : (Bar - 1)->Fifths;
+		const int Above = Upper(N.Pitch, Fifths, 1), Below = Upper(N.Pitch, Fifths, -1);
+		const double Second = std::max(1e-3, Time(N.Beat + N.Length) - Time(N.Beat)) / N.Length;       // of one beat
+		const auto Put = [&](double From, double To, int Pitch)
+		{
+			FNote Stroke = N;
+			Stroke.Beat = N.Beat + From; Stroke.Length = To - From; Stroke.Pitch = Pitch;
+			Stroke.Tremolo = 0; Stroke.Marks &= ~uint32_t(Trill | Mordent | InvertedMordent | Turn);
+			if (From > 0) Stroke.Marks &= ~uint32_t(Accent | Marcato | Sforzando | Arpeggio | ArpeggioDown);
+			Out.push_back(Stroke);
+		};
+		if (N.Marks & Trill)
+		{
+			double Step = .125;                                  // 32nds, or slower where they would blur
+			while (Step * Second < .06) Step *= 2;
+			int Count = int(N.Length / Step + 1e-6);
+			Count -= Count % 2 == 0;                             // it ends on its own note
+			if (Count < 3) { Out.push_back(N); continue; }
+			for (int k = 0; k < Count; ++k) Put(k * Step, k + 1 < Count ? (k + 1) * Step : N.Length, k % 2 ? Above : N.Pitch);
+		}
+		else if (N.Marks & (Mordent | InvertedMordent))
+		{
+			const double Step = std::min(std::max(.125, .06 / Second), N.Length / 4);
+			Put(0, Step, N.Pitch); Put(Step, 2 * Step, N.Marks & Mordent ? Below : Above); Put(2 * Step, N.Length, N.Pitch);
+		}
+		else if (N.Marks & Turn)
+		{
+			const bool bLate = (N.Marks & DelayedTurn) != 0, bBelow = (N.Marks & InvertedTurn) != 0;
+			const double Step = std::min(std::max(.125, .06 / Second), N.Length / (bLate ? 8 : 5)), From = bLate ? N.Length - 4 * Step : 0;
+			const int Order[4] = {bBelow ? Below : Above, N.Pitch, bBelow ? Above : Below, N.Pitch};
+			if (bLate) Put(0, From, N.Pitch);
+			for (int k = 0; k < 4; ++k) Put(From + k * Step, k == 3 ? N.Length : From + (k + 1) * Step, Order[k]);
+		}
+		else
+		{
+			double Step = 1. / (1 << std::min(N.Tremolo, 6));
+			while (Step * Second < .045) Step *= 2;
+			const int Count = std::max(1, int(std::lround(N.Length / Step)));
+			for (int k = 0; k < Count; ++k) Put(k * N.Length / Count, (k + 1) * N.Length / Count, N.Pitch);
+		}
+	}
+	return Out;
 }
 
 std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock)
@@ -265,6 +320,7 @@ std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock
 	}
 	for (const auto& P : Score.Pedals) Send(Time(P.Beat), 0xB0 | ChannelFor(P.Part), 64, P.bDown ? 127 : 0);
 
+	Notes = Measured(Notes, Score.Bars, Time);
 	std::stable_sort(Notes.begin(), Notes.end(), [](const FNote& A, const FNote& B) { return A.Beat < B.Beat; });
 	std::map<int, size_t> LastOff;
 	for (const auto& N : Notes)
@@ -638,9 +694,12 @@ std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::v
 		}
 		else if ((Note.Marks & Turn) && Length > .24)
 		{
-			const double Step = std::min(.085, Length / 5);
-			const int Order[4] = {Above, Note.Pitch, Below, Note.Pitch};
-			for (int k = 0; k < 4; ++k) Put(Play.On + k * Step, k == 3 ? Play.Off : Play.On + (k + 1) * Step, Order[k], Play.Level - (k ? .25f : 0));
+			// Printed after its note, the turn leads into the next one.
+			const bool bLate = (Note.Marks & DelayedTurn) != 0, bBelow = (Note.Marks & InvertedTurn) != 0;
+			const double Step = std::min(.085, Length / (bLate ? 8 : 5)), From = bLate ? Play.Off - 4 * Step : Play.On;
+			const int Order[4] = {bBelow ? Below : Above, Note.Pitch, bBelow ? Above : Below, Note.Pitch};
+			if (bLate) Put(Play.On, From, Note.Pitch, Play.Level);
+			for (int k = 0; k < 4; ++k) Put(From + k * Step, k == 3 ? Play.Off : From + (k + 1) * Step, Order[k], Play.Level - (k || bLate ? .25f : 0));
 		}
 		else if (Note.Tremolo > 0 && Length > .1)
 		{
