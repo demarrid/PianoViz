@@ -26,8 +26,8 @@ namespace Recital
 {
 static TSharedRef<SWidget> Switch(FTest Read, FAction Click)
 {
-	static const FSlateRoundedBoxBrush Pill(FLinearColor::White, 13.f);
-	static const FSlateRoundedBoxBrush Dot(FLinearColor::White, 10.f);
+	static const FSlateRoundedBoxBrush Pill(FLinearColor::White, FVector4(13,3,13,3));
+	static const FSlateRoundedBoxBrush Dot(FLinearColor::White, FVector4(10,2,10,2));
 	return SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false)
 		.ContentPadding(1.f).OnClicked_Lambda([Click](){ Click(); return FReply::Handled(); })
 		[
@@ -252,8 +252,7 @@ void URecitalSettings::Refresh()
 			[&Look](){return Look.Practice;},[&Look,Apply](int32 I){Look.Practice=I; Apply();}));
 		Hint(TEXT("In guided practice, only your keys sound. Play all the indicated notes to continue."));
 		Toggle(TEXT("Count-in before falling notes"), Look.bLead);
-		Row(TEXT("Phrase expression"), Slider(Look.Expression,0,2,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Human touch"), Slider(Look.Humanize,0,1,.05f,100,TEXT("%"),Apply));
+		Row(TEXT("ML interpretation     I"), Button(TEXT("Open"), [HUD](){ HUD->ShowInterpretation(true); }));
 		Row(TEXT("Tempo"), SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("  -  "), [NM](){NM->StepTempo(-1);})]
 			+SHorizontalBox::Slot().AutoWidth().Padding(10,0).VAlign(VAlign_Center)
@@ -272,7 +271,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth().Padding(6,0)[Button(TEXT("Set B"),[NM](){NM->SetLoopPoint(true);})]
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear"),[NM](){NM->ClearLoop();})]);
 		Toggle(TEXT("Visual metronome"),Look.bPulse);
-		Hint(TEXT("Expression and touch apply on the next ML restart. Matched performances keep their timing."));
+		Hint(TEXT("Straight keeps the original timing and touch. ML plays the way you choose under Interpretation."));
 	}
 	else if (Page==6)
 	{
@@ -353,6 +352,8 @@ void URecitalSettings::Refresh()
 				return FText::FromString(NM->HasPerformance() ? TEXT("Choose the same piece as a video or audio file to match its timing.") :
 					TEXT("Import a score first to match a performance. Backgrounds can be silent."));
 			})]];
+		Row(TEXT("Play video audio with piano"), Switch([HUD](){ return HUD->bVideoAudio; },
+			[HUD](){ HUD->bVideoAudio = !HUD->bVideoAudio; }));
 		Row(TEXT("Film brightness"), Slider(Look.VideoLight,.05f,.9f,.05f,100,TEXT("%"),Apply));
 		Row(TEXT("Video offset"), Slider(HUD->VideoOffset,-2,2,.01f,1000,TEXT(" ms"),{}));
 		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
@@ -429,6 +430,7 @@ void URecitalSettings::Refresh()
 			{TEXT("Ctrl + S"),TEXT("Save MIDI & settings")},{TEXT("F5   /   1 to 6"),TEXT("Presets / apply")},
 			{TEXT("F6   /   F7"),TEXT("Lighting / sky")},{TEXT("F8   /   F9"),TEXT("Settings / cinema")},
 			{TEXT("P"),TEXT("Wait for notes")},{TEXT("Esc"),TEXT("Close panel / cinema")},
+			{TEXT("I   /   C"),TEXT("Interpretation / compare")},{TEXT("PgUp   /   PgDn"),TEXT("Previous / next piece")},
 			{TEXT("N   /   M"),TEXT("Sheet / reveal")},{TEXT("Z   /   X"),TEXT("Octave down / up")}});
 		Group(TEXT("Computer piano"),{{TEXT("A S D F G H J K L"),TEXT("White keys")},{TEXT("W E T Y U O"),TEXT("Black keys")}});
 	}

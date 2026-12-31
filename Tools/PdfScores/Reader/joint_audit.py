@@ -62,6 +62,8 @@ def historical():
         total.update(c)
     print(bench.HEAD,bench.line('UE joint',total),sep='\n')
     (root/'ue.json').write_text(json.dumps(data,indent=1))
+    from historical_review import report
+    report()
     coverage()
 
 def clean():

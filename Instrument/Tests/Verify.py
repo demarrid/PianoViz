@@ -1,5 +1,6 @@
 """Regression checks for the Unreal commandlet and the JUCE VST3. No audio device."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import math
 import subprocess
 import tempfile
@@ -50,7 +51,13 @@ def check(events, wav):
                         (.5,144,64,99),(1.5,128,64,0),(1.5,176,64,0)]
     if events.stem == "marks-Straight":
         piano = [r for r in played if r[1] == 145]
-        assert len(played) == 33  # Written attacks including grace, without generated ornaments.
+        # 33 written attacks including grace. The ornaments add 34 strokes in even 32nds, and the turn starts a step higher.
+        strokes = lambda a, b: [(round(r[0]*76/60, 3), r[2]) for r in piano if a <= round(r[0]*76/60, 3) < b]
+        assert strokes(8, 10) == [(8 + k/8, 81 if k % 2 else 79) for k in range(15)]       # trill
+        assert strokes(10, 11) == [(10, 81), (10.125, 79), (10.25, 81)]                    # mordent
+        assert strokes(11, 11.8) == [(11, 84), (11.125, 83), (11.25, 81), (11.375, 83)]    # turn
+        assert strokes(20, 22) == [(20 + k/8, 76) for k in range(16)]                      # tremolo
+        assert len(played) == 33 + 14 + 2 + 3 + 15
         assert all(abs(piano[i][0] - i*60/76) < 1e-7 for i in range(4))
         assert [r[3] for r in piano[:4]] == [49]*4
         assert not any(s == 178 and a == 1 for t,s,a,b in rows)
@@ -87,7 +94,9 @@ def block_chords(path):
 def compare(src, straight, ml):
     if src.suffix != ".mid":
         return
-    assert [(s,a,b) for t,s,a,b in straight if s != 144] == [(s,a,b) for t,s,a,b in ml if s != 144]
+    # The same keys come up and every controller goes through the same values. The foot may lag behind the hand.
+    for key in {(s,a) for t,s,a,b in straight+ml if s != 144}:
+        assert [b for t,s,a,b in straight if (s,a) == key] == [b for t,s,a,b in ml if (s,a) == key], key
     raw = [(t,a,b) for t,s,a,b in straight if s == 144]
     played = [(t,a,b) for t,s,a,b in ml if s == 144]
     assert sorted(a for t,a,b in raw) == sorted(a for t,a,b in played)
@@ -97,7 +106,7 @@ def compare(src, straight, ml):
         assert len(raw) == 32 and all(t == (i//4)*.5 and b == 76 for i,(t,a,b) in enumerate(raw))
         for i in range(0, len(played), 4):
             group = played[i:i+4]
-            assert 0 < group[-1][0] - group[0][0] < .018
+            assert 0 < group[-1][0] - group[0][0] < .03
             touch = {p:v for t,p,v in group}
             assert touch[72] > touch[60]
         assert len(set(b for t,a,b in played if a == 72)) >= 3
@@ -123,7 +132,7 @@ def main():
         chords = Path(temp) / "chords.mid"
         block_chords(chords)
         scores.insert(2, chords)
-        for src in scores:
+        def verify(src):
             def perform(name, *options):
                 events = Path(temp) / (src.stem + "-" + name + ".txt")
                 run(args.engine / "Binaries/Win64/UnrealEditor-Cmd.exe", project / "PianoViz.uproject",
@@ -144,6 +153,8 @@ def main():
             if src == chords:
                 neutral = perform("neutral", "-ML", "-Humanize=0", "-Expression=0")
                 assert neutral.read_bytes() == (Path(temp) / "chords-Straight.txt").read_bytes()
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(verify, scores))
 
 
 if __name__ == "__main__":

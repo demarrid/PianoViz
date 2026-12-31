@@ -1,6 +1,14 @@
 # Joint PDF reconstruction experiment
 
-Keep the production importer unchanged. The new experimental switch is -JointScore. The clean sample is encouraging but the difficult five-score set still has 580 inexact reference measures. The biggest observed risk is confidently playing plausible notes at the wrong time.
+Keep the production importer unchanged. The new experimental switch is -JointScore. The clean sample is encouraging but the difficult five-score set still has 580 measures that disagree with the original reference. The biggest observed risk is confidently playing plausible notes at the wrong time.
+
+## Interpreting the historical results after listening review
+
+The 48.1% figure measures exact agreement with one reference. Its complement cannot estimate the reader error rate. The player accepted examples 5, 6, 7, 9 and 10 and identified reader errors in 1, 2, 3, 4 and 8. These ten examples were chosen for variety. Do not extrapolate their proportions. Of 580 mismatches, 570 remain unreviewed. A matching reference can also share an error.
+
+[Review ledger](historical_review.json) records one-based reference indices and hashes of the original PDF and Unreal note export. Run historical_review.py to regenerate the separate review-status file. Changes to the source or predictions invalidate the associated verdicts. These labels must stay outside training and inference.
+
+Evaluate each engraving against its own printed notes and verified symbolic source first. Compare across at least two independently sourced PDF and MIDI families per work before attributing discrepancies to the importer. Keep unresolved and source-dependent readings separate. A majority across editions cannot override a legitimate reading of the actual input. Match movements, repeats, pickups, ornament conventions and bar divisions before comparing attacks. Renderings of one transcription share a single source family.
 
 ## Multiple readings of the same work
 
@@ -70,7 +78,7 @@ Joint pitch precision 96.0%, recall 94.6%. First drift is the first aligned refe
 | Liszt S.144/3 |91.3|40.9|60.9|29.0|9.2|16.26|45.57|19|39|−32.5|
 | Liszt S.541/3 |91.0|67.8|68.2|60.0|35.2|5.98|0|2|49|−49|
 
-537 exact, 128 one error, 57 two, 381 three or more and 14 structural. Primary failures are 205 pure onset, 116 missing, 113 extra, 115 mixed, 17 semitone, nine segmentation and five unaligned. Timing-only ceiling remains 742/1117 at fixed alignment. On 647 aligned measures with competing hypotheses, ten-bin calibration error was 9.86 percentage points and Brier 0.2031. That selective subset cannot certify whole-score confidence. [Local per-bar results](../../../Saved/Omr/joint/ue.json) include drift and alignments.
+537 exact, 128 one error, 57 two, 381 three or more and 14 structural. The discrepancy categories are 205 pure onset, 116 missing, 113 extra, 115 mixed, 17 semitone, nine segmentation and five unaligned. The fixed-reference timing-only ceiling remains 742/1117 at fixed alignment. On 647 aligned measures with competing hypotheses, ten-bin calibration error was 9.86 percentage points and Brier 0.2031. That selective subset cannot certify whole-score confidence. [Local per-bar results](../../../Saved/Omr/joint/ue.json) include drift and alignments.
 
 ### Cumulative XML ablation
 
@@ -118,3 +126,11 @@ $py = '../../../Saved/Omr/env/Scripts/python.exe'
 ~~~
 
 For another PDF, run select_score.py, pulse.py prepare and joint.py prepare in that order with the same absolute PDF path. Use the experimental switch only after the last stage succeeds. The alternate MIDI files, source PDFs, diagnostic images and numeric arrays remain local under Saved/Omr. The manifest is the source verification pin. Upstream reader and rasterizer terms in [README](README.md) still apply.
+
+## Beethoven source comparison
+
+Run edition_review.py fetch recognize compare from this directory. [Source pins](beethoven_sources.json) cover all three Mutopia movements, 22 pages. The older local MusicXML was rendered as a symbolic MIDI attack grid, with 8,249 attacks checked on round trip. Comparison retains the original XML boundaries and optional graces. The other source is the published Mutopia MIDI paired with the new PDF. The older XML's editorial lineage is uncertain. No independent vote is assigned to its conversion.
+
+The third movement begins with a printed three-eighth-note pickup. Correcting the MIDI grid without shifting any attacks raised reference agreement from 0 to 197/211. Across all movements the references agree on 556/594 original measures. For the 272 legacy Beethoven mismatches, 261 have reference agreement, 10 show differing reference readings and one lacks a one-to-one alignment. None of those counts establishes causality. In particular the references agree on examples 7 and 10 despite the player's acceptance of the original PDF readings.
+
+New PDF against its matched MIDI through Python XML scored 210/312, 30/73 and 154/211 exact. These are separate comparisons with different denominators from the original Unreal benchmark. The second PDF matched its reference in examples 4 and 8. No additional edition has been tested here for the four other historic works.

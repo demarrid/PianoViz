@@ -93,8 +93,9 @@ def hook(ink, st, x, y, sp):
         if len(k): return sign
     return 0
 
-def octave_lines(ink, systems, dets, H):
-    """[(system, staff, x0, x1, +1 or -1, score)]. A weak one at the start of the page is kept for `settle` to judge."""
+def octave_lines(ink, systems, dets, H, raw=None):
+    """Every chain that could govern a staff also goes to `raw` with its number of marks and their pitch in spaces.
+    [(system, staff, x0, x1, +1 or -1, score)]. A weak one at the start of the page is kept for `settle` to judge."""
     staves = [s for y in systems for s in y.staves]
     if not staves: return []
     sp = float(np.median([s.space for s in staves])); lab, st, _ = blobs(ink); out = []
@@ -127,6 +128,7 @@ def octave_lines(ink, systems, dets, H):
         cost, i, r, side = min(c); s = systems[i].staves[r]; top = i == 0 and x0 < s.x0 + 12 * s.space
         prev = next((o for o in out if o[0] == i - 1 and o[1] == r and o[4] == side and o[3] > systems[i-1].staves[min(r, len(systems[i-1].staves) - 1)].x1 - 2 * sp), None)
         score = s8 + min(.6, 1.2 * det) + (.35 if turn == side else 0) + (.3 if prev and x0 < s.x0 + 12 * s.space else 0) + min(.3, len(ids) / 40) + (.2 if len(ids) >= 12 and step < 1.6 * sp else 0)
+        if raw is not None: raw.append((i, r, left, x1, side, score, len(ids), step / sp))
         if score > (.3 if top else .6): out.append((i, r, left, x1, side, score))
     # pieces of one line
     out.sort(); joined = []
@@ -135,7 +137,7 @@ def octave_lines(ink, systems, dets, H):
         else: joined.append(o)
     return joined
 
-def settle(lines, systems, carry):
+def settle(lines, systems, carry, sure=.6, bonus=.3):
     """Keep the certain lines, and an uncertain one that carries on from the page before."""
-    out = [o for o in lines if o[5] + (.3 if carry and o[0] == 0 and o[2] < systems[0].staves[o[1]].x0 + 12 * systems[0].staves[o[1]].space else 0) > .6]
+    out = [o for o in lines if o[5] + (bonus if carry and o[0] == 0 and o[2] < systems[0].staves[o[1]].x0 + 12 * systems[0].staves[o[1]].space else 0) > sure]
     return out, any(o[0] == len(systems) - 1 and o[3] > systems[-1].staves[o[1]].x1 - 2 * systems[-1].staves[o[1]].space for o in out)

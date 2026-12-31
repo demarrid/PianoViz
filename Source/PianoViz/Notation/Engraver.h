@@ -10,27 +10,47 @@ constexpr float TrebleMiddle = 7, BassMiddle = 18;
 
 struct FItem
 {
-	enum EKind : uint8_t { Glyph, Line, Beam, Tie, Dash, Text };
+	enum EKind : uint8_t { Glyph, Line, Beam, Tie, Dash, Text, Slur, Wave, Words };
+	enum EStyle : uint8_t { Upright, Italic, Bold };
 	EKind Kind = Glyph;
+	EStyle Style = Upright;           // of Words
 	bool bHead = false;               // lights up while its note sounds
 	int Note = -1;                    // appears with this sheet note, -1 is always there
-	uint32_t Code = 0;                // SMuFL code point, or the number a Text shows
+	uint32_t Code = 0;                // SMuFL code point, the number a Text shows, or the place of Words in the system's list
 	float X = 0, Y = 0, X2 = 0, Y2 = 0;
-	float Size = 1;                   // glyph scale, line thickness, or the bulge of a tie
+	float Size2 = 0;                  // a slur's second control
+	float Size = 1;                   // glyph scale, line thickness, letter height, the bulge of a tie, or how far a slur's controls lie off the line between its ends
 };
+
+/** How far the controls of a tie lie off the line between its ends. */
+float LiftOf(const FItem& Tie);
+/** Where the controls of a slur stand along that line, from either end. */
+constexpr float SlurLean = .14f;
 
 struct FColumn { double Beat; float X; };
 
 struct FSystem
 {
 	double Start = 0, End = 0;        // beats
+	int First = 0, Last = 0;          // bars, the last one excluded
 	float Width = 0;
+	float Top = 0, Bottom = Height;   // reach of the ink
+	float Treble = TrebleMiddle, Bass = BassMiddle;   // middle lines of the two staves
+	std::vector<std::string> Words;
 	std::vector<FItem> Items;
 	std::vector<FColumn> Columns;     // beat to x, rising in both
 	float XAt(double Beat) const;
 	double BeatAt(float X) const;
 };
 
+struct FSetting
+{
+	bool bSourceLines = false;        // break lines and share out the bars as the printed page does
+	bool bNumbers = true;             // bar numbers
+};
+
+/** Everything a score shows. A page read from print keeps its own clefs, stems, beams and signs. */
+std::vector<FSystem> Layout(const Performer::FScore& Score, float Width, const FSetting& Setting = {});
 std::vector<FSystem> Layout(const std::vector<Performer::FSheetNote>& Notes, const std::vector<Performer::FBar>& Bars, float Width);
 
 /** Writes a performance down: nearest simple rhythm, voices, ties over the bar and rests. */

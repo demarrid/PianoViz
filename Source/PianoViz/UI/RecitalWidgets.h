@@ -38,9 +38,9 @@ inline TSharedRef<SButton> Button(const FString& Name, FAction Click, FTest Sele
 	static const FButtonStyle Style = []()
 	{
 		FButtonStyle S;
-		S.Normal = FSlateRoundedBoxBrush(FLinearColor::White, 8.f);
-		S.Hovered = FSlateRoundedBoxBrush(FLinearColor::White, 8.f, Brass, 1.f);
-		S.Pressed = FSlateRoundedBoxBrush(FLinearColor::White, 8.f, Ivory, 1.5f);
+		S.Normal = FSlateRoundedBoxBrush(FLinearColor::White, FVector4(2,16,2,16));
+		S.Hovered = FSlateRoundedBoxBrush(FLinearColor::White, FVector4(2,16,2,16), Brass, 1.f);
+		S.Pressed = FSlateRoundedBoxBrush(FLinearColor::White, FVector4(2,16,2,16), Ivory, 1.5f);
 		S.NormalPadding = S.PressedPadding = FMargin(0.f);
 		return S;
 	}();
@@ -48,7 +48,7 @@ inline TSharedRef<SButton> Button(const FString& Name, FAction Click, FTest Sele
 		.ContentPadding(FMargin(13, 9)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		.ButtonColorAndOpacity_Lambda([Selected, Strong]()
 		{
-			return Strong ? Brass : Selected && Selected() ? Color(TEXT("4B4035")) : Color(TEXT("293140"));
+			return Strong ? Brass : Selected && Selected() ? Color(TEXT("673948")) : Color(TEXT("473447"));
 		})
 		.OnClicked_Lambda([Click](){ Click(); return FReply::Handled(); })
 		[

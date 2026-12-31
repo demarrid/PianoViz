@@ -1,0 +1,514 @@
+"""Read whole documents with the clock decoder. Works from evidence caches, so experiments need no GPU."""
+import json, os, pickle, sys, time
+for k in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):   # one core per worker process
+    os.environ.setdefault(k, '1')
+from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from pathlib import Path
+import numpy as np
+import bench, clock, curves, evidence
+from pitch import name_all, signs as page_signs
+import second_look
+from evidence import CACHE, ROOT, OLIMPIC
+
+GEOMETRY = ROOT/'Saved/Omr/clock/pages20'
+WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
+
+
+FAINT = .2
+
+
+def standing(h, dets):
+    """A faint head counts when it hangs on a stem. A stemless head on top of a rest is that rest (weak_heads.py)."""
+    if h.grace or h.line:
+        return h.conf >= .3 or not h.grace
+    on_rest = any(d['cls'].startswith('rest_') and d['conf'] > .3 and d['xyxy'][0] < h.x < d['xyxy'][2]
+                  and d['xyxy'][1] < h.y < d['xyxy'][3] for d in dets)
+    return h.conf >= .3 and not on_rest
+
+
+SMALL, FULL = 16., 24.                               # staff spaces in pixels: too coarse to measure, and good to measure
+
+
+def enlarged(gray, data):
+    """(gray, data, factor). Lines, strokes and heights are measured in whole pixels, too coarse on a small scan."""
+    import cv2
+    from layout import Ink, staff_space
+    boxes = sorted((d['xyxy'][3]-d['xyxy'][1])/4 for d in data['dets'] if d['cls'] == 'measure' and d['conf'] > .5)
+    sp = boxes[len(boxes)//2] if boxes else staff_space(Ink(gray))
+    if not sp or sp >= SMALL:
+        return gray, data, 1
+    k = int(np.ceil(FULL/sp))
+    gray = cv2.resize(gray, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)
+    dets = [{**d, 'xyxy': [v*k for v in d['xyxy']]} for d in data['dets']]
+    tokens = [[(tuple(v*k for v in t[0]), *t[1:]) for t in row] for row in data['tokens']]
+    return gray, {**data, 'dets': dets, 'tokens': tokens, 'shape': gray.shape}, k
+
+
+def page_of(png, cache):
+    """(page geometry with heads, evidence tokens, curve ends), computed once."""
+    import cv2
+    dst = GEOMETRY/cache.relative_to(CACHE)
+    if dst.exists():
+        return evidence.load(dst)
+    from dashes import octave_lines
+    from layout import ink_of, layout
+    from pitch import Page, heads
+    from heights import refine
+    from stemlines import attach
+    gray = cv2.imread(str(png), 0)
+    data = evidence.load(cache)
+    gray, data, zoom = enlarged(gray, data)
+    ink, systems = layout(gray, data['dets'], True)
+    page = Page(systems, heads(ink, systems, data['dets'], floor=FAINT), [], data['dets'], ink.w, ink.h)
+    # Measure reserves separately so their boxes cannot displace a stronger head or turn its stem.
+    faint = [h for h in heads(ink, systems, data['dets'], floor=.08) if h.conf < FAINT and not h.grace]
+    reserve = refine(ink, Page(systems, faint, [], page.dets)).heads
+    attach(ink.m, refine(ink, page), gray, reserve)
+    page.reserve = reserve + [h for h in page.heads if not h.grace and not standing(h, page.dets)]
+    page.heads = [h for h in page.heads if standing(h, page.dets)]
+    page.chains = []
+    page.lines = octave_lines(ink, systems, page.dets, page.heads, page.chains)
+    page.zoom = zoom
+    page.joins = {i: joins(ink, sy) for i, sy in enumerate(systems)}
+    mask = ink.m
+    ends = {}
+    for k, d in enumerate(page.dets):
+        if d['cls'] == 'curve':
+            ends[k] = curves.arc(mask, d['xyxy'])
+    out = (page, data['tokens'], ends)
+    evidence.save(dst, out)
+    return out
+
+
+def sources(name):
+    if name.startswith('ol:'):
+        song = name[3:]
+        return [OLIMPIC/(s+'.png') for s in songs_of(song)]
+    return evidence.local_pages(name)
+
+
+def olimpic_songs(split='dev'):
+    songs = defaultdict(list)
+    for s in (OLIMPIC/f'samples.{split}.txt').read_text().split():
+        songs[s.split('/')[1]].append(s)
+    key = lambda s: tuple(int(v[1:]) for v in Path(s).name.split('-'))
+    return {k: sorted(v, key=key) for k, v in songs.items()}
+
+
+def cached(png):
+    return CACHE/('olimpic/'+str(png.relative_to(OLIMPIC).with_suffix('.pkl')).replace('\\', '/') if 'olimpic' in str(png)
+                  else f'{png.parent.name}/{png.stem}.pkl')
+
+
+def placed(page, ev):
+    """Drop time signatures on one staff that stand after the first note of their bar: fingerings, one above the other."""
+    for i, sy in enumerate(page.systems):
+        sp, keep = sy.staves[0].space, []
+        for j, (l, r) in enumerate(zip(sy.bars, sy.bars[1:])):
+            here = [m for m in page.meters.get(i, []) if l-sp <= m[0] < r-sp]
+            first = min((h.x-h.w/2 for e in ev.get((i, j), []) for h in e.heads), default=r)
+            if len(sy.staves) == 1 or len({m[3] for m in here}) > 1 or any(m[0] < first for m in here):
+                keep += here
+        page.meters[i] = keep
+
+
+def meters(pages):
+    """Printed meter in force for each bar, in quarters, and whether a sign says so."""
+    m = None
+    out = []
+    for p in pages:
+        for i, sy in enumerate(p.systems):
+            sp = sy.staves[0].space
+            for j, (l, r) in enumerate(zip(sy.bars, sy.bars[1:])):
+                s = Counter((a, b) for x, a, b, _ in p.meters.get(i, []) if l-sp <= x < r-sp)
+                if s:
+                    m = s.most_common(1)[0][0]
+                out.append((4*m[0]/m[1] if m else None, bool(s)))
+    return out
+
+
+LENGTHS = (4., 3., 2., 6., 1.5, 4.5, 1., 2.5, 5., 8.)
+
+
+MOVE = 22.
+SIGN = 30.
+STRAY = 1.5
+
+
+def lengths(costs, signs):
+    """One meter per run of bars: printed signs weigh heavily, bars that do not add up speak against it."""
+    n = len(costs)
+    S = len(LENGTHS)
+    cap = 7.
+    score = np.zeros(S)
+    back = []
+    first = next((l for l, s in signs if s), None)
+    for i in range(n):
+        low = min(costs[i])                             # a bar that fits nothing says nothing about the meter
+        e = np.minimum(np.array(costs[i])-low, cap)/(1+max(0., low-4)/4)
+        l, printed = signs[i]
+        if printed and l in LENGTHS:
+            e = e+SIGN*(np.array(LENGTHS) != l)
+        if l in LENGTHS:
+            e = e+STRAY*(np.array(LENGTHS) != l)
+        move = MOVE if not printed else 1.
+        best = int(score.argmin())
+        take = np.where(score <= score[best]+move, np.arange(S), best)
+        score = np.minimum(score, score[best]+move)+e
+        back.append(take)
+    k = int(score.argmin())
+    out = []
+    for take in reversed(back):
+        out.append(LENGTHS[k])
+        k = int(take[k])
+    return out[::-1]
+
+
+def assemble(pages, ends, L, evs, numbers, tie_rule=curves.RULE, taken=None):
+    """Notes of the document with ties joined, as bench bars."""
+    held, arcs, spaces, edges = curves.gather(pages, ends, L, evs)
+    start = np.cumsum([0]+list(L))
+    ties = curves.link(held, arcs, spaces, edges, tie_rule, taken)
+    for a, z, _ in sorted(ties, key=lambda t: t[1].at):
+        curves.carry(a, z)
+    follow = {id(a): z for a, z, _ in ties}
+    stopped = {id(z) for _, z, _ in ties}
+    bars = [[] for _ in L]
+    for h in held:
+        if id(h) in stopped:
+            continue
+        z = h
+        while id(z) in follow:
+            z = follow[id(z)]
+        bars[h.bar].append(bench.Note(h.at-start[h.bar], z.end-h.at, h.head.midi, (h.event.staff, str(h.event.voice)), (0, str(h.event.staff))))
+    n = 0
+    small = []
+    for p in pages:
+        by = defaultdict(list)
+        for h in p.heads:
+            if h.grace:
+                by[h.system, h.bar].append(h.midi)
+        for i, sy in enumerate(p.systems):
+            small += [by[i, j] for j in range(len(sy.bars)-1)]
+    out = []
+    for bar, s in zip(bars, small):
+        d = {}
+        for x in bar:
+            k = (round(x.on*48), x.pitch)
+            if k not in d or d[k].dur < x.dur:
+                d[k] = x
+        out.append(bench.Bar(sorted(d.values())))
+        out[-1].small = s
+    return out, ties
+
+
+def tidy(page, ev):
+    """Take out edges that only fence off a clef, a signature or a stroke. A bar left truly empty is wide."""
+    changed = False
+    for i, sy in enumerate(page.systems):
+        sp = sy.staves[0].space
+        for j in reversed(range(len(sy.bars)-1)):
+            n = len(sy.bars)-1
+            if n < 2 or ev.get((i, j)):
+                continue
+            wide = (sy.bars[j+1]-sy.bars[j])/sp
+            if j == n-1 and sy.marks[j+1] == 'end' and wide < 12.5:
+                k = n                                        # signatures announced for the next line
+            elif j == 0 and wide < 12.5 or wide < 3:
+                k = j+1
+            else:
+                continue
+            del sy.bars[k], sy.marks[k]
+            changed = True
+        if changed:
+            for h in page.heads + getattr(page, 'reserve', []):
+                if h.system == i:
+                    h.bar = int(np.clip(np.searchsorted(sy.bars, h.x)-1, 0, max(0, len(sy.bars)-2)))
+    return changed
+
+
+SHORT = 3.5
+BLANK = .8
+DASHED, CARRY = .96, .3                              # asked of a dashed line before it moves notes by an octave
+FLOOR, SQUIGGLE = .35, .8                             # confidence asked of an accidental, and of one on a wavy line
+
+
+def partial(evs, L):
+    """Where every staff stops together before the bar is full: a pickup, or a bar parted by a repeat."""
+    ends = {}
+    for e in evs:
+        ends[e.staff] = max(ends.get(e.staff, 0), e.on+e.duration)
+    if ends and len(set(ends.values())) == 1 and 0 < max(ends.values()) < L:
+        return max(ends.values())
+
+
+HARD, WIDE, DEEP = 40., 2000, 40.
+DOUBT, SUMS = 30., 36.
+
+
+def settle(e, L, sp, C, tentative=False):
+    """Decode a bar, and look much further where the first answer is a strained one."""
+    c = clock.decode(e, L, sp, C)
+    if c > HARD and tentative:
+        return float('inf')
+    if c > HARD:
+        c = clock.decode(e, L, sp, {**C, 'prune': DEEP}, WIDE)
+    if c > DOUBT:
+        # Written values that fill the bar by themselves outweigh a learned guess at its timing.
+        kept = [(x.onset, x.tuplet) for x in e]
+        for x in e:
+            x.onset, x.tuplet = None, {}
+        plain = clock.decode(e, L, sp, C)
+        for x, (onset, tuplet) in zip(e, kept):
+            x.onset, x.tuplet = onset, tuplet
+        if plain > SUMS:
+            clock.decode(e, L, sp, *(({**C, 'prune': DEEP}, WIDE) if c > HARD else (C,)))
+    return c
+
+
+def joins(ink, system):
+    """For each pair of neighbouring staves, how many of the inner bar lines run through the gap between them."""
+    out = []
+    for a, b in zip(system.staves, system.staves[1:]):
+        seen = [ink.stroke(x, a.y(x, -5), b.y(x, 5), max(2, int(.3*a.space))) > .85 for x in system.bars[1:]]
+        out.append(float(np.mean(seen)) if seen else 0.)
+    return out
+
+
+def accompaniment(page):
+    """Keep the piano part of a song: the pair of staves that shares its bar lines, else the lowest pair."""
+    for i, sy in enumerate(page.systems):
+        n = len(sy.staves)
+        if n < 3:
+            continue
+        j = getattr(page, 'joins', {}).get(i) or [0.]*(n-1)
+        k = max(range(n-1), key=lambda r: (j[r], r))
+        rows = (k, k+1)
+        page.heads = [h for h in page.heads if h.system != i or h.staff in rows]
+        page.reserve = [h for h in getattr(page, 'reserve', []) if h.system != i or h.staff in rows]
+        for h in page.heads + page.reserve:
+            if h.system == i:
+                h.staff -= k
+                h.others = [(r-k, pos, diff) for r, pos, diff in h.others if r in rows]
+
+        def ours(d):
+            x, y = (d['xyxy'][0]+d['xyxy'][2])/2, (d['xyxy'][1]+d['xyxy'][3])/2
+            r = min(range(n), key=lambda r: abs(sy.staves[r].mid()-y))
+            return r in rows or abs(sy.staves[r].pos(x, y)) > 14
+        page.dets = [d for d in page.dets if ours(d)]
+        sy.staves = sy.staves[k:k+2]
+        for r, st in enumerate(sy.staves):
+            st.row = r
+        page.lines = [(q[0], q[1]-k, *q[2:]) if q[0] == i else q for q in page.lines if q[0] != i or q[1] in rows]
+
+
+SURE, LONG, ALIKE = 1.2, 20, .1
+
+
+def styled(pages):
+    """A long dashed line drawn just like this document's certain octave lines is one too, even where its 8 is lost."""
+    known = [c for p in pages for c in getattr(p, 'chains', []) if c[5] >= SURE and c[6] >= LONG]
+    if len(known) < 2:
+        return
+    step = float(np.median([c[7] for c in known]))
+    for p in pages:
+        same = sorted(c for c in getattr(p, 'chains', []) if c[6] >= LONG and abs(np.log(c[7]/step)) < ALIKE)
+        joined = []
+        for c in same:
+            sy = p.systems[c[0]].staves[c[1]]
+            if joined and joined[-1][:2] == c[:2] and joined[-1][4] == c[4] and min(c[5], joined[-1][5]) < SURE and c[2]-joined[-1][3] < 20*sy.space:
+                joined[-1] = (*joined[-1][:3], c[3], c[4], max(joined[-1][5], c[5]))      # one line, something drawn across it
+            else:
+                joined.append(c[:6])
+        for c in joined:
+            if c[5] >= SURE and c in [o[:6] for o in same]:
+                continue                                     # certain by itself, and already there
+            mine = [o for o in p.lines if o[:2] == c[:2] and o[4] == c[4] and o[2] < c[3] and o[3] > c[2]]
+            p.lines = [o for o in p.lines if o not in mine]
+            p.lines.append((*c[:2], min([c[2], *[o[2] for o in mine]]), max([c[3], *[o[3] for o in mine]]), c[4],
+                            max([SURE, c[5], *[o[5] for o in mine]])))
+
+
+def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=None):
+    global MOVE, SHORT, SIGN, STRAY, DOUBT, SUMS
+    C = {**clock.COST, **(cost or {})}
+    DOUBT, SUMS = C.pop('doubt', DOUBT), C.pop('sums', SUMS)
+    MOVE, SHORT = C.pop('move', MOVE), C.pop('short', SHORT)
+    C.setdefault('blank', BLANK)
+    tie_rule = {**tie_rule, **{k[4:]: C.pop(k) for k in list(C) if k.startswith('tie_')}}
+    SIGN, STRAY = C.pop('sign', SIGN), C.pop('stray', STRAY)
+    tell = tell or (lambda share: None)
+    data = [page_of(p, cached(p)) for p in pngs]
+    pages = [d[0] for d in data]
+    for p in pages if piano else ():
+        accompaniment(p)
+    second = C.pop('second', True)
+    found, spare = [], []
+    for p, tokens, _ in data:
+        rests = defaultdict(list) if second else None
+        ev = clock.events(p, tokens, rests)
+        if tidy(p, ev):
+            if second:
+                rests.clear()
+            ev = clock.events(p, tokens, rests)
+        found.append(ev)
+        spare.append(rests)
+    if C.pop('styled', 1):
+        styled(pages)
+    for p, ev in zip(pages, found):
+        p.meters = page_signs(p.systems, p.dets)[2]
+        placed(p, ev)
+    signs = meters(pages)
+    items = []
+    for p, ev in zip(pages, found):
+        for i, sy in enumerate(p.systems):
+            sp = sy.staves[0].space
+            items += [(ev.get((i, j), []), sp) for j in range(len(sy.bars)-1)]
+    q = [round(l*clock.Q) for l in LENGTHS]
+    fit = []
+    for n, ((e, sp), (l, _)) in enumerate(zip(items, signs)):
+        tell(.45*n/len(items))
+        row = [clock.decode(e, v, sp, C, 24) if e else 0. for v in q]
+        fit.append(row)
+    L = known or lengths(fit, signs)
+    def solve(n):
+        e, sp = items[n]
+        return settle(e, round(L[n]*clock.Q), sp, C) if e else 0.
+
+    # The native search releases the GIL. Bars own their events, and results stay in print order.
+    cost = []
+    with ThreadPoolExecutor(6 if len(items) >= 100 else 1) as pool:
+        for c in pool.map(solve, range(len(items))):
+            cost.append(c)
+            tell(.45+.35*len(cost)/len(items))
+    if not known:
+        L = list(L)
+        for n, (e, sp) in enumerate(items):
+            short = partial([x for x in e if not x.skipped], round(L[n]*clock.Q))
+            if short and cost[n] > SHORT:
+                c = settle(e, short, sp, C)
+                if c < cost[n]-SHORT:
+                    L[n], cost[n] = short/clock.Q, c
+                else:
+                    settle(e, round(L[n]*clock.Q), sp, C)
+    edits = {}
+    if second:
+        edits = second_look.revisit(pages, spare, items, L, cost, signs, fit, LENGTHS, C, settle, known, tell)
+    # Only the winning heads can consume an accidental, carry it, or become a tie endpoint.
+    placed_signs = [p.meters for p in pages]
+    name_all(pages, C['blank'], C.pop('floor', FLOOR), C.pop('squiggle', SQUIGGLE), C.pop('gather', True), (C.pop('dashed', DASHED), C.pop('carry', CARRY)))
+    for p, kept in zip(pages, placed_signs):
+        p.meters = kept
+    evs = [[e for e in ev if not e.skipped] for ev, _ in items]
+    taken = []
+    ends = [d[2] for d in data]
+    bars, ties = assemble(pages, ends, L, evs, None, tie_rule, taken)
+    return bars, L, dict(cost=cost, events=evs, pages=pages, ties=ties, signs=signs, edits=edits, ends=ends, tie_arcs=taken)
+
+
+def song_truth(song):
+    """Per printed line, the transcription's own bars."""
+    dst = ROOT/f'Saved/Omr/clock/truth/{song}.pkl'
+    if not dst.exists():
+        evidence.save(dst, [([(list(b), list(b.small)) for b in r], l) for r, l in
+                            (bench.read_xml(OLIMPIC/(s+'.musicxml')) for s in songs_of(song))])
+    out = []
+    for r, l in evidence.load(dst):
+        bars = [bench.Bar(b) for b, _ in r]
+        for b, (_, small) in zip(bars, r):
+            b.small = small
+        out.append((bars, l))
+    return out
+
+
+def songs_of(song):
+    for split in ('dev', 'test'):
+        found = olimpic_songs(split).get(song)
+        if found:
+            return found
+
+
+def clean(bars):
+    out = []
+    for bar in bars:
+        d = {}
+        for n in bar:
+            k = (round(n.on*48), n.pitch)
+            if k not in d or d[k].dur < n.dur:
+                d[k] = n
+        out.append(bench.Bar(sorted(d.values())))
+        out[-1].small = getattr(bar, 'small', [])
+    return out
+
+
+def columns(pngs):
+    """The earlier shared-column timing on identical detections, for comparison."""
+    import rhythm
+    data = [page_of(p, cached(p)) for p in pngs]
+    pages = [d[0] for d in data]
+    name_all(pages)
+    bars, L, meter = [], [], 4.
+    signs = iter(meters(pages))
+    for p in pages:
+        by = rhythm.symbols(p)
+        rhythm.ties(p, [s for b in by.values() for s in b])
+        for i, sy in enumerate(p.systems):
+            for j in range(len(sy.bars)-1):
+                meter = next(signs)[0] or meter
+                rhythm.decode(by[i, j], sy.staves[0].space, meter)
+                bars.append(bench.Bar(bench.Note(s.on, s.duration, s.head.midi, (s.row, str(s.voice)), (0, str(s.row)))
+                                      for s in by[i, j] if s.head and not s.head.grace and not s.stop))
+                bars[-1].small = [s.head.midi for s in by[i, j] if s.head and s.head.grace]
+                L.append(meter)
+    return clean(bars), L, dict(pages=pages)
+
+
+def job(args):
+    name, cost = args
+    t = time.monotonic()
+    pngs = sources(name)
+    if not all(cached(p).exists() for p in pngs):
+        return name, None, None, 0
+    bars, L, info = columns(pngs) if cost == 'columns' else read(pngs, cost, piano=name.startswith('ol:'))
+    if name.startswith('ol:'):
+        # Lines are compared one by one. Which bars belong to a printed line is known.
+        C, why = Counter(), Counter()
+        n = 0
+        for p, (r, rl) in zip(info['pages'], song_truth(name[3:])):
+            m = sum(len(sy.bars)-1 for sy in p.systems)
+            c, w, _ = bench.compare((clean(r), rl), (bars[n:n+m], L[n:n+m]))
+            C.update(c); why.update(w)
+            n += m
+    else:
+        from experiments import reference
+        C, why, _ = bench.compare(reference(name), (bars, L), name == 'op25no5')
+    return name, C, why, time.monotonic()-t
+
+
+def evaluate(names, cost=None, workers=12, show=True):
+    total, why = Counter(), Counter()
+    rows = {}
+    with ProcessPoolExecutor(workers) as pool:
+        for name, c, w, sec in pool.map(job, [(n, cost) for n in names]):
+            if c is None:
+                continue
+            rows[name] = c
+            total.update(c); why.update(w)
+            if show:
+                print(bench.line(name, c), c['exact'], c['bars'], round(sec, 1), flush=True)
+    print(bench.HEAD)
+    print(bench.line('ALL %d' % len(rows), total), total['exact'], total['bars'], dict(why), flush=True)
+    return rows, total
+
+
+if __name__ == '__main__':
+    from experiments import dev
+    from regress import pieces
+    what = sys.argv[1]
+    names = {'dev': dev, 'hist': pieces, 'blind': ['ol:'+s for s in olimpic_songs('test')]}.get(what) or (
+        ['ol:'+s for s in list(olimpic_songs())[:int(sys.argv[2])]] if what == 'ol' else what.split(','))
+    cost = {k: float(v) for k, v in (a.split('=') for a in sys.argv if '=' in a)}
+    out = evaluate(names, 'columns' if 'columns' in sys.argv else cost, show='quiet' not in sys.argv)
+    if what in ('blind', 'hist'):
+        evidence.save(ROOT/f"Saved/Omr/clock/results/{what}-{'columns' if 'columns' in sys.argv else 'clock'}.pkl", out)

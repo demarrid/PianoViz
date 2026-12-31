@@ -31,7 +31,7 @@ public class PianoViz : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"RenderCore", "RHI", "MediaAssets", "ImageCore", "Json", "JsonUtilities",
+			"RenderCore", "RHI", "MediaAssets", "AudioMixer", "ImageCore", "Json", "JsonUtilities",
 		});
 
 		// Windows draws the PDF pages in the sections panel.

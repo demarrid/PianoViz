@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PianoViz listening room</title>
+<style>
+:root { --ink:#211923; --panel:#362938; --line:#625063; --ivory:#FFF3D8; --brass:#FFB37E; --mist:#D1BCC8; --jade:#C7DE99; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--ink); color:var(--ivory); font:16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width:1080px; margin:0 auto; padding:40px 24px 120px; }
+h1, h2 { font-family:"Goudy Old Style", "Sorts Mill Goudy", Georgia, serif; font-weight:400; text-wrap:balance; margin:0; }
+h1 { font-size:42px; line-height:1.1; }
+.intro { color:var(--mist); max-width:66ch; margin:12px 0 28px; }
+kbd { font:inherit; color:var(--ivory); border-bottom:1px solid var(--line); }
+article { background:var(--panel); border-radius:4px 22px 4px 22px; padding:22px 24px 18px; margin:0 0 18px; }
+article header { display:flex; justify-content:space-between; align-items:baseline; gap:16px; flex-wrap:wrap; }
+h2 { font-size:25px; }
+header span { color:var(--mist); font-size:14px; }
+.versions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 6px; }
+button { font:inherit; font-size:15px; color:var(--ivory); background:#48384a; border:1px solid transparent; border-radius:4px 12px 4px 12px; padding:7px 14px; cursor:pointer; }
+button:hover { border-color:var(--line); }
+button:focus-visible { outline:2px solid var(--brass); outline-offset:2px; }
+button.recording { background:transparent; border-color:var(--jade); }
+button[aria-pressed=true] { background:var(--brass); color:var(--ink); border-color:var(--brass); }
+button.recording[aria-pressed=true] { background:var(--jade); border-color:var(--jade); }
+.note { color:var(--mist); font-size:14px; min-height:21px; margin:0 0 10px; }
+.charts { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+@media (max-width:760px) { .charts { grid-template-columns:1fr; } main { padding:28px 14px 120px; } }
+figure { margin:0; position:relative; }
+figcaption { display:flex; justify-content:space-between; font-size:13px; color:var(--mist); margin-bottom:4px; gap:12px; }
+.key i { display:inline-block; width:16px; height:0; border-top:2px solid; vertical-align:4px; margin:0 6px 0 12px; }
+svg { display:block; width:100%; height:120px; cursor:pointer; overflow:visible; }
+svg text { fill:var(--mist); font:11px "Segoe UI", sans-serif; }
+.tip { position:absolute; pointer-events:none; background:var(--ink); border:1px solid var(--line); border-radius:4px; padding:4px 8px; font-size:12.5px; white-space:nowrap; transform:translate(-50%, -100%); display:none; font-variant-numeric:tabular-nums; }
+.bar { position:fixed; inset:auto 0 0 0; background:#1a131c; border-top:1px solid var(--line); padding:12px 24px; display:flex; gap:18px; align-items:center; }
+.bar p { margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bar small { color:var(--mist); font-size:14px; }
+</style>
+<main>
+  <h1>Listening room</h1>
+  <p class="intro">Press a version to hear it. Press another while it plays and the music goes on from the same bar. The number keys change the version, <kbd>Space</kbd> pauses, and a click on a curve jumps there. Everything but the recordings was played by the game's own instrument.</p>
+  <div id="list"></div>
+</main>
+<div class="bar"><button id="play">Play</button><p><span id="what">Nothing is playing</span> <small id="where"></small></p></div>
+<script>
+const DATA = /*DATA*/[];
+const NS = 'http://www.w3.org/2000/svg', W = 480, H = 120, PAD = 30;
+const at = (rows, x, i, o) => {
+  if (x <= rows[0][i]) return rows[0][o] + (x - rows[0][i]) * (rows.length > 1 ? (rows[1][o] - rows[0][o]) / (rows[1][i] - rows[0][i]) : 0);
+  for (let k = 1; k < rows.length; k++) if (x <= rows[k][i]) { const a = rows[k-1], b = rows[k]; return a[o] + (b[o] - a[o]) * (x - a[i]) / Math.max(1e-6, b[i] - a[i]); }
+  const n = rows.length; if (n < 2) return rows[0][o];
+  return rows[n-1][o] + (x - rows[n-1][i]) * (rows[n-1][o] - rows[n-2][o]) / Math.max(1e-6, rows[n-1][i] - rows[n-2][i]);
+};
+let now = null;                                   // {entry, version, audio}
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const svg = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+function fade(audio, to, done) {
+  const from = audio.volume, t0 = performance.now();
+  const step = t => { const x = Math.min(1, (t - t0) / 70); audio.volume = from + (to - from) * x; x < 1 ? requestAnimationFrame(step) : done && done(); };
+  requestAnimationFrame(step);
+}
+function play(entry, version, beat) {
+  if (now && beat === undefined && now.entry === entry) beat = at(now.version.sync, now.audio.currentTime, 1, 0);
+  if (now) { const old = now.audio; fade(old, 0, () => old.pause()); }
+  const audio = version.audio ??= new Audio(version.file);
+  audio.currentTime = beat === undefined ? 0 : Math.max(0, at(version.sync, beat, 0, 1));
+  audio.volume = 0;
+  now = { entry, version, audio };
+  audio.play().then(() => fade(audio, 1));
+  audio.onended = () => { document.getElementById('play').textContent = 'Play'; };
+  draw(entry, version);
+}
+function draw(entry, version) {
+  for (const e of DATA) for (const v of e.versions) v.button.setAttribute('aria-pressed', !!now && v === now.version);
+  entry.shown = version;
+  entry.note.textContent = version.note;
+  const real = version.recording ? version : entry.versions.find(v => v.recording);
+  for (const kind of ['tempo', 'loud']) {
+    const c = entry[kind];
+    const top = Math.max(12, ...entry.versions.flatMap(v => v[kind].map(Math.abs))) * 1.05;
+    const path = rows => rows.map((v, i) => `${i ? 'L' : 'M'}${(PAD + (W - PAD) * i / (rows.length - 1)).toFixed(1)} ${(H / 2 - v / top * (H / 2 - 6)).toFixed(1)}`).join('');
+    c.mine.setAttribute('d', version.recording ? '' : path(version[kind]));
+    c.theirs.setAttribute('d', real ? path(real[kind]) : '');
+    c.high.textContent = '+' + Math.round(top); c.low.textContent = '−' + Math.round(top);
+    c.key.replaceChildren(...(real ? [el('i', { style: 'border-color:var(--jade)' }), real.name] : []), ...(version.recording ? [] : [el('i', { style: 'border-color:var(--brass)' }), version.name]));
+  }
+}
+function chart(entry, kind, label, unit) {
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': label });
+  s.append(svg('line', { x1: PAD, x2: W, y1: H / 2, y2: H / 2, stroke: '#625063', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
+  const line = colour => svg('path', { fill: 'none', stroke: colour, 'stroke-width': 2, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' });
+  const theirs = line('var(--jade)'), mine = line('var(--brass)'), cursor = svg('line', { y1: 0, y2: H, stroke: '#FFF3D8', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', visibility: 'hidden' });
+  const high = svg('text', { x: 0, y: 10 }), low = svg('text', { x: 0, y: H });
+  s.append(theirs, mine, cursor, high, low);
+  const key = el('span', { className: 'key' }), tip = el('div', { className: 'tip' });
+  const share = e => { const r = s.getBoundingClientRect(); return Math.min(1, Math.max(0, ((e.clientX - r.left) / r.width * W - PAD) / (W - PAD))); };
+  const beat = x => entry.from_ + x * (entry.to - entry.from_);
+  const bar = b => { let n = entry.lines[0][1]; for (const [q, k] of entry.lines) if (q <= b + .01) n = k; return n; };
+  s.addEventListener('pointermove', e => {
+    const x = share(e), v = entry.shown, real = v.recording ? null : entry.versions.find(v => v.recording), i = Math.round(x * (v[kind].length - 1));
+    const say = q => `${q > 0 ? '+' : ''}${q.toFixed(0)}${unit}`;
+    tip.textContent = `Bar ${bar(beat(x))}   ${v.name} ${say(v[kind][i])}` + (real ? `   ${real.name} ${say(real[kind][i])}` : '');
+    tip.style.display = 'block'; tip.style.left = `${Math.min(80, Math.max(20, (PAD + x * (W - PAD)) / W * 100))}%`; tip.style.top = '22px';
+  });
+  s.addEventListener('pointerleave', () => tip.style.display = 'none');
+  s.addEventListener('click', e => play(entry, entry.shown, beat(share(e))));
+  entry[kind] = { mine, theirs, cursor, high, low, key };
+  return el('figure', {}, el('figcaption', {}, el('span', {}, label), key), s, tip);
+}
+for (const entry of DATA) {
+  const box = el('div', { className: 'versions' });
+  entry.note = el('p', { className: 'note' });
+  for (const v of entry.versions) { v.button = el('button', { textContent: v.recording ? `Recording: ${v.name}` : v.name, className: v.recording ? 'recording' : '', title: v.note, onclick: () => play(entry, v) }); box.append(v.button); }
+  document.getElementById('list').append(el('article', {}, el('header', {}, el('h2', {}, entry.title), el('span', {}, `Bars ${entry.bars}`)), box, entry.note,
+    el('div', { className: 'charts' }, chart(entry, 'tempo', 'Tempo, % from its own middle', '%'), chart(entry, 'loud', 'Loudness, velocity steps', ''))));
+}
+for (const entry of DATA) draw(entry, entry.versions.find(v => v.name === 'Natural'));
+const toggle = () => { if (!now) return play(DATA[0], DATA[0].shown); now.audio.paused ? (now.audio.volume = 1, now.audio.play()) : now.audio.pause(); };
+document.getElementById('play').onclick = toggle;
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Space') { e.preventDefault(); toggle(); }
+  if (/^[1-9]$/.test(e.key)) { const entry = now ? now.entry : DATA[0], v = entry.versions[e.key - 1]; if (v) play(entry, v); }
+});
+setInterval(() => {
+  if (!now) return;
+  const { entry, version, audio } = now, beat = at(version.sync, audio.currentTime, 1, 0), x = Math.min(1, Math.max(0, (beat - entry.from_) / (entry.to - entry.from_)));
+  for (const e of DATA) for (const k of ['tempo', 'loud']) { const c = e[k].cursor; c.setAttribute('visibility', e === entry ? 'visible' : 'hidden'); if (e === entry) for (const q of ['x1', 'x2']) c.setAttribute(q, PAD + x * (W - PAD)); }
+  let bar = entry.lines[0][1]; for (const [q, k] of entry.lines) if (q <= beat + .01) bar = k;
+  document.getElementById('what').textContent = `${version.name}, ${entry.title}`;
+  document.getElementById('where').textContent = `Bar ${bar}`;
+  document.getElementById('play').textContent = audio.paused ? 'Play' : 'Pause';
+}, 60);
+</script>
+</html>

@@ -1,0 +1,53 @@
+[
+  {
+    "id": 299,
+    "source": "G. Schirmer, 1894 and Berners, 1908",
+    "url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=299",
+    "license": "Mutopia Public Domain",
+    "split": "historical",
+    "pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O13/pathetique-1/pathetique-1-a4.pdf",
+      "sha256": "024079d0225423b40c07811badbfeed01d2497e759690a3c271d83b3678ab072"
+    },
+    "mid": {
+      "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O13/pathetique-1/pathetique-1.mid",
+      "sha256": "cfe2b012227077a304a0ed282a98dceaca6a73bd0fb4d3f2249ac4bacbe30121"
+    },
+    "pages": 9,
+    "bars": 312
+  },
+  {
+    "id": 295,
+    "source": "Berners, 1908 (edited by A. Winterberger); Peters, 1910",
+    "url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=295",
+    "license": "Mutopia Public Domain",
+    "split": "historical",
+    "pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O13/pathetique-2/pathetique-2-a4.pdf",
+      "sha256": "e06ebea3d4935ac18bf9c50f433f6f4fe0ca5cd9b29752a8b8138dd2780c97d6"
+    },
+    "mid": {
+      "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O13/pathetique-2/pathetique-2.mid",
+      "sha256": "92c685ca98001473bcc21fa98110cc125ab489c1bf49be185e062d204a268492"
+    },
+    "pages": 5,
+    "bars": 73
+  },
+  {
+    "id": 296,
+    "source": "Berners, 1908 (edited by A. Winterberger)",
+    "url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=296",
+    "license": "Mutopia Public Domain",
+    "split": "historical",
+    "pdf": {
+      "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O13/pathetique-3/pathetique-3-a4.pdf",
+      "sha256": "d5da24a678defb1ec283aa28539dae87f8b6776ecc85ec6b3418e9acce274b0f"
+    },
+    "mid": {
+      "url": "https://www.mutopiaproject.org/ftp/BeethovenLv/O13/pathetique-3/pathetique-3.mid",
+      "sha256": "e0e27f158b9eac0747569f0e4096c96c54a5eba425c567b368523afef2190797"
+    },
+    "pages": 8,
+    "bars": 210
+  }
+]

@@ -1,4 +1,6 @@
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <atomic>
+#include <chrono>
 #include <deque>
 #include <fstream>
 #include <filesystem>
@@ -37,10 +39,10 @@ class Player final : public AudioIODeviceCallback {
     double rate=48000;
 public:
     explicit Player(AudioPluginInstance& s):synth(s) {}
-    void audioDeviceAboutToStart(AudioIODevice* d) override {
+    void audioDeviceAboutToStart(AudioIODevice* d) override {prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());}
+    void prepare(double r,int n) {
         const ScopedLock hold(lock);
-        rate=d->getCurrentSampleRate();
-        const int n=d->getCurrentBufferSizeSamples();
+        rate=r;
         synth.releaseResources();
         synth.setPlayConfigDetails(0,2,rate,n);
         synth.prepareToPlay(rate,n);
@@ -49,6 +51,11 @@ public:
     void audioDeviceStopped() override {}
     void now(const MidiMessage& m) {const ScopedLock hold(lock); live.push_back(m);}
     void start(double lead) {const ScopedLock hold(lock); queue.clear(); origin=clock+int64(lead*rate);}
+    void cut(double time) {
+        const ScopedLock hold(lock);
+        const int64 at=origin+std::llround(time*rate);
+        while(!queue.empty() && queue.back().sample>=at) queue.pop_back();
+    }
     void add(double time,const MidiMessage& m) {
         const ScopedLock hold(lock);
         const int64 at=origin+std::llround(time*rate);
@@ -89,6 +96,36 @@ public:
             else FloatVectorOperations::clear(out[c],n);
         }
     }
+};
+
+// Stands in for the sound card: takes blocks in real time and writes them to a file. For tests that nobody has to hear.
+class Capture {
+    std::unique_ptr<AudioFormatWriter> writer;
+    std::atomic<bool> done{false};
+    std::thread clock;
+public:
+    bool start(Player& player,const String& target) {
+        const File file=File::getCurrentWorkingDirectory().getChildFile(target);
+        if(file.exists() && !file.deleteFile()) return false;
+        auto stream=file.createOutputStream();
+        if(!stream) return false;
+        WavAudioFormat format;
+        writer.reset(format.createWriterFor(stream.get(),48000,2,24,{},0));
+        if(!writer) return false;
+        stream.release();
+        player.prepare(48000,256);
+        clock=std::thread([this,&player]{
+            AudioBuffer<float> out(2,256);
+            const auto begun=std::chrono::steady_clock::now();
+            for(int64 at=0;!done;at+=256) {
+                std::this_thread::sleep_until(begun+std::chrono::microseconds(at*1000000/48000));
+                player.audioDeviceIOCallbackWithContext(nullptr,0,out.getArrayOfWritePointers(),2,256,{});
+                writer->writeFromAudioSampleBuffer(out,0,256);
+            }
+        });
+        return true;
+    }
+    ~Capture() {done=true; if(clock.joinable()) clock.join();}
 };
 
 static int renderFile(AudioPluginInstance& synth,const String& source,const String& target) {
@@ -164,38 +201,47 @@ int main(int argc,char** argv) {
         synth->releaseResources();
         return dry.first>.01f && dry.second<.001f && held.second>dry.second*4 ? 0:4;
     }
-    AudioDeviceManager devices;
-    error=devices.initialise(0,2,nullptr,true);
-    if(error.isNotEmpty()){log.appendText(error);return 5;}
-    auto setup=devices.getAudioDeviceSetup();
-    if(auto* audio=devices.getCurrentAudioDevice()){
-        if(audio->getAvailableBufferSizes().contains(256)) {
-            setup.bufferSize=256;
-            devices.setAudioDeviceSetup(setup,false);
-        }
-    }
-    auto* device=devices.getCurrentAudioDevice();
-    if(!device)return 6;
     Player player(*synth);
-    devices.addAudioCallback(&player);
-    log.appendText("Ready: "+device->getName()+" buffer "+String(device->getCurrentBufferSizeSamples())+"\n");
+    AudioDeviceManager devices;
+    Capture capture;
+    if(mode=="--capture"){
+        if(argc<3 || !capture.start(player,argv[2]))return 8;
+        log.appendText("Ready: writing to a file\n");
+    }
+    else{
+        error=devices.initialise(0,2,nullptr,true);
+        if(error.isNotEmpty()){log.appendText(error);return 5;}
+        auto setup=devices.getAudioDeviceSetup();
+        if(auto* audio=devices.getCurrentAudioDevice()){
+            if(audio->getAvailableBufferSizes().contains(256)) {
+                setup.bufferSize=256;
+                devices.setAudioDeviceSetup(setup,false);
+            }
+        }
+        auto* device=devices.getCurrentAudioDevice();
+        if(!device)return 6;
+        devices.addAudioCallback(&player);
+        log.appendText("Ready: "+device->getName()+" buffer "+String(device->getCurrentBufferSizeSamples())+"\n");
+    }
     auto* loop=MessageManager::getInstance();
     // One command per line:
     //   60 100        live note and velocity, 0 to release. -1 0 quits
     //   C 64 127      live controller
     //   S 0.35        playback time zero is this many seconds from now
     //   E 1.5 144 60 80   playback event: seconds, MIDI status, two data bytes
+    //   K 2.75        forget the playback events from this time on. What sounds goes on
     //   X             stop playback
     std::thread input([&]{
         std::string line;
         while(std::getline(std::cin,line)){
             std::istringstream words(line);
             const int first=words.peek();
-            if(first=='E' || first=='S' || first=='C' || first=='X'){
+            if(first=='E' || first=='S' || first=='C' || first=='K' || first=='X'){
                 words.get();
                 double time=0; int a,b; MidiMessage m;
                 if(first=='E'){if(parseEvent(words,time,m))player.add(time,m);}
                 else if(first=='S'){words>>time;player.start(jlimit(0.,10.,time));}
+                else if(first=='K'){if(words>>time)player.cut(time);}
                 else if(first=='X')player.stop();
                 else if(words>>a>>b && a>=0 && a<120 && b>=0 && b<128)player.now(MidiMessage::controllerEvent(1,a,b));
                 continue;

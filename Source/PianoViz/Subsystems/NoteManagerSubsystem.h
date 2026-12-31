@@ -4,10 +4,16 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "PianoVizTypes.h"
 #include "Performance/PlaybackPlan.h"
+#include "Performance/PreparedPlayback.h"
+#include "Performance/Interpreter.h"
 #include "RollClock.h"
 #include "PianoPreferences.h"
 #include "Performance/PerformanceMatch.h"
+#include "Async/Future.h"
 #include "NoteManagerSubsystem.generated.h"
+
+/** What comes back from the thread that performs: the whole piece, and a version joined to what is playing. */
+struct FInterpretationResult { TSharedPtr<FPreparedPlayback> Whole, Joined; double From = 0, Work = 0; };
 
 class APianoKeyActor;
 class AFallingNoteActor;
@@ -186,6 +192,36 @@ public:
 	bool UsesML() const { return bUseML; }
 	void SetMLPlayback(bool bEnabled);
 
+	/** Who plays in ML mode, and how. A change of its settings is heard at the next beat without stopping. */
+	FInterpreter Interpreter;
+	/** The file that the next score comes from, so that its pieces, markings and recordings can be found. */
+	void SetSource(const FString& Path, int32 FirstPage, int32 Cut, bool bClock);
+	/** Perform again with the current settings, away from the game thread. */
+	void Reinterpret();
+	bool IsInterpreting() const { return Preparing.IsValid() || bAskAgain; }
+	/** The interpreter can play this music. Otherwise the plainer performer does. */
+	bool HasInterpreter() const { return Study.get() != nullptr; }
+	/** Seconds from the last change of a setting to the sound of it, and how long the work took. */
+	double LastWait = 0., LastWork = 0.;
+	/** Bar of the whole document that sounds now. */
+	int32 GetSourcePage() const { return SourcePage; }
+	int32 GetSourceCut() const { return SourceCut; }
+	int32 GetSourceBar() const { return Interpreter.FirstBar + GetBarAt(CurrentBeat); }
+	void SeekSourceBar(int32 Bar);
+	/** Play some bars of the document and stop, or go round. End is exclusive. */
+	void ReleaseLoop();
+	void PlaySourceBars(int32 First, int32 End, bool bRepeat);
+	/** Beats of a place in the document. */
+	double SourceBeat(int32 Bar) const;
+
+	/** Follow a recording of the music instead of the instrument. Seconds are those of the performance. */
+	void FollowRecording(bool bFollow);
+	bool IsFollowing() const { return bFollowing; }
+	double FollowedPosition = 0.;
+	void FollowTo(double Seconds);
+	/** The player moved to another place while a recording leads. Read once by whoever plays it. */
+	bool TakeFollowSeek() { const bool b = bFollowSeek; bFollowSeek = false; return b; }
+
 	bool HasPerformance() const { return !ActivePlan.Events.IsEmpty(); }
 	double GetPosition() const { return Position; }
 	double GetDuration() const { return Duration; }
@@ -206,16 +242,25 @@ public:
 	/** Show each note when it is played instead of a moving line. */
 	bool RevealNotes() const { return bCinema || Look.bReveal; }
 
-	const std::vector<Performer::FSheetNote>& GetSheet() const { return bUseML && !PerformedSheet.empty() ? PerformedSheet : Written.Sheet; }
-	const std::vector<Performer::FBar>& GetBars() const { return Written.Bars; }
-	double GetSheetOn(int32 Index) const { return SheetOn[Index]; }
-	double GetSheetOff(int32 Index) const { return SheetOff[Index]; }
+	const std::vector<Performer::FSheetNote>& GetSheet() const { return PerformedSheet ? PerformedSheet->Notes : Page.Written.Sheet; }
+	const std::vector<Performer::FBar>& GetBars() const { return Page.Written.Bars; }
+	/** Everything the source prints, or null when the sheet was written down from a performance. */
+	const Performer::FScore* GetPrinted() const { return Page.bPrinted ? &Page.Written : nullptr; }
+	/** When a printed note sounds. Under a repeat, this is the latest time it was struck, or the first if it is still to come. */
+	double GetSheetOn(int32 Index) const { return SheetSpan(Index).On; }
+	double GetSheetOff(int32 Index) const { return SheetSpan(Index).Off; }
 	/** Changes on load and whenever the active performance changes. */
 	int32 GetSheetRevision() const { return SheetRevision; }
 	double BeatToTime(double Beat) const;
 	double TimeToBeat(double Seconds) const;
-	/** Zero-based bar at a beat. */
+	/** Zero-based printed bar at a beat of the performance. */
 	int32 GetBarAt(double Beat) const;
+	/** Where playback is on the page. Repeated bars are printed once and visited again. */
+	struct FSheetPlace { int32 Bar = 0; double Beat = 0.; };
+	FSheetPlace GetSheetPlace(double Seconds) const;
+	/** Move to a printed beat, on the visit nearest to where playback is now. */
+	void SeekSheet(double Beat);
+	const std::vector<Performer::FVisit>& GetVisits() const { return Page.Visits; }
 
 	// -----------------------------------------------------------------------
 	// Score / sheet music
@@ -258,13 +303,6 @@ private:
 	// Internal helpers
 	// -----------------------------------------------------------------------
 
-	/** One note on the roll. Times are seconds, End is negative while a live key is held. */
-	struct FRollNote
-	{
-		double Start = 0, End = -1;
-		int32 Pitch = 60, Hand = -1, Staff = -1;
-		TWeakObjectPtr<AFallingNoteActor> Bar;
-	};
 	void ShowBar(FRollNote& Note, double Bottom, double Top, double Struck, double Released);
 	void HideBar(FRollNote& Note);
 	void ClearRoll();
@@ -278,7 +316,18 @@ private:
 	void PreparePlayback();
 	void LoadTake(const TArray<FRecordedEvent>& Events, const std::vector<Performer::FBeatPoint>& Clock);
 	void BuildSheet(const TArray<FNoteEvent>& Notes, bool bKeyKnown);
-	void TimeSheet();
+	/** Find the order in which the printed bars are played, and the notes that are heard. */
+	void FollowRepeats();
+	int32 GetVisitAt(double Beat) const;
+	/** Put a finished performance in the place of the active one, which goes back into it. */
+	void Exchange(FPreparedPlayback& Next);
+	/** Give up the performance that was joined together while playing for the one it leads into. */
+	void UseClean();
+	void NextTake();
+	void CheckInterpretation();
+	void Install(struct FInterpretationResult&& Done);
+	void StartInterpreting();
+	void InterpretScore(const TArray<FRecordedEvent>& Midi, const std::vector<Performer::FBeatPoint>& Clock);
 
 	/** Bring keys and counters to a position without playing what lies between. */
 	void JumpTo(double Seconds);
@@ -343,14 +392,34 @@ private:
 	int32             PlaybackEventIndex    = 0;
 	/** The instrument gets its events early and places them on its own clock. */
 	int32             SentEventIndex        = 0;
-	void RefreshExpression();
 	bool bMidiSource = false;
-	Performer::FOptions PlanOptions;
-	FPlaybackPlan ActivePlan, AlternatePlan;
+	FPlaybackPlan ActivePlan;
+	/** The performance that is not selected, Straight or ML. */
+	FPreparedPlayback Alternate;
+	/** The latest interpretation from beginning to end, while a joined one is still playing. */
+	TSharedPtr<FPreparedPlayback> Clean;
+	Interpretation::FAnalysisPtr Study;
+	TSharedPtr<const FPlayedPage> Shared;           // the score for work on other threads
+	TSharedPtr<const TArray<FRecordedEvent>> SharedMidi;
+	std::vector<Performer::FBeatPoint> SourceClock;
+	TFuture<struct FInterpretationResult> Preparing;
+	double StopBeat = -1.;
+	int32 PreparingFor = 0, Generation = 0;
+	bool bAskAgain = false;
+	double AskedAt = 0., JoinMargin = .12;
+	bool bFollowing = false, bFollowSeek = false;
+	TMap<int32, int32> Tone;
+	void SendTone();
+	bool bSourceClock = false;
+	int32 SourcePage = 0, SourceCut = 0;
+	FString SourcePath;
 	TArray<FRecordedEvent> OriginalEvents;
 	std::vector<Performer::FBeatPoint> OriginalClock;
-	Performer::FScore Written;
-	std::vector<Performer::FSheetNote> PerformedSheet;
+	/** The page, and what is heard when its repeats and tremolos are played out. */
+	FPlayedPage Page;
+	TArray<double> VisitOn;                   // first attack of each visit
+	TSharedPtr<const FPerformedSheet> PerformedSheet;
+	TMap<int32, int32> RollStrokes;
 	/** Several parts may be holding the same physical key. */
 	struct FHold { int32 Count = 0, Velocity = 0, Hand = -1; };
 	TMap<int32, FHold> PlaybackHolds;
@@ -371,7 +440,9 @@ private:
 	float             RollLeftX             = -600.f;
 
 	// Sheet
-	TArray<double>    SheetOn, SheetOff;
+	TArray<FSheetSpan> SheetSpans;            // of every printed note in turn, by time
+	TArray<int32>     SheetFirst;             // where the spans of a note begin
+	const FSheetSpan& SheetSpan(int32 Index) const;
 	int32             SheetRevision         = 0;
 
 	// Score

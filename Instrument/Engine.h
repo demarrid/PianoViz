@@ -69,10 +69,24 @@ struct Channel {
     float a4 = 440;                      // CC109
     float human = 1;                     // CC112 inverted
     float pedal = 0;
-    bool una = false, legato = false, portamento = false, drums = false;
+    float una = 0;                       // CC67, how far the soft pedal is down
+    bool legato = false, portamento = false, drums = false;
     int unisons = 0;                     // CC104, 0 = the patch's own section
     bool active = false;
     float quiet = 0;                     // seconds since the last voice ended
+
+    // Voicing of the instrument, CC71 to CC79, -1 to 1. At 0 none of it touches the signal.
+    enum { Sustain, Release, Hammer, Bright, Sympathy, Noise, Width, Room, Distance, Tones };
+    float want[Tones]{}, tone[Tones]{};
+    float shelfL = 0, shelfR = 0, nlow = 0, nhigh = 0, key = 0, lift = 0, foot = 0;
+    void settle(float dt) {
+        const float k = 1 - std::exp(-dt / .04f);
+        for (int i = 0; i < Tones; ++i)
+            if (tone[i] != want[i]) {
+                tone[i] += (want[i] - tone[i]) * k;
+                if (std::abs(want[i] - tone[i]) < 1e-3f) tone[i] = want[i];
+            }
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -88,6 +102,7 @@ struct StruckVoice {
     bool on = false, held = false, sustained = false, sostenuto = false, damped = true, ghost = false;
     float applied = -1, attack = 1, step = 1, level = 0;
     float noise = 0, noiseDecay = 0, nlp = 0, nhp = 0, nk = 0, hk = 0, na = 0, nb = 0;
+    float time = 0, lent = 0;            // seconds since the strike, decibels of extra sustain given so far
     uint64_t age = 0;
 
     // amount: 0 strings ring freely, 1 dampers fully down.
@@ -181,16 +196,16 @@ struct Place {
         const int i = int(d); const float f = d - i;
         return buf[(w - i) & (Size - 1)] * (1 - f) + buf[(w - i - 1) & (Size - 1)] * f;
     }
-    void process(const float* in, float* l, float* r, int n, float g) {
+    void process(const float* in, float* l, float* r, int n, float g, float direct = 1, float walls = 1) {
         for (int s = 0; s < n; ++s) {
             w = (w + 1) & (Size - 1);
             buf[w] = in[s] * g;
-            l[s] += read(taps[0].dl) * taps[0].gl;
-            r[s] += read(taps[0].dr) * taps[0].gr;
+            l[s] += read(taps[0].dl) * taps[0].gl * direct;
+            r[s] += read(taps[0].dr) * taps[0].gr * direct;
             float el = 0, er = 0;
             for (int i = 1; i < 8; ++i) { el += read(taps[i].dl) * taps[i].gl; er += read(taps[i].dr) * taps[i].gr; }
             ll += .42f * (el - ll); lr += .42f * (er - lr);   // walls absorb treble
-            l[s] += ll; r[s] += lr;
+            l[s] += ll * walls; r[s] += lr * walls;
         }
     }
 };
@@ -336,20 +351,22 @@ class Engine {
         const bool piano = P.kind == Kind::Piano;
         v.acoustic = {};
         if (piano && C.program <= 2 && key >= 21 && key <= 108) {
-            const float touch = vel * 127.f * (C.una ? .73f : 1.f) + (C.program == 1 ? 11.f : 0.f);
+            const float touch = vel * 127.f * (1 - .27f * C.una) + (C.program == 1 ? 11.f : 0.f) + 24.f * C.tone[Channel::Hammer];
             const int layer = touch < 74 ? 0 : 1;
             auto& sound = v.acoustic;
             sound.lo.start(bank.find(0,layer,key),key,sr);
             sound.hi.start(bank.find(0,layer+1,key),key,sr);
             if (sound.active()) {
                 sound.blend = clamp((touch - (layer ? 79.f : 43.f)) / 26.f, 0.f, 1.f);
-                sound.level = .104f * std::pow(vel,1.83f) * (C.una ? .68f : 1.f)
-                    * dbGain(-.88f * std::max(0,key-60)/12.f + .28f * human * rng.normal());
+                sound.level = .104f * std::pow(vel,1.83f) * (1 - .32f * C.una)
+                    * dbGain(-.88f * std::max(0,key-60)/12.f + .28f * human * rng.normal() - 1.7f * std::abs(C.tone[Channel::Hammer]));
                 sound.pitch = 1.f + .00022f * human * rng.normal();
                 v.releaseRate = float(1 / (sr * (.023 + .046 * std::exp2((60.-key)/28.))));
                 v.key = key; v.ch = c; v.age = ++clock; v.modes = 0;
                 v.on = v.held = true; v.sostenuto = v.ghost = false;
                 v.damped = key <= 89; v.level = sound.level; v.attack = 1;
+                v.time = v.lent = 0;
+                C.key = std::max(C.key, .25f + vel);
                 updateSympathetic(c);
                 return;
             }
@@ -359,7 +376,7 @@ class Engine {
         if (piano) stretch = key > 72 ? 12.f * std::pow((key - 72) / 36.f, 2.f) : key < 48 ? -12.f * std::pow((48 - key) / 27.f, 2.f) : 0.f;
         const float f0 = hz(C, note + stretch * .01f);
         const float B = P.inharm * (std::exp(.0926f * note - 13.64f) + std::exp(-.0847f * note - 5.82f));
-        const float una = C.una ? .7f : 1.f;
+        const float una = 1 - .3f * C.una;
         const float reg = std::pow(f0 / 262.f, .42f);
         const float fc = P.bright * reg * (1 + P.brightVel * std::pow(vel, 1.55f)) * una * (1 + .03f * human * rng.normal());
         const float sigma0 = P.decay * std::pow(2.f, (note - 60) / P.decayKey);
@@ -410,6 +427,7 @@ class Engine {
         v.on = v.held = true; v.sustained = v.sostenuto = v.ghost = false;
         v.damped = P.dampers && !(piano && key > 89);
         v.applied = -1; v.setDamping(0);
+        v.time = v.lent = 0;
         const float contact = P.attack * std::pow(2.f, -(note - 60) / 36.f) * (1.7f - vel);
         v.attack = 0; v.step = float(1.0 / (std::max(.0004f, contact) * sr));
         v.noise = P.noise * loud * (.35f + vel); v.noiseDecay = float(std::exp(-1.0 / (P.noiseTime * sr)));
@@ -608,15 +626,26 @@ class Engine {
             auto& C = ch[c];
             if (!C.active) continue;
             std::fill(a, a + n, 0.f); std::fill(b, b + n, 0.f);
+            C.settle(dt);
             if (C.dyn >= 0) C.dynSmooth = C.dynSmooth < 0 ? C.dyn : C.dynSmooth + (C.dyn - C.dynSmooth) * (1 - std::exp(-dt / .035f));
             bool busy = false;
             for (auto& v : struck) if (v.on && v.ch == c) {
                 if (v.acoustic.active()) {
                     auto& sound = v.acoustic;
                     const float damp = v.ghost ? 1.f : damperFor(v);
-                    if (damp > 0) sound.level *= std::exp(-n * damp * damp * v.releaseRate);
+                    if (damp > 0) sound.level *= std::exp(-n * damp * damp * v.releaseRate * std::exp2(-2.f * C.tone[Channel::Release]));
+                    if (const float s = C.tone[Channel::Sustain]; s != 0) {
+                        // Treble strings die sooner, so they are given or robbed of more. A string cannot gain more than it had.
+                        float db = s * dt * (s > 0 ? 3.2f : 9.f) * std::exp2((v.key - 60) / 30.f);
+                        if (s > 0) db = std::min(db, 14.f - v.lent);
+                        v.lent += db; sound.level *= dbGain(db);
+                    }
+                    float hit = 1;
+                    if (const float h = C.tone[Channel::Hammer]; h != 0 && v.time < .25f)
+                        hit = h < 0 ? 1 + h * .82f * std::exp(-v.time / .016f) : 1 + h * .75f * std::exp(-v.time / .022f);
+                    v.time += dt;
                     const float ratio = C.a4/440.f * std::exp2((C.bend + C.detune*.01f)/12.f);
-                    sound.mix(a,b,n,ratio * sound.pitch,sound.level,sound.blend);
+                    sound.mix(a,b,n,ratio * sound.pitch,sound.level * hit,sound.blend);
                     v.level = sound.level;
                     v.on = sound.active() && v.level > 1e-6f;
                 } else {
@@ -626,19 +655,37 @@ class Engine {
                 busy = true;
             }
             for (auto& v : sung) if (v.on && v.ch == c) { render(v, a, b, n); busy = true; }
+            if (C.tone[Channel::Noise] > 0) mechanics(C, a, b, n);
             if (!C.drums && struckPatch(C.program).kind == Kind::Piano && !isSustained(C.program)) {
-                if (busy || boards[c].level > 1e-6f) { sympathetic(boards[c], a, b, n); busy = busy || boards[c].level > 1e-6f; }
+                if (busy || boards[c].level > 1e-6f) { sympathetic(boards[c], a, b, n, C.tone[Channel::Sympathy]); busy = busy || boards[c].level > 1e-6f; }
             }
             C.quiet = busy ? 0 : C.quiet + dt;
             if (C.quiet > .4f) { C.active = false; continue; }
             if (placed[c] != C.program + (C.drums ? 1000 : 0)) seat(c);
             const float g = C.volume * C.expression;
             alignas(32) float dl[MaxChunk] = {}, dr[MaxChunk] = {};
-            place[c][0].process(a, dl, dr, n, g);
-            place[c][1].process(b, dl, dr, n, g);
+            const float* T = C.tone;
+            if (T[Channel::Bright] != 0) {
+                const float k = clamp(6.2832f * 1900.f / float(sr), 0.f, .9f), up = dbGain(T[Channel::Bright] * (T[Channel::Bright] > 0 ? 8.f : 13.f)) - 1;
+                for (int s = 0; s < n; ++s) {
+                    C.shelfL += k * (a[s] - C.shelfL); a[s] += up * (a[s] - C.shelfL);
+                    C.shelfR += k * (b[s] - C.shelfR); b[s] += up * (b[s] - C.shelfR);
+                }
+            }
+            // Moving the microphones back trades the strings for the walls and the hall.
+            const float far = T[Channel::Distance], direct = far == 0 ? 1.f : dbGain(far > 0 ? -7.f * far : -2.f * far);
+            const float walls = (T[Channel::Room] == 0 ? 1.f : T[Channel::Room] < 0 ? 1 + T[Channel::Room] : 1 + 1.5f * T[Channel::Room])
+                * (far == 0 ? 1.f : dbGain(far > 0 ? 3.f * far : 10.f * far));
+            const float send = C.reverb * (far == 0 ? 1.f : dbGain(far > 0 ? 9.f * far : 14.f * far));
+            place[c][0].process(a, dl, dr, n, g, direct, walls);
+            place[c][1].process(b, dl, dr, n, g, direct, walls);
+            if (const float w = T[Channel::Width]; w != 0) {
+                const float side = w < 0 ? 1 + w : 1 + 1.4f * w;
+                for (int s = 0; s < n; ++s) { const float m = .5f * (dl[s] + dr[s]), d = .5f * (dl[s] - dr[s]) * side; dl[s] = m + d; dr[s] = m - d; }
+            }
             for (int s = 0; s < n; ++s) {
                 l[s] += dl[s]; r[s] += dr[s];
-                sendL[s] += dl[s] * C.reverb; sendR[s] += dr[s] * C.reverb;
+                sendL[s] += dl[s] * send; sendR[s] += dr[s] * send;
             }
             hallQuiet = 0;
         }
@@ -652,7 +699,22 @@ class Engine {
         }
     }
 
-    void sympathetic(Soundboard& board, float* a, float* b, int n) {
+    // Keys landing, dampers falling back, the pedal lifting eighty-eight of them.
+    void mechanics(Channel& C, float* a, float* b, int n) {
+        const float g = C.tone[Channel::Noise] * .012f, kd = std::exp(-1.f / (.011f * float(sr))), ld = std::exp(-1.f / (.02f * float(sr))), fd = std::exp(-1.f / (.11f * float(sr)));
+        const float lk = clamp(6.2832f * 900.f / float(sr), 0.f, .9f), hk = clamp(6.2832f * 170.f / float(sr), 0.f, .9f);
+        if (C.key + C.lift + C.foot < 1e-5f) return;
+        for (int s = 0; s < n; ++s) {
+            const float w = rng.bi();
+            C.nlow += lk * (w - C.nlow); C.nhigh += hk * (C.nlow - C.nhigh);
+            const float x = g * ((C.nlow - C.nhigh) * (2.6f * C.key + .5f * C.lift) + C.nhigh * (3.f * C.key + 3.4f * C.foot) + .11f * w * C.lift);
+            C.key *= kd; C.lift *= ld; C.foot *= fd;
+            a[s] += x; b[s] += x * .85f;
+        }
+    }
+
+    void sympathetic(Soundboard& board, float* a, float* b, int n, float more) {
+        const float out = more == 0 ? 1.f : more < 0 ? 1 + more : std::exp2(2.4f * more);
         auto& sr_ = board.re;
         auto& si_ = board.im;
         for (int s = 0; s < n; ++s) {
@@ -661,7 +723,7 @@ class Engine {
             turn(sr_, si_, board.sc, board.ss, sa, sb, Sym, x, y);
             const __m256 q = _mm256_set1_ps(in);
             for (int i = 0; i < Sym; i += 8) _mm256_store_ps(sr_ + i, _mm256_fmadd_ps(q, _mm256_load_ps(board.sg + i), _mm256_load_ps(sr_ + i)));
-            a[s] += x; b[s] += y;
+            a[s] += x * out; b[s] += y * out;
         }
         float e = 0;
         for (int i = 0; i < Sym; ++i) e += sr_[i] * sr_[i] + si_[i] * si_[i];
@@ -713,7 +775,7 @@ public:
         bool piano = false;
         for (auto& v : struck) if (v.on && v.held && v.ch == c && v.key == key) { v.held = false; piano = true; }
         for (auto& v : sung) if (v.on && v.held && v.ch == c && v.key == key) v.held = false;
-        if (piano) updateSympathetic(c);
+        if (piano) { updateSympathetic(c); ch[c].lift = std::max(ch[c].lift, .6f); }
     }
     void program(int c, int p) { c &= 15; if (!ch[c].drums) ch[c].program = p & 127; }
     void bend(int c, int value) {
@@ -728,6 +790,7 @@ public:
         // NotePerformer's numbering. Zero restores the default for its overrides.
         const float twice = value ? (value - 1) / 63.f : 1.f;
         const float bi = value ? (value - 64) / 63.f : 0.f;
+        const float tone = std::max(-1.f, (value - 64) / 63.f);
         switch (cc) {
         case 1: C.dyn = x; break;
         case 100: C.rpnLsb = value; break;
@@ -744,12 +807,21 @@ public:
         case 64: {
             const bool was = C.pedal > .5f;
             C.pedal = x;
-            if (was != (x > .5f)) updateSympathetic(c);
+            if (was != (x > .5f)) { updateSympathetic(c); C.foot = std::max(C.foot, was ? 1.f : .6f); }
             break;
         }
         case 66: for (auto& v : struck) if (v.on && v.ch == c) v.sostenuto = value >= 64 ? v.sostenuto || v.held : false; updateSympathetic(c); break;
-        case 67: C.una = value >= 64; break;
+        case 67: C.una = value >= 64 ? x : 0.f; break;
         case 68: C.legato = value >= 64; break;
+        case 71: C.want[Channel::Sustain] = tone; break;
+        case 72: C.want[Channel::Release] = tone; break;
+        case 73: C.want[Channel::Hammer] = tone; break;
+        case 74: C.want[Channel::Bright] = tone; break;
+        case 75: C.want[Channel::Sympathy] = tone; break;
+        case 76: C.want[Channel::Noise] = std::max(0.f, tone); break;
+        case 77: C.want[Channel::Width] = tone; break;
+        case 78: C.want[Channel::Room] = tone; break;
+        case 79: C.want[Channel::Distance] = tone; break;
         case 91: C.reverb = x; break;
         case 102: C.detune = value ? float(value - 64) : 0.f; break;
         case 104: C.unisons = std::min(value, MaxPlayers); break;
@@ -773,7 +845,10 @@ public:
         case 121: {
             const int program = C.program;
             const bool active = C.active;
-            C = Channel{}; C.drums = c == 9; C.active = active; C.program = program;
+            const Channel old = C;
+            C = Channel{}; C.drums = c == 9;
+            std::copy(old.tone, old.tone + Channel::Tones, C.tone);   // glides back to neutral
+ C.active = active; C.program = program;
             for (auto& v : struck) if (v.ch == c) v.sostenuto = false;
             updateSympathetic(c);
             break;

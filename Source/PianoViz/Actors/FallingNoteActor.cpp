@@ -88,7 +88,7 @@ void AFallingNoteActor::Assign(int32 InMidiNote, float InKeyboardZ, float InKeyX
 	SetActorHiddenInGame(false);
 }
 
-void AFallingNoteActor::Place(float BottomZ, float TopZ, float Struck, float Released, bool bSparks, bool bBounce, bool bRibbon, float SparkLevel, float Tail)
+void AFallingNoteActor::Place(float BottomZ, float TopZ, float Struck, float Released, bool bSparks, bool bBounce, bool bRibbon, float SparkLevel, float Tail, float Entrance)
 {
 	const float Height = TopZ - BottomZ;
 	const bool bBar = bRibbon && Height > .5f;
@@ -98,7 +98,10 @@ void AFallingNoteActor::Place(float BottomZ, float TopZ, float Struck, float Rel
 	{
 		// The bar is a little narrower than its key. Pitch sets the depth so neighbours never fight.
 		SetActorLocation(FVector(KeyX, MidiNote * .1f, (BottomZ + TopZ) * .5f));
-		SetActorScale3D(FVector(KeyWidth * .85f / 100.f, BarDepth / 100.f, Height / 100.f));
+		const float Open = Entrance * FMath::SmoothStep(0.f, KeyWidth * .65f, Height);
+		if (BarMID) BarMID->SetScalarParameterValue(TEXT("Strength"), Open);
+		if (BounceMID) BounceMID->SetScalarParameterValue(TEXT("Opacity"), Open);
+		SetActorScale3D(FVector(KeyWidth * .85f * (.62f + .38f*Open) / 100.f, BarDepth / 100.f, Height / 100.f));
 		SyncBounce();
 	}
 

@@ -15,6 +15,9 @@
 #include "Misc/SecureHash.h"
 #include "XmlFile.h"
 #include "XmlNode.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #include <algorithm>
 
@@ -194,7 +197,7 @@ int32 FittingDpi(const FString& Log, int32 Dpi)
  * Every page is read by a separate process. Pages are then independent: several
  * are read at once, and a page that Audiveris fails on does not lose the others.
  */
-FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser::FProgress& Progress)
+FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicParser::FProgress& Progress, const TAtomic<bool>* Cancel, bool bClock)
 {
 	const FString& Path = Section.Source;
 	FParsedScore ParseFailure;
@@ -205,11 +208,11 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 		return ParseFailure;
 	}
 	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/Audiveris/Audiveris/Audiveris.exe"));
-	// Experimental, precomputed visual readings must never mix with Audiveris pages.
+	// Precomputed visual readings must never mix with Audiveris pages.
 	const bool bPulse = FParse::Param(FCommandLine::Get(), TEXT("PulseScore"));
 	const bool bJoint = FParse::Param(FCommandLine::Get(), TEXT("JointScore"));
-	const bool bVisual = bJoint || bPulse || FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bJoint ? TEXT("_joint") : bPulse ? TEXT("_pulse") : bVisual ? TEXT("_visual") : TEXT("_pages"))));
+	const bool bVisual = bClock || bJoint || bPulse || FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
+	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bClock ? TEXT("_clock") : bJoint ? TEXT("_joint") : bPulse ? TEXT("_pulse") : bVisual ? TEXT("_visual") : TEXT("_pages"))));
 	const auto PageFile = [&Root](int32 Page, const TCHAR* Extension) { return Root / FString::Printf(TEXT("%03d.%s"), Page, Extension); };
 	IFileManager& Files = IFileManager::Get();
 
@@ -219,7 +222,7 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	if (FFileHelper::LoadFileToString(CountText, *(Root / TEXT("count.txt")))) PageCount = FCString::Atoi(*CountText);
 	if (bVisual && (PageCount <= 0 || PageCount >= 99999))
 	{
-		ParseFailure.ErrorMessage = bJoint ? TEXT("Missing joint cache. Run Reader/joint.py prepare after Pulse.") : bPulse ? TEXT("Missing timing cache. Run Reader/pulse.py prepare after select_score.py.") : TEXT("Missing visual reading. Run Tools/PdfScores/Reader/read_score.py first.");
+		ParseFailure.ErrorMessage = bClock ? TEXT("Missing clock reading. Run Reader/clock_score.py on this PDF.") : bJoint ? TEXT("Missing joint cache. Run Reader/joint.py prepare after Pulse.") : bPulse ? TEXT("Missing timing cache. Run Reader/pulse.py prepare after select_score.py.") : TEXT("Missing visual reading. Run Tools/PdfScores/Reader/read_score.py first.");
 		return ParseFailure;
 	}
 	if (PageCount <= 0 || PageCount >= 99999)
@@ -236,13 +239,36 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 			return ParseFailure;
 		}
 		// Asking for a page that cannot exist makes Audiveris report the page count and stop.
-		FString Output, Errors;
+		FString Output;
 		int32 Code = -1;
 		const FString Probe = Root / TEXT("probe");
-		FPlatformProcess::ExecProcess(*Exe, *FString::Printf(TEXT("-batch -sheets 99999 -output \"%s\" -- \"%s\""), *Probe, *Path), &Code, &Output, &Errors);
+		void* Read = nullptr;
+		void* Write = nullptr;
+		if (!FPlatformProcess::CreatePipe(Read, Write))
+		{
+			ParseFailure.ErrorMessage = TEXT("Could not start Audiveris.");
+			return ParseFailure;
+		}
+		FProcHandle CountJob = FPlatformProcess::CreateProc(*Exe, *FString::Printf(TEXT("-batch -sheets 99999 -output \"%s\" -- \"%s\""), *Probe, *Path),
+			false, true, true, nullptr, -1, nullptr, Write, nullptr, Write);
+		if (CountJob.IsValid())
+		{
+			while (FPlatformProcess::IsProcRunning(CountJob))
+			{
+				Output += FPlatformProcess::ReadPipe(Read);
+				if (IsEngineExitRequested() || (Cancel && Cancel->Load()))
+					FPlatformProcess::TerminateProc(CountJob, true);
+				FPlatformProcess::Sleep(.05f);
+			}
+			Output += FPlatformProcess::ReadPipe(Read);
+			FPlatformProcess::GetProcReturnCode(CountJob, &Code);
+			FPlatformProcess::CloseProc(CountJob);
+		}
+		FPlatformProcess::ClosePipe(Read, Write);
 		Files.DeleteDirectory(*Probe, false, true);
 		TArray<FString> Lines;
-		(Output + TEXT("\n") + Errors).ParseIntoArrayLines(Lines);
+		if (Cancel && Cancel->Load()) return ParseFailure;
+		Output.ParseIntoArrayLines(Lines);
 		for (const FString& Line : Lines)
 		{
 			int32 At = Line.Find(TEXT(" sheets in "));
@@ -278,6 +304,17 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	Pages.SetNum(PageCount);
 	TArray<int32> Waiting;
 	TSet<int32> Retry, MainStavesOnly, NoStaves;
+	// Clock says what each page is: music, something else such as a cover, or music it could not read.
+	TMap<int32, FString> Kinds;
+	FString KindText;
+	if (bClock && FFileHelper::LoadFileToString(KindText, *(Root / TEXT("pages.json"))))
+	{
+		TArray<TSharedPtr<FJsonValue>> Entries;
+		if (FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(KindText), Entries))
+			for (const TSharedPtr<FJsonValue>& Entry : Entries)
+				if (const TSharedPtr<FJsonObject>* Object; Entry->TryGetObject(Object))
+					Kinds.Add((int32)(*Object)->GetNumberField(TEXT("page")), (*Object)->GetStringField(TEXT("kind")));
+	}
 	for (int32 Page = FirstPage; Page <= LastPage; ++Page)
 	{
 		TArray<FString> Cached;
@@ -285,6 +322,18 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 		FPdfPage& Read = Pages[Page - 1];
 		if (bVisual)
 		{
+			const FString* Kind = Kinds.Find(Page);
+			if (Kind && *Kind == TEXT("other"))
+			{
+				NoStaves.Add(Page);
+				UE_LOG(LogTemp, Display, TEXT("Page %d has no music"), Page);
+				continue;
+			}
+			if (Kind && *Kind == TEXT("failed"))
+			{
+				ParseFailure.ErrorMessage = FString::Printf(TEXT("Clock could not read the music on page %d. Choose other pages, or try Audiveris."), Page);
+				return ParseFailure;
+			}
 			if (Cached.Num() != 1 || !Read.Load(Cached) || !Read.Pitches)
 			{
 				ParseFailure.ErrorMessage = FString::Printf(TEXT("Invalid visual reading on page %d."), Page);
@@ -322,9 +371,18 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	TMap<int32, int32> PageDpi;               // pages with their own resolution
 	int32 SharedDpi = 300;                    // for the rest of the book
 	int32 Done = Wanted - Waiting.Num();
-	if (Progress) Progress(Done, Wanted);
+	if (Progress) Progress(FString::Printf(TEXT("Reading pages (%d of %d)"), Done, Wanted), .95f * Done / Wanted);
 	while (!Waiting.IsEmpty() || !Running.IsEmpty())
 	{
+		if (Cancel && Cancel->Load())
+		{
+			for (auto& Job : Running)
+			{
+				FPlatformProcess::TerminateProc(Job.Process, true);
+				FPlatformProcess::CloseProc(Job.Process);
+			}
+			return ParseFailure;
+		}
 		if (IsEngineExitRequested()) Waiting.Reset();
 		while (!Waiting.IsEmpty() && Running.Num() < Most)
 		{
@@ -463,7 +521,7 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 			Files.DeleteDirectory(*Job.Folder, false, true);
 			Running.RemoveAt(i);
 			++Done;
-			if (Progress) Progress(Done, Wanted);
+			if (Progress) Progress(FString::Printf(TEXT("Reading pages (%d of %d)"), Done, Wanted), .95f * Done / Wanted);
 		}
 	}
 	if (IsEngineExitRequested()) return ParseFailure;
@@ -480,7 +538,9 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	}
 	if (Roots.IsEmpty())
 	{
-		ParseFailure.ErrorMessage = TEXT("Could not read this PDF. Try a clearer scan or MusicXML.");
+		ParseFailure.ErrorMessage = !Skipped.IsEmpty() && Lost.IsEmpty() && bVisual
+			? FString(FirstPage == 1 && LastPage == PageCount ? TEXT("There is no music in this PDF.") : TEXT("There is no music on the chosen pages."))
+			: FString(TEXT("Could not read this PDF. Try a clearer scan or MusicXML."));
 		return ParseFailure;
 	}
 	TArray<int32> FirstBars;
@@ -514,6 +574,98 @@ FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser:
 	}
 	return Result;
 }
+
+/**
+ * Read a whole PDF with Tools/PdfScores/Reader/clock_score.py and keep the result.
+ * It prints "@share|step" lines as it goes. Returns what went wrong, or nothing.
+ */
+FString PrepareClock(const FString& Pdf, const USheetMusicParser::FProgress& Progress, const TAtomic<bool>* Cancel)
+{
+	const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	const FString Python = Project / TEXT("Saved/Omr/env/Scripts/python.exe");
+	const FString Folder = Project / TEXT("Tools/PdfScores/Reader");
+	const FString Script = Folder / TEXT("clock_score.py");
+	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script))
+		return TEXT("The Clock reader is not set up on this computer.");
+
+	if (Progress) Progress(TEXT("Starting the Clock reader"), 0.f);
+	void* Read = nullptr;
+	void* Write = nullptr;
+	if (!FPlatformProcess::CreatePipe(Read, Write)) return TEXT("Could not start the Clock reader.");
+	FProcHandle Process = FPlatformProcess::CreateProc(*Python,
+		*FString::Printf(TEXT("-u -X utf8 \"%s\" -progress \"%s\""), *Script, *FPaths::ConvertRelativePathToFull(Pdf)),
+		false, true, true, nullptr, -1, *Folder, Write);
+	if (!Process.IsValid())
+	{
+		FPlatformProcess::ClosePipe(Read, Write);
+		return TEXT("Could not start the Clock reader.");
+	}
+
+	FString Text, Said;
+	const auto Listen = [&]()
+	{
+		Text += FPlatformProcess::ReadPipe(Read);
+		int32 End;
+		while (Text.FindChar(TEXT('\n'), End))
+		{
+			const FString Line = Text.Left(End).TrimStartAndEnd();
+			Text.RightChopInline(End + 1);
+			FString Share, Step;
+			if (Line.StartsWith(TEXT("@")) && Line.Mid(1).Split(TEXT("|"), &Share, &Step))
+			{
+				if (Progress) Progress(Step, FMath::Clamp(FCString::Atof(*Share), 0.f, 1.f));
+			}
+			else if (!Line.IsEmpty()) Said = (Said + TEXT("\n") + Line).Right(4000);
+		}
+	};
+	while (FPlatformProcess::IsProcRunning(Process))
+	{
+		Listen();
+		if (IsEngineExitRequested() || (Cancel && Cancel->Load())) FPlatformProcess::TerminateProc(Process, true);
+		FPlatformProcess::Sleep(.05f);
+	}
+	Text += TEXT("\n");
+	Listen();
+	int32 Code = -1;
+	FPlatformProcess::GetProcReturnCode(Process, &Code);
+	FPlatformProcess::CloseProc(Process);
+	FPlatformProcess::ClosePipe(Read, Write);
+	if (Code == 0) return FString();
+	UE_LOG(LogTemp, Warning, TEXT("Clock reader exit %d for %s%s"), Code, *Pdf, *Said);
+	return TEXT("The reading stopped early. Saved/Logs/PianoViz.log says why.");
+}
+
+/**
+ * Clock reads PDFs unless the section asks for Audiveris. Its reading is made the first time and kept.
+ * -ClockScore, -JointScore, -PulseScore and -VisualScore use only a reading made earlier.
+ * -AudiverisScore, -PdfRaw and -PdfRulesOnly are for Audiveris.
+ */
+FParsedScore RecognizePdf(const FScoreSection& Section, const USheetMusicParser::FProgress& Progress, const TAtomic<bool>* Cancel)
+{
+	const auto Asked = [](const TCHAR* Name) { return FParse::Param(FCommandLine::Get(), Name); };
+	if (Asked(TEXT("ClockScore"))) return RecognizePdfWith(Section, Progress, Cancel, true);
+	for (const TCHAR* Name : {TEXT("AudiverisScore"), TEXT("JointScore"), TEXT("PulseScore"), TEXT("VisualScore"), TEXT("PdfRaw"), TEXT("PdfRulesOnly")})
+		if (Asked(Name)) return RecognizePdfWith(Section, Progress, Cancel, false);
+	if (Section.Reader == 1) return RecognizePdfWith(Section, Progress, Cancel, false);
+
+	FParsedScore Score;
+	if (USheetMusicParser::HasClockReading(Section.Source))
+	{
+		if (Progress) Progress(TEXT("Building the score"), .97f);
+		Score = RecognizePdfWith(Section, nullptr, Cancel, true);
+		if (Score.bSuccess) return Score;
+		UE_LOG(LogTemp, Warning, TEXT("Reading %s again: %s"), *Section.Source, *Score.ErrorMessage);
+	}
+	Score = FParsedScore();
+	Score.ErrorMessage = PrepareClock(Section.Source, Progress, Cancel);
+	if (Score.ErrorMessage.IsEmpty())
+	{
+		if (Progress) Progress(TEXT("Building the score"), .97f);
+		Score = RecognizePdfWith(Section, nullptr, Cancel, true);
+	}
+	Score.bClockFailed = !Score.bSuccess;
+	return Score;
+}
 }
 
 namespace
@@ -523,7 +675,10 @@ namespace
 /** Something written in a bar, before the bars have been laid end to end. */
 template <class T> struct TInBar { T Item; int32 Bar; };
 
-struct FSlurEdge { double Beat; int32 Bar, Part, Staff, Voice, Number; bool bStart; int32 Chord = INDEX_NONE; };
+struct FSlurEdge { double Beat; int32 Bar, Part, Staff, Voice, Number; bool bStart; int32 Chord = INDEX_NONE; int32 Sheet = INDEX_NONE, Above = 0; };
+struct FClefChange { double Beat; int32 Bar, Part, Staff, Clef; };
+struct FOctaveEdge { double Beat; int32 Bar, Part, Staff, Number, Way; };      // 0 stops
+struct FSignOfPart { Performer::FSheetSign Item; int32 Bar, Part, Number, Kind; };   // Kind 0 stands alone, 1 opens and -1 closes a span
 struct FWedgeEdge { double Beat; int32 Bar, Part, Number, Kind; };       // 1 grow, -1 fade, 0 stop
 struct FTempoWord { double Beat; int32 Bar; float Ratio; };              // 0 marks a tempo
 
@@ -553,6 +708,53 @@ float TempoFromWords(const FString& Words)
 	return 0.f;
 }
 
+uint8 TupletBits(const FXmlNode* Sign)
+{
+	using FNote = Performer::FSheetNote;
+	if (Sign->GetAttribute(TEXT("type")) == TEXT("stop")) return FNote::TupletStop;
+	return FNote::TupletStart | (Sign->GetAttribute(TEXT("bracket")) == TEXT("yes") ? FNote::TupletBracket : 0)
+		| (Sign->GetAttribute(TEXT("show-number")) == TEXT("none") ? FNote::TupletHidden : 0);
+}
+
+int32 PlacementOf(const FXmlNode* Node)
+{
+	const FString Place = Node->GetAttribute(TEXT("placement"));
+	if (Place == TEXT("above")) return 1;
+	if (Place == TEXT("below")) return -1;
+	const FString Way = Node->GetAttribute(TEXT("orientation"));
+	if (Way == TEXT("over")) return 1;
+	if (Way == TEXT("under")) return -1;
+	return 0;
+}
+
+/** "1", "1, 2" or "1-3" as bits. */
+uint32 PassesOf(const FString& Numbers)
+{
+	uint32 Passes = 0;
+	int32 Last = 0;
+	bool bRange = false;
+	for (const TCHAR Char : Numbers)
+	{
+		if (Char == TEXT('-')) { bRange = Last > 0; continue; }
+		if (!FChar::IsDigit(Char) || Char == TEXT('0')) continue;
+		const int32 Number = Char - TEXT('0');
+		for (int32 k = bRange ? Last : Number; k <= Number; ++k) Passes |= 1u << (k - 1);
+		Last = Number;
+		bRange = false;
+	}
+	return Passes;
+}
+
+Performer::FBar::ELine LineOf(const FString& Style)
+{
+	if (Style == TEXT("light-light")) return Performer::FBar::Double;
+	if (Style == TEXT("light-heavy") || Style == TEXT("heavy")) return Performer::FBar::Final;
+	if (Style == TEXT("dashed")) return Performer::FBar::Dashed;
+	if (Style == TEXT("dotted")) return Performer::FBar::Dotted;
+	if (Style == TEXT("none")) return Performer::FBar::None;
+	return Performer::FBar::Plain;
+}
+
 int32 ProgramFromName(const FString& Name)
 {
 	static const TPair<const TCHAR*, int32> Names[] = {
@@ -568,6 +770,20 @@ int32 ProgramFromName(const FString& Name)
 }
 }
 
+bool USheetMusicParser::HasClockReading(const FString& Pdf)
+{
+	const FMD5Hash Hash = FMD5Hash::HashFile(*Pdf);
+	if (!Hash.IsValid()) return false;
+	const FString Root = FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + TEXT("_clock"));
+	// A completed score can still belong to an older Clock reader.
+	FString Current, Published;
+	return FPaths::FileExists(Root / TEXT("count.txt"))
+		&& FFileHelper::LoadFileToString(Current, *(FPaths::ProjectDir() / TEXT("Tools/PdfScores/Reader/clock-release.txt")))
+		&& FFileHelper::LoadFileToString(Published, *(Root / TEXT("release.txt")))
+		&& !Current.TrimStartAndEnd().IsEmpty()
+		&& Current.TrimStartAndEnd().Equals(Published.TrimStartAndEnd(), ESearchCase::CaseSensitive);
+}
+
 FParsedScore USheetMusicParser::ParseFile(const FString& AbsoluteFilePath)
 {
 	return ParseFileWithProgress(AbsoluteFilePath, nullptr);
@@ -580,7 +796,7 @@ FParsedScore USheetMusicParser::ParseFileWithProgress(const FString& AbsoluteFil
 	return ParseSection(Whole, Progress);
 }
 
-FParsedScore USheetMusicParser::ParseSection(const FScoreSection& Section, const FProgress& Progress)
+FParsedScore USheetMusicParser::ParseSection(const FScoreSection& Section, const FProgress& Progress, const TAtomic<bool>* Cancel)
 {
 	const FString& Path = Section.Source;
 	const FString Ext = FPaths::GetExtension(Path).ToLower();
@@ -591,7 +807,13 @@ FParsedScore USheetMusicParser::ParseSection(const FScoreSection& Section, const
 		return Out;
 	}
 
-	if (Ext == TEXT("pdf")) return RecognizePdf(Section, Progress);
+	if (Ext == TEXT("pdf")) {
+		// A cancelled worker may still be releasing page files when the same PDF is reopened.
+		static FCriticalSection ReaderLock;
+		FScopeLock Lock(&ReaderLock);
+		if (Cancel && Cancel->Load()) return {};
+		return RecognizePdf(Section, Progress, Cancel);
+	}
 	const bool bMidi = Ext == TEXT("mid") || Ext == TEXT("midi");
 	if (bMidi || Ext == TEXT("xml") || Ext == TEXT("musicxml") || Ext == TEXT("mxl"))
 	{
@@ -1055,6 +1277,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 	TArray<uint8> Ties;                       // 1 starts, 2 stops
 	TArray<TInBar<Performer::FSheetNote>> Sheet;
 	TArray<int32> SheetChord;                 // like ChordOf
+	TArray<FIntVector> Unprinted;              // rests the file hides: part, bar, staff
 	TArray<TInBar<Performer::FDynamic>> Dynamics;
 	TArray<TInBar<Performer::FDynamic>> Accents;
 	TArray<TInBar<Performer::FPedal>> Pedals;
@@ -1064,6 +1287,11 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 	TArray<FWedgeEdge> Wedges, WordWedges;
 	TArray<FTempoWord> TempoWords;
 	TArray<Performer::FBar> Bars;
+	const auto BarOf = [&Bars](int32 Index) -> Performer::FBar& { if (Bars.Num() <= Index) Bars.SetNum(Index + 1); return Bars[Index]; };
+	TArray<FClefChange> Clefs;
+	TArray<FOctaveEdge> OctaveEdges;
+	TArray<FSignOfPart> Signs;
+	int32 BeamGroups = 0, MostStaves = 1;
 
 	// Store offsets within each measure first. All parts share bar lines,
 	// even when recognition has omitted a measure from one part.
@@ -1155,6 +1383,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 		double Meter = CarriedMeter;
 		int32 BeamCount = 0;
 		bool bHiddenStaff = false;
+		uint32 OpenEnding = 0;
 
 		for (const FXmlNode* Measure : Part->GetChildrenNodes())
 		{
@@ -1176,13 +1405,69 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 			int32 ChordIndex = INDEX_NONE;
 			TMap<int32, int32> OpenBeams;
 			TMap<int32, double> VoiceEnds;
+			TMap<int32, int32> SheetBeams;            // by voice and size
+			TMap<int32, int32> BeamStems;             // which way the stems of a beam went at its start
+			int32 FirstOfChord = INDEX_NONE, FirstOnSheet = INDEX_NONE;
+			if (bFirstPart)
+			{
+				Performer::FBar& Bar = BarOf(MeasureIndex);
+				Bar.Width = FCString::Atof(*Measure->GetAttribute(TEXT("width"))) / 10.f;
+				if (const FXmlNode* Print = Measure->FindChildNode(TEXT("print")))
+					Bar.bSystem = Print->GetAttribute(TEXT("new-system")) == TEXT("yes") || Print->GetAttribute(TEXT("new-page")) == TEXT("yes");
+				if (MeasureIndex == FirstMeasure) Bar.bSystem = true;
+			}
 			if (bRecognized && (int32)Seen.size() <= MeasureIndex) Seen.resize(MeasureIndex + 1);
 
 			for (const FXmlNode* Child : Measure->GetChildrenNodes())
 			{
+				if (Child->GetTag() == TEXT("barline") && bFirstPart)
+				{
+					const bool bLeft = Child->GetAttribute(TEXT("location")) == TEXT("left");
+					const FString Style = ChildText(Child, TEXT("bar-style"));
+					if (!Style.IsEmpty() && !Child->FindChildNode(TEXT("repeat")))
+					{
+						if (!bLeft) BarOf(MeasureIndex).Line = LineOf(Style);
+						else if (MeasureIndex > 0 && LineOf(Style) != Performer::FBar::Plain) BarOf(MeasureIndex - 1).Line = LineOf(Style);
+					}
+					if (const FXmlNode* Ending = Child->FindChildNode(TEXT("ending")))
+					{
+						const FString Kind = Ending->GetAttribute(TEXT("type"));
+						const uint32 Passes = PassesOf(Ending->GetAttribute(TEXT("number")));
+						Performer::FBar& Bar = BarOf(MeasureIndex);
+						if (Kind == TEXT("start")) { OpenEnding = Passes; Bar.Ending = Passes; Bar.bEndingStart = true; }
+						else
+						{
+							if (!Bar.Ending) Bar.Ending = OpenEnding ? OpenEnding : Passes;
+							Bar.bEndingStop = true;
+							Bar.bEndingOpen = Kind == TEXT("discontinue");
+							OpenEnding = 0;
+						}
+					}
+					if (const FXmlNode* Repeat = Child->FindChildNode(TEXT("repeat")))
+					{
+						Performer::FBar& Bar = BarOf(MeasureIndex);
+						if (Repeat->GetAttribute(TEXT("direction")) == TEXT("forward")) Bar.bRepeatStart = true;
+						else
+						{
+							Bar.bRepeatEnd = true;
+							const FString Times = Repeat->GetAttribute(TEXT("times"));
+							if (!Times.IsEmpty()) Bar.Times = FMath::Clamp(FCString::Atoi(*Times), 1, 9);
+						}
+					}
+				}
+
 				// <attributes>
 				if (Child->GetTag() == TEXT("attributes"))
 				{
+					if (Child->FindChildNode(TEXT("staves"))) MostStaves = FMath::Max(MostStaves, FCString::Atoi(*ChildText(Child, TEXT("staves"))));
+					for (const FXmlNode* Clef : Child->GetChildrenNodes())
+					{
+						if (Clef->GetTag() != TEXT("clef")) continue;
+						const FString Sign = ChildText(Clef, TEXT("sign"));
+						const int32 Line = FCString::Atoi(*ChildText(Clef, TEXT("line")));
+						const int32 Code = Sign == TEXT("G") ? 0 : Sign == TEXT("F") ? 1 : Sign == TEXT("C") ? (Line == 4 ? 3 : 2) : INDEX_NONE;
+						if (Code != INDEX_NONE) Clefs.Add({CurrentBeat, MeasureIndex, PartIndex, FMath::Max(0, FCString::Atoi(*Clef->GetAttribute(TEXT("number"))) - 1), Code});
+					}
 					if (const FXmlNode* Details = Child->FindChildNode(TEXT("staff-details")))
 						bHiddenStaff = Details->GetAttribute(TEXT("print-object")) == TEXT("no");
 					if (const FXmlNode* DivNode = Child->FindChildNode(TEXT("divisions")))
@@ -1197,6 +1482,11 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 						BeatType = FMath::Clamp(FCString::Atoi(*ChildText(Time, TEXT("beat-type"))), 1, 32);
 						Meter = FCString::Atoi(*ChildText(Time, TEXT("beats"))) * 4. / BeatType;
 						if (bRecognized && Meter > 0.) Seen[MeasureIndex].Printed = Meter;
+						if (bFirstPart && Time->GetAttribute(TEXT("print-object")) != TEXT("no"))
+						{
+							const FString Symbol = Time->GetAttribute(TEXT("symbol"));
+							BarOf(MeasureIndex).Sign = Symbol == TEXT("common") ? Performer::FBar::Common : Symbol == TEXT("cut") ? Performer::FBar::Cut : Performer::FBar::Figures;
+						}
 					}
 					if (const FXmlNode* Transpose = Child->FindChildNode(TEXT("transpose")))
 						Info.Transpose = FCString::Atoi(*ChildText(Transpose, TEXT("chromatic")))
@@ -1215,6 +1505,16 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 					const int32 Patch = Written.Programs[PartIndex];
 					const bool bBowed = (Patch >= 40 && Patch <= 44) || Patch == 48 || Patch == 49;
 					const FXmlNode* Sound = Child->GetTag() == TEXT("sound") ? Child : Child->FindChildNode(TEXT("sound"));
+					if (Sound && bFirstPart)
+					{
+						uint8& Jump = BarOf(MeasureIndex).Jump;
+						if (Sound->GetAttribute(TEXT("dacapo")) == TEXT("yes")) Jump |= Performer::FBar::DaCapo;
+						if (!Sound->GetAttribute(TEXT("dalsegno")).IsEmpty()) Jump |= Performer::FBar::DalSegno;
+						if (!Sound->GetAttribute(TEXT("tocoda")).IsEmpty()) Jump |= Performer::FBar::ToCoda;
+						if (!Sound->GetAttribute(TEXT("fine")).IsEmpty()) Jump |= Performer::FBar::Fine;
+						if (!Sound->GetAttribute(TEXT("segno")).IsEmpty()) Jump |= Performer::FBar::Segno;
+						if (!Sound->GetAttribute(TEXT("coda")).IsEmpty()) Jump |= Performer::FBar::Coda;
+					}
 					const int32 BeforeDynamics = Dynamics.Num(), BeforePedals = Pedals.Num(), BeforeAccents = Accents.Num();
 					if (Sound)
 					{
@@ -1234,10 +1534,33 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 						{
 							const FString& Tag = Sign->GetTag();
 							const FString Kind = Sign->GetAttribute(TEXT("type"));
+							const FString Where = Sign->GetAttribute(TEXT("default-y"));
+							// What the page shows, beside what it means.
+							const auto Show = [&](Performer::FSheetSign::EKind Shape, const FString& Words, int32 Number = 0, int32 Edge = 0)
+							{
+								FSignOfPart& Entry = Signs.AddDefaulted_GetRef();
+								Entry.Item.Kind = Shape;
+								Entry.Item.Beat = Entry.Item.End = At;
+								Entry.Item.Staff = Staff;
+								Entry.Item.bAbove = bAbove;
+								Entry.Item.Height = Where.IsEmpty() ? 0.f : FCString::Atof(*Where) / 10.f + 2.f;
+								Entry.Item.Text = TCHAR_TO_UTF8(*Words);
+								Entry.Bar = MeasureIndex; Entry.Part = PartIndex; Entry.Number = Number; Entry.Kind = Edge;
+							};
+							if (Tag == TEXT("segno")) Show(Performer::FSheetSign::Segno, FString());
+							if (Tag == TEXT("coda")) Show(Performer::FSheetSign::Coda, FString());
+							if (Tag == TEXT("symbol") && Sign->GetContent().Contains(TEXT("fermata"))) Show(Performer::FSheetSign::Fermata, FString());
+							if (Tag == TEXT("octave-shift"))
+							{
+								const int32 Octaves = FCString::Atoi(*Sign->GetAttribute(TEXT("size"))) == 15 ? 2 : 1;
+								const int32 Way = Kind == TEXT("down") ? Octaves : Kind == TEXT("up") ? -Octaves : 0;
+								if (Kind != TEXT("continue")) OctaveEdges.Add({At, MeasureIndex, PartIndex, Staff, FCString::Atoi(*Sign->GetAttribute(TEXT("number"))), Way});
+							}
 							if (Tag == TEXT("dynamics"))
 							{
 								for (const FXmlNode* Mark : Sign->GetChildrenNodes())
 								{
+									Show(Performer::FSheetSign::Dynamic, Mark->GetTag() == TEXT("other-dynamics") ? Mark->GetContent().TrimStartAndEnd() : Mark->GetTag());
 									const FString& Name = Mark->GetTag();
 									Performer::FDynamic Dynamic{At, PartIndex, Staff, LevelOf(Name), bAbove};
 									if (Dynamic.Level > -9.f) Dynamics.Add({Dynamic, MeasureIndex});
@@ -1253,10 +1576,16 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 							{
 								const int32 Id = FCString::Atoi(*Sign->GetAttribute(TEXT("number")));
 								const int32 Way = Kind == TEXT("crescendo") ? 1 : Kind == TEXT("diminuendo") ? -1 : 0;
-								if (Kind != TEXT("continue")) Wedges.Add({At, MeasureIndex, PartIndex, Id, Way});
+								if (Kind != TEXT("continue"))
+								{
+									Wedges.Add({At, MeasureIndex, PartIndex, Id, Way});
+									Show(Way < 0 ? Performer::FSheetSign::Fade : Performer::FSheetSign::Grow, FString(), Id, Way ? 1 : -1);
+								}
 							}
 							else if (Tag == TEXT("pedal"))
 							{
+								const bool bDown = Kind == TEXT("start") || Kind == TEXT("resume") || Kind == TEXT("change");
+								if (bDown || Kind == TEXT("stop")) Show(bDown ? Performer::FSheetSign::Pedal : Performer::FSheetSign::PedalUp, FString());
 								if (Kind == TEXT("change")) Pedals.Add({{At, PartIndex, false}, MeasureIndex});
 								if (Kind == TEXT("start") || Kind == TEXT("change") || Kind == TEXT("resume")) Pedals.Add({{At, PartIndex, true}, MeasureIndex});
 								else if (Kind == TEXT("stop") || Kind == TEXT("discontinue")) Pedals.Add({{At, PartIndex, false}, MeasureIndex});
@@ -1272,6 +1601,16 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 							else if (Tag == TEXT("words"))
 							{
 								const FString Words = Sign->GetContent().ToLower();
+								if (!Sign->GetContent().TrimStartAndEnd().IsEmpty())
+								{
+									Show(Performer::FSheetSign::Words, Sign->GetContent().TrimStartAndEnd());
+									Performer::FSheetSign& Printed = Signs.Last().Item;
+									const FString Slant = Sign->GetAttribute(TEXT("font-style")), Weight = Sign->GetAttribute(TEXT("font-weight"));
+									if (!Slant.IsEmpty() || !Weight.IsEmpty())
+										Printed.Style = (Slant == TEXT("italic") ? Performer::FSheetSign::Italic : 0) | (Weight == TEXT("bold") ? Performer::FSheetSign::Bold : 0);
+									Printed.Size = FMath::Clamp(FCString::Atof(*Sign->GetAttribute(TEXT("font-size"))) / 5.f, 0.f, 5.f);
+									Printed.Shift = FMath::Clamp(FCString::Atof(*Sign->GetAttribute(TEXT("relative-x"))) / 10.f, -14.f, 14.f);
+								}
 								const float Named = TempoFromWords(Words);
 								if (Performer::IsKeyboard(Patch))
 								{
@@ -1391,8 +1730,51 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 							Printed.Actual = FMath::Clamp(FCString::Atoi(*ChildText(Ratio, TEXT("actual-notes"))), 1, 99);
 							Printed.Normal = FMath::Clamp(FCString::Atoi(*ChildText(Ratio, TEXT("normal-notes"))), 1, 99);
 						}
+						Printed.Bar = MeasureIndex;
+						const FString Way = ChildText(Child, TEXT("stem"));
+						Printed.Stem = Way == TEXT("up") ? 1 : Way == TEXT("down") ? -1 : 0;
+						Printed.bPrinted = Child->FindChildNode(TEXT("accidental")) != nullptr;
+						if (const FXmlNode* Small = Child->FindChildNode(TEXT("grace"))) Printed.bSlash = Small->GetAttribute(TEXT("slash")) == TEXT("yes");
+						const int32 Line = Printed.Voice * 2 + (bGrace ? 1 : 0);
+						if (!bIsChord)
+						{
+							for (const FXmlNode* Beam : Child->GetChildrenNodes())
+							{
+								if (Beam->GetTag() != TEXT("beam")) continue;
+								const FString Word = Beam->GetContent().TrimStartAndEnd();
+								const int32 Level = FMath::Max(1, FCString::Atoi(*Beam->GetAttribute(TEXT("number"))));
+								if (Level == 1 && Word == TEXT("begin")) { BeamStems.Add(BeamGroups, Printed.Stem); SheetBeams.Add(Line, BeamGroups++); }
+								else if (Level == 1 && !SheetBeams.Contains(Line))
+								{
+									// A beam that crosses the staves goes on in the voice of the other staff.
+									int32 Group = INDEX_NONE, Score = INDEX_NONE;
+									for (const auto& Open : SheetBeams)
+									{
+										const int32 Value = Open.Value + (BeamStems.FindRef(Open.Value) == Printed.Stem ? 1 << 24 : 0);    // the last one begun with stems this way
+										if ((Open.Key & 1) == (Line & 1) && Value > Score) { Score = Value; Group = Open.Value; }
+									}
+									if (Group == INDEX_NONE) Group = BeamGroups++;
+									SheetBeams.Add(Line, Group);
+								}
+								if (Word == TEXT("begin") || Word == TEXT("continue") || Word == TEXT("forward hook")) Printed.BeamRight = FMath::Max(Printed.BeamRight, Level);
+								if (Word == TEXT("end") || Word == TEXT("continue") || Word == TEXT("backward hook")) Printed.BeamLeft = FMath::Max(Printed.BeamLeft, Level);
+								if (const int32* Group = SheetBeams.Find(Line)) Printed.Beam = *Group;
+								if (Level == 1 && Word == TEXT("end") && SheetBeams.Contains(Line))
+								{
+									const int32 Group = SheetBeams[Line];
+									for (auto It = SheetBeams.CreateIterator(); It; ++It) if (It.Value() == Group) It.RemoveCurrent();
+								}
+							}
+						}
+						else if (FirstOnSheet != INDEX_NONE)
+						{
+							const Performer::FSheetNote& First = Sheet[FirstOnSheet].Item;
+							Printed.Beam = First.Beam; Printed.BeamLeft = First.BeamLeft; Printed.BeamRight = First.BeamRight;
+							if (!Printed.Stem) Printed.Stem = First.Stem;
+						}
 					}
 					const bool bPrinted = Child->GetAttribute(TEXT("print-object")) != TEXT("no");
+					if (bIsRest && !bPrinted) Unprinted.Add({PartIndex, MeasureIndex, FMath::Clamp(FCString::Atoi(*ChildText(Child, TEXT("staff"))) - 1, 0, 1)});
 					if (bIsRest && bPrinted && !bGrace)
 					{
 						const FXmlNode* Rest = Child->FindChildNode(TEXT("rest"));
@@ -1400,6 +1782,21 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 						Printed.bWholeBar = Rest->GetAttribute(TEXT("measure")) == TEXT("yes") || (Printed.Type <= 0 && Child->FindChildNode(TEXT("type")) == nullptr);
 						Printed.Staff = FMath::Clamp(FCString::Atoi(*ChildText(Child, TEXT("staff"))) - 1, 0, 1);
 						Printed.Source = -1 - PartIndex;     // the part, until the notes are joined
+						const FString Step = ChildText(Rest, TEXT("display-step"));
+						if (!Step.IsEmpty())
+						{
+							Printed.Step = FMath::Max(0, FString(TEXT("CDEFGAB")).Find(Step.ToUpper()));
+							Printed.Octave = FCString::Atoi(*ChildText(Rest, TEXT("display-octave")));
+							Printed.bPrinted = true;
+						}
+						else if (const FString Y = Child->GetAttribute(TEXT("relative-y")); !Y.IsEmpty()) Printed.Place = FCString::Atof(*Y) / 10.f;
+						for (const FXmlNode* Item : Child->GetChildrenNodes())
+							if (Item->GetTag() == TEXT("notations"))
+								for (const FXmlNode* Sign : Item->GetChildrenNodes())
+								{
+									if (Sign->GetTag() == TEXT("fermata")) { Printed.Marks |= Performer::Fermata; Printed.MarksAbove = Sign->GetAttribute(TEXT("type")) == TEXT("inverted") ? -1 : 1; }
+									if (Sign->GetTag() == TEXT("tuplet")) Printed.Tuplet |= TupletBits(Sign);
+								}
 						Sheet.Add({Printed, MeasureIndex});
 						SheetChord.Add(ChordIndex);
 					}
@@ -1467,9 +1864,14 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 										const FString Kind = Sign->GetAttribute(TEXT("type"));
 										if (Kind != TEXT("continue"))
 											SlurEdges.Add({ChordStart, MeasureIndex, PartIndex, Note.Staff, Note.Voice,
-												FCString::Atoi(*Sign->GetAttribute(TEXT("number"))), Kind == TEXT("start"), ChordIndex});
+												FCString::Atoi(*Sign->GetAttribute(TEXT("number"))), Kind == TEXT("start"), ChordIndex, Sheet.Num(), PlacementOf(Sign)});
 									}
-									else if (Tag == TEXT("fermata")) Note.Marks |= Performer::Fermata;
+									else if (Tag == TEXT("tuplet")) Printed.Tuplet |= TupletBits(Sign);
+									else if (Tag == TEXT("fermata"))
+									{
+										Note.Marks |= Performer::Fermata;
+										if (!Printed.MarksAbove) Printed.MarksAbove = Sign->GetAttribute(TEXT("type")) == TEXT("inverted") ? -1 : 1;
+									}
 									else if (Tag == TEXT("arpeggiate"))
 										ChordArpeggio = Performer::Arpeggio | (Sign->GetAttribute(TEXT("direction")) == TEXT("down") ? Performer::ArpeggioDown : 0);
 									else if (Tag == TEXT("articulations"))
@@ -1483,6 +1885,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 											else if (Name == TEXT("detached-legato")) Note.Marks |= Performer::Tenuto | Performer::Staccato;
 											else if (Name == TEXT("accent")) Note.Marks |= Performer::Accent;
 											else if (Name == TEXT("strong-accent")) Note.Marks |= Performer::Marcato;
+											if (!Printed.MarksAbove) Printed.MarksAbove = PlacementOf(Touch);
 										}
 									}
 									else if (Tag == TEXT("ornaments"))
@@ -1493,9 +1896,17 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 											if (Name == TEXT("trill-mark")) Note.Marks |= Performer::Trill;
 											else if (Name == TEXT("mordent")) Note.Marks |= Performer::Mordent;
 											else if (Name == TEXT("inverted-mordent")) Note.Marks |= Performer::InvertedMordent;
-											else if (Name == TEXT("turn") || Name == TEXT("delayed-turn")) Note.Marks |= Performer::Turn;
-											else if (Name == TEXT("tremolo") && Ornament->GetAttribute(TEXT("type")) != TEXT("start") && Ornament->GetAttribute(TEXT("type")) != TEXT("stop"))
-												Note.Tremolo = FMath::Clamp(FCString::Atoi(*Ornament->GetContent()), 0, 4);
+											else if (Name.EndsWith(TEXT("turn")))
+												Note.Marks |= Performer::Turn | (Name.Contains(TEXT("inverted")) ? Performer::InvertedTurn : 0) | (Name.StartsWith(TEXT("delayed")) ? Performer::DelayedTurn : 0);
+											else if (Name == TEXT("tremolo"))
+											{
+												const FString Kind = Ornament->GetAttribute(TEXT("type"));
+												Printed.Tremolo = FMath::Clamp(FCString::Atoi(*Ornament->GetContent()), 0, 5);
+												Printed.Shake = Kind == TEXT("start") ? 1 : Kind == TEXT("stop") ? 2 : 0;
+												// Beams and flags already divide the note. The strokes divide it further.
+												Note.Tremolo = Printed.Tremolo ? FMath::Min(6, Printed.Tremolo + FMath::Max(0, Printed.Type - 2)) : 0;
+												Note.Shake = Printed.Shake;
+											}
 										}
 									}
 								}
@@ -1507,7 +1918,28 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 								if (bIsChord) for (int32 k = Notes.Num() - 1; k >= 0 && Notes[k].Bar == MeasureIndex && Notes[k].Item.Part == PartIndex
 									&& Notes[k].Item.Beat == ChordStart && Notes[k].Item.Voice == Note.Voice; --k) Notes[k].Item.Marks |= ChordArpeggio;
 							}
+							if (bIsChord && FirstOfChord != INDEX_NONE)
+							{
+								// A sign over a chord is for all of it. A decorated chord decorates its top note.
+								constexpr uint32 Touch = Performer::Staccato | Performer::Staccatissimo | Performer::Tenuto | Performer::Accent | Performer::Marcato | Performer::Fermata;
+								constexpr uint32 Decoration = Performer::Trill | Performer::Mordent | Performer::InvertedMordent | Performer::Turn | Performer::InvertedTurn | Performer::DelayedTurn;
+								uint32 Shared = Note.Marks & Touch;
+								int32 Top = Notes.Num() - 1;
+								for (int32 k = FirstOfChord; k < Notes.Num(); ++k) { Shared |= Notes[k].Item.Marks & Touch; if (Notes[k].Item.Marks & Decoration) Top = k; }
+								Note.Marks |= Shared;
+								for (int32 k = FirstOfChord; k < Notes.Num(); ++k) Notes[k].Item.Marks |= Shared;
+								if ((Notes[Top].Item.Marks & Decoration) && Notes[Top].Item.Pitch < Note.Pitch)
+								{
+									Note.Marks |= Notes[Top].Item.Marks & Decoration;
+									Notes[Top].Item.Marks &= ~Decoration;
+								}
+								const Performer::FNote& First = Notes[FirstOfChord].Item;
+								if (!Note.Tremolo) { Note.Tremolo = First.Tremolo; Note.Shake = First.Shake; }
+								if (FirstOnSheet != INDEX_NONE && !Printed.Tremolo) { Printed.Tremolo = Sheet[FirstOnSheet].Item.Tremolo; Printed.Shake = Sheet[FirstOnSheet].Item.Shake; }
+							}
+							Note.Bar = MeasureIndex;
 							const int32 Added = Notes.Add({Note, MeasureIndex});
+							if (!bIsChord) { FirstOfChord = Added; FirstOnSheet = Sheet.Num(); }
 							Ties.Add(Tie);
 							ChordOf.Add(ChordIndex);
 							Printed.Pitch = MidiNote;
@@ -1516,6 +1948,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 							Printed.Alter = Alter;
 							Printed.Staff = FMath::Min(StaffNumber, 1);
 							Printed.Source = Added;
+							Printed.Marks |= Note.Marks & ~uint32(Performer::Grace);
 							Sheet.Add({Printed, MeasureIndex});
 							SheetChord.Add(ChordIndex);
 							if (bGrace)
@@ -1537,7 +1970,8 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 
 			if (MeasureLengths.Num() <= MeasureIndex) MeasureLengths.SetNumZeroed(MeasureIndex + 1);
 			MeasureLengths[MeasureIndex] = FMath::Max(MeasureLengths[MeasureIndex], MeasureEnd);
-			if (Bars.Num() <= MeasureIndex) Bars.SetNum(MeasureIndex + 1);
+			BarOf(MeasureIndex);
+			if (bFirstPart && OpenEnding && !Bars[MeasureIndex].Ending) Bars[MeasureIndex].Ending = OpenEnding;
 			if (bFirstPart || PartIndex == PianoPart) { Bars[MeasureIndex].BeatType = BeatType; Bars[MeasureIndex].Fifths = Fifths; Bars[MeasureIndex].Meter = Meter; }
 			if (bRecognized) Seen[MeasureIndex].Meter = FMath::Max(Seen[MeasureIndex].Meter, Meter);
 			++MeasureIndex;
@@ -1603,6 +2037,21 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 		Bars[i].Length = FMath::Max(MeasureLengths[i], .25f);
 		Offset += MeasureLengths[i];
 	}
+	for (int32 i = 0; i < Bars.Num(); ++i)
+	{
+		Bars[i].Written = i;
+		// A bracket that nothing closes covers its first bar.
+		if (Bars[i].bEndingStart && !Bars[i].bEndingStop)
+		{
+			int32 Last = i;
+			while (Last < Bars.Num() && !Bars[Last].bEndingStop && (Last == i || !Bars[Last].bEndingStart)) ++Last;
+			if (Last >= Bars.Num() || !Bars[Last].bEndingStop)
+			{
+				for (int32 k = i + 1; k < Last; ++k) Bars[k].Ending = 0;
+				Bars[i].bEndingStop = Bars[i].bEndingOpen = true;
+			}
+		}
+	}
 	Written.Bars.assign(Bars.GetData(), Bars.GetData() + Bars.Num());
 	const auto Place = [&BarStart](auto& From, auto& To)
 	{
@@ -1658,6 +2107,8 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 
 	struct FSlur { double Start, End; int32 Part, Staff, Voice, EndVoice; };
 	TArray<FSlur> Slurs;
+	struct FDrawn { int32 First, Last, Above; };
+	TArray<FDrawn> DrawnSlurs;
 	TMap<int32, FSlurEdge> OpenSlurs;
 	for (FSlurEdge& Edge : SlurEdges)
 	{
@@ -1666,6 +2117,8 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 		if (Edge.bStart) { OpenSlurs.Add(Key, Edge); continue; }
 		if (const FSlurEdge* Open = OpenSlurs.Find(Key))
 		{
+			if (Edge.Beat >= Open->Beat - .001 && Edge.Beat - Open->Beat < 64. && Edge.Sheet != Open->Sheet)
+				DrawnSlurs.Add({Open->Sheet, Edge.Sheet, Open->Above ? Open->Above : Edge.Above});
 			if (Edge.Beat > Open->Beat && Edge.Beat - Open->Beat < 32. && Edge.Staff == Open->Staff)
 				Slurs.Add({Open->Beat, Edge.Beat, Edge.Part, Edge.Staff, Open->Voice, Edge.Voice});
 			OpenSlurs.Remove(Key);
@@ -1710,6 +2163,9 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 			Ties[Next] |= 8;
 			Last = Next;
 		}
+		// Ends that nothing answers may be answered at a repeat or in another ending.
+		Notes[First].Item.bTieIn = (Ties[First] & 2) != 0;
+		Notes[First].Item.bTieOut = (Ties[Last] & 1) && !(Ties[Last] & 4);
 	}
 	TMap<int32, int32> Sounding;
 	for (int32 i = 0; i < Notes.Num(); ++i)
@@ -1748,6 +2204,9 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 		if (!Found || Found->Hands == 3) return Printed;
 		return Found->Hands ? Found->Hands - 1 : Found->Sum / Found->Count < 55 ? 1 : 0;
 	};
+	TArray<int32> OnPage;                     // where each entry of Sheet went
+	OnPage.Init(INDEX_NONE, Sheet.Num());
+	TSet<int32> SheetParts;
 	for (int32 i = 0; i < Sheet.Num(); ++i)
 	{
 		Performer::FSheetNote Item = Sheet[i].Item;
@@ -1764,10 +2223,70 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 			Item.bContinued = (Ties[Raw] & 8) != 0;
 			Item.Hand = Notes[Raw].Item.Hand;
 			if (Item.Hand >= 0) Item.Staff = Item.Hand;
+			Item.Order = Notes[Raw].Item.GraceOrder;
+			SheetParts.Add(SheetPart);
+			int32 Open = 0;
+			for (const FOctaveEdge& Edge : OctaveEdges)
+			{
+				if (Edge.Part != SheetPart || FMath::Min(Edge.Staff, 1) != Sheet[i].Item.Staff) continue;
+				const double At = Edge.Bar == Sheet[i].Bar ? Edge.Beat - Item.Beat : Edge.Bar < Sheet[i].Bar ? -1. : 1.;
+				if (At < .001) Open = Edge.Way;
+			}
+			Item.Shift = Open;
 		}
 		Item.Beat += BarStart[Sheet[i].Bar];
+		OnPage[i] = (int32)Written.Sheet.size();
 		Written.Sheet.push_back(Item);
 	}
+	for (const FIntVector& Rest : Unprinted)
+	{
+		const int32 Staff = StaffOf(Rest.X, Rest.Z);
+		if (Written.Bars.size() > size_t(Rest.Y) && (!bPiano || Performer::IsKeyboard(Written.Programs[Rest.X]))
+			&& std::none_of(Written.Sheet.begin(), Written.Sheet.end(), [&](const Performer::FSheetNote& Item) { return Item.Bar == Rest.Y && Item.Staff == Staff; }))
+			Written.Bars[Rest.Y].Blank |= 1 << Staff;
+	}
+	for (const FDrawn& Slur : DrawnSlurs)
+		if (OnPage.IsValidIndex(Slur.First) && OnPage.IsValidIndex(Slur.Last) && OnPage[Slur.First] >= 0 && OnPage[Slur.Last] >= 0)
+			Written.SheetSlurs.push_back({OnPage[Slur.First], OnPage[Slur.Last], Slur.Above});
+	const auto Prints = [&](int32 Part) { return !bPiano || Performer::IsKeyboard(Written.Programs[Part]); };
+	for (const FClefChange& Clef : Clefs)
+		if (Prints(Clef.Part) && Clef.Staff < 2)
+			Written.SheetClefs.push_back({Clef.Beat + BarStart[Clef.Bar], Clef.Bar, Clef.Staff, Clef.Clef});
+	std::stable_sort(Written.SheetClefs.begin(), Written.SheetClefs.end(), [](const Performer::FSheetClef& A, const Performer::FSheetClef& B) { return A.Beat < B.Beat; });
+	for (Performer::FSheetNote& Item : Written.Sheet)
+	{
+		if (!Item.bRest || !Item.bPrinted) continue;
+		int32 Clef = Item.Staff;
+		for (const Performer::FSheetClef& Change : Written.SheetClefs) if (Change.Staff == Item.Staff && Change.Beat < Item.Beat + .001) Clef = Change.Clef;
+		static const int32 Middles[] = {34, 22, 28, 26};
+		Item.Place = FMath::RoundToFloat((Item.Octave * 7 + Item.Step - Middles[Clef]) * .5f);
+		Item.bPrinted = false;
+	}
+	TMap<int32, int32> OpenSigns;
+	for (FSignOfPart& Sign : Signs)
+	{
+		if (!Prints(Sign.Part)) continue;
+		Sign.Item.Beat += BarStart[Sign.Bar];
+		Sign.Item.End = Sign.Item.Beat;
+		Sign.Item.Bar = Sign.Bar;
+		Sign.Item.Staff = FMath::Min(Sign.Item.Staff, 1);
+		const int32 Key = Sign.Part * 64 + Sign.Number;
+		if (Sign.Kind < 0)
+		{
+			if (const int32* Open = OpenSigns.Find(Key))
+				if (Sign.Item.Beat > Written.SheetSigns[*Open].Beat + .05) Written.SheetSigns[*Open].End = Sign.Item.Beat;
+			OpenSigns.Remove(Key);
+			continue;
+		}
+		if (Sign.Kind > 0) OpenSigns.Add(Key, (int32)Written.SheetSigns.size());
+		Written.SheetSigns.push_back(Sign.Item);
+	}
+	std::erase_if(Written.SheetSigns, [](const Performer::FSheetSign& Sign)
+	{
+		return (Sign.Kind == Performer::FSheetSign::Grow || Sign.Kind == Performer::FSheetSign::Fade) && Sign.End <= Sign.Beat;
+	});
+	// One instrument on two staves is set as its source shows it. Anything pieced together is left to the engraver.
+	Written.bPage = SheetParts.Num() == 1 && MostStaves == 2 && !Written.SheetClefs.empty() && !bRecognized;
 
 	if (Out.Notes.IsEmpty())
 	{

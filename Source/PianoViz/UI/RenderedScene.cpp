@@ -169,6 +169,8 @@ int32 USheetMusicWidget::PaintScene(const UNoteManagerSubsystem& Notes, const FG
 		const float U = T-I;
 		Pose = FMath::CubicInterp(Stops[I], .5f*(Stops[(I+1)%4]-Stops[(I+3)%4]),
 			Stops[(I+1)%4], .5f*(Stops[(I+2)%4]-Stops[I]), U);
+		// The window-side grand sits right of centre in the wider room.
+		if (SceneIndex == 2) Pose.X += .26f*(Pose.Z-1.f);
 	}
 	const FVector2f Extent = Fit*Pose.Z;
 	// Clamp near the wide stop where spline tangents can expose the edges.

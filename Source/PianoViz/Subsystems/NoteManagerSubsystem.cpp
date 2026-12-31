@@ -9,12 +9,8 @@
 #include "Parsing/SheetMusicParser.h"
 #include "Tickable.h"
 #include "Algo/BinarySearch.h"
+#include "Misc/ScopeExit.h"
 #include <algorithm>
-
-static TAutoConsoleVariable<float> CVarHumanize(TEXT("piano.Humanize"), 1.f,
-	TEXT("Timing and touch variation when playing a score. 0 keeps the written rhythm exactly."));
-static TAutoConsoleVariable<float> CVarExpression(TEXT("piano.Expression"), 1.f,
-	TEXT("Phrasing and balance when playing a score. 0 keeps only the written dynamics."));
 
 // A piece starts after a count-in that lets its first notes fall. Anywhere else the
 // lead only has to outlast the pipe and one audio buffer.
@@ -43,13 +39,22 @@ void UNoteManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Look = Studio.Current;
 	ApplyPreferences();
 	bSavePending = false;
+	Interpreter.Load();
+	Interpreter.Changed = [this](bool bNewScore)
+	{
+		if (bNewScore && HasPerformance()) InterpretScore(SharedMidi ? *SharedMidi : TArray<FRecordedEvent>(), SourceClock);
+		Reinterpret();
+	};
 #if PLATFORM_WINDOWS
 	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Instrument/Bin/PianoHost.exe"));
 	void* ReadEnd = nullptr;
-	if (!FParse::Param(FCommandLine::Get(),TEXT("nosound")) && FPaths::FileExists(Exe)
+	// A test can have the real instrument write what it plays to a file. Nothing is heard then.
+	FString Capture;
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && FParse::Value(FCommandLine::Get(), TEXT("ProbeCapture="), Capture)) Capture = FString::Printf(TEXT("--capture \"%s\""), *Capture);
+	if ((!FParse::Param(FCommandLine::Get(),TEXT("nosound")) || !Capture.IsEmpty()) && FPaths::FileExists(Exe)
 	    && FPlatformProcess::CreatePipe(ReadEnd, HostInput, true))
 	{
-		Host = FPlatformProcess::CreateProc(*Exe, TEXT(""), false, true, true, nullptr, 0, nullptr, nullptr, ReadEnd);
+		Host = FPlatformProcess::CreateProc(*Exe, *Capture, false, true, true, nullptr, 0, nullptr, nullptr, ReadEnd);
 		FPlatformProcess::ClosePipe(ReadEnd, nullptr);
 		UE_LOG(LogTemp, Log, TEXT("[PianoViz] Felt host started: %d"), Host.IsValid());
 	}
@@ -70,6 +75,21 @@ void UNoteManagerSubsystem::SendNote(int32 Note, int32 Velocity)
 
 void UNoteManagerSubsystem::SendLine(const FString& Line)
 {
+#if !UE_BUILD_SHIPPING
+	// Everything the instrument is told, with the time, for Tools/Performance/check_wire.py.
+	static const FString Wire = []() { FString Path; return FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && FParse::Value(FCommandLine::Get(), TEXT("ProbeWire="), Path) ? Path : FString(); }();
+	if (!Wire.IsEmpty())
+	{
+		static TUniquePtr<FArchive> File(IFileManager::Get().CreateFileWriter(*Wire, FILEWRITE_AllowRead));
+		TArray<FString> Lines;
+		Line.ParseIntoArrayLines(Lines);
+		if (File)
+		{
+			for (const FString& One : Lines) { const FTCHARToUTF8 Text(*FString::Printf(TEXT("%.6f %s\n"), ClockNow(), *One)); File->Serialize(const_cast<char*>(Text.Get()), Text.Length()); }
+			File->Flush();
+		}
+	}
+#endif
 	if (HostInput && HasInstrument()) FPlatformProcess::WritePipe(HostInput, Line);
 }
 
@@ -77,6 +97,10 @@ void UNoteManagerSubsystem::Deinitialize()
 {
 	if (bIsRecording) StopRecording();
 	if (bSavePending) SaveStudio();
+	if (Interpreter.SaveAt > 0) Interpreter.Save();
+	Interpreter.Changed = nullptr;
+	Interpreter.Close();
+	if (Preparing.IsValid()) Preparing.Wait();
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	SendNote(-1, 0);
 	if (HostInput) FPlatformProcess::ClosePipe(nullptr, HostInput);
@@ -96,6 +120,8 @@ void UNoteManagerSubsystem::Tick(float DeltaTime)
 {
 	const double Now = ClockNow();
 	if (bSavePending && Now >= SaveAt) SaveStudio();
+	if (Interpreter.SaveAt > 0 && FPlatformTime::Seconds() >= Interpreter.SaveAt) Interpreter.Save();
+	CheckInterpretation();
 	if (bIsRecording && Studio.bSaveTakes && Now >= CheckpointAt)
 	{
 		CheckpointAt = Now + 5.;
@@ -283,8 +309,6 @@ void UNoteManagerSubsystem::ApplyPreferences()
 		RequiredKeys.Reset();
 		if (CurrentMode == EPianoVizMode::Playback) Seek(FMath::Max(0.,Position));
 	}
-	CVarExpression.AsVariable()->Set(Look.Expression, ECVF_SetByGameSetting);
-	CVarHumanize.AsVariable()->Set(Look.Humanize, ECVF_SetByGameSetting);
 	// Reassign visible bars on the next tick without losing held or recorded notes.
 	for (int32 Index : ShownNotes) HideBar(PlaybackRoll[Index]);
 	for (FRollNote& Note : LiveRoll) HideBar(Note);
@@ -334,7 +358,9 @@ void UNoteManagerSubsystem::ShowBar(FRollNote& Note, double Bottom, double Top, 
 			GetHandColor(Note.Pitch, Note.Hand) * Look.Glow, NoteBarMaterial);
 		Note.Bar = Bar;
 	}
-	Bar->Place(RollKeyZ + float(FMath::Max(Bottom, 0.) * NoteBarSpeed), RollKeyZ + float(Top * NoteBarSpeed), float(Struck), float(Released), Look.bSparks, Look.bBounce && Look.bRoll, Look.bRoll, Look.SparkLevel, Look.SparkTail);
+	const double Horizon = (RollTopZ - RollKeyZ) / NoteBarSpeed;
+	const float Entrance = FMath::SmoothStep(0.f, .18f, float(FMath::Clamp(1. - Bottom / Horizon, 0., 1.)));
+	Bar->Place(RollKeyZ + float(FMath::Max(Bottom, 0.) * NoteBarSpeed), RollKeyZ + float(Top * NoteBarSpeed), float(Struck), float(Released), Look.bSparks, Look.bBounce && Look.bRoll, Look.bRoll, Look.SparkLevel, Look.SparkTail, Entrance);
 }
 
 void UNoteManagerSubsystem::HideBar(FRollNote& Note)
@@ -365,7 +391,7 @@ void UNoteManagerSubsystem::UpdateRoll()
 {
 	if (CurrentMode == EPianoVizMode::Playback)
 	{
-		if (bIsPlayingBack) AdvancePlayback(FMath::Max(PositionFloor, PlaybackClock.At(ClockNow())));
+		if (bIsPlayingBack) AdvancePlayback(FMath::Max(PositionFloor, bFollowing ? FollowedPosition : PlaybackClock.At(ClockNow())));
 		ShowPlaybackBars();
 	}
 	else ShowLiveBars();
@@ -434,9 +460,9 @@ void UNoteManagerSubsystem::GetRollLines(TArray<FRollLine>& Out) const
 		}
 		return;
 	}
-	const std::vector<Performer::FBar>& Bars = Written.Bars;
+	const std::vector<Performer::FBar>& Bars = Page.Played.Bars;
 	const double From = Look.bRise ? Position - Ahead : Position;
-	for (int32 b = GetBarAt(TimeToBeat(From)); b < (int32)Bars.size(); ++b)
+	for (int32 b = GetVisitAt(TimeToBeat(From)); b < (int32)Bars.size(); ++b)
 	{
 		const Performer::FBar& Bar = Bars[b];
 		if (b + 1 < (int32)Bars.size() && Bars[b + 1].Beat <= Bar.Beat + 1e-3) continue;
@@ -446,7 +472,7 @@ void UNoteManagerSubsystem::GetRollLines(TArray<FRollLine>& Out) const
 		for (int32 k = 0; k * Step < Bar.Length - .01; ++k)
 		{
 			const double Seconds = (BeatToTime(Bar.Beat + k * Step) - Position) * (Look.bRise ? -1. : 1.);
-			if (Seconds >= 0 && Seconds <= Ahead) Out.Add({float(Seconds), k == 0, Engraver::BarNumber(Bars, b)});
+			if (Seconds >= 0 && Seconds <= Ahead) Out.Add({float(Seconds), k == 0, Engraver::BarNumber(Page.Written.Bars, Bar.Written >= 0 ? Bar.Written : b)});
 		}
 	}
 }
@@ -473,11 +499,49 @@ double UNoteManagerSubsystem::BeatToTime(double Beat) const
 	return A.Time + (Beat - A.Beat) * (After->Time - A.Time) / FMath::Max(1e-9, After->Beat - A.Beat);
 }
 
+int32 UNoteManagerSubsystem::GetVisitAt(double Beat) const
+{
+	const auto After = std::upper_bound(Page.Visits.begin(), Page.Visits.end(), Beat + 1e-3,
+		[](double B, const Performer::FVisit& Visit) { return B < Visit.Beat; });
+	return FMath::Max(0, int32(After - Page.Visits.begin()) - 1);
+}
+
 int32 UNoteManagerSubsystem::GetBarAt(double Beat) const
 {
-	const auto After = std::upper_bound(Written.Bars.begin(), Written.Bars.end(), Beat + 1e-3,
+	const int32 Visit = GetVisitAt(Beat);
+	return Visit < (int32)Page.Visits.size() ? Page.Visits[Visit].Bar : 0;
+}
+
+UNoteManagerSubsystem::FSheetPlace UNoteManagerSubsystem::GetSheetPlace(double Seconds) const
+{
+	const double Beat = FMath::Max(0., TimeToBeat(Seconds));
+	int32 Index = GetVisitAt(Beat);
+	if (Index >= (int32)Page.Visits.size()) return {0, Beat};
+	// A page that shows notes as they are struck turns with an attack ahead of the beat.
+	if (RevealNotes() && VisitOn.IsValidIndex(Index + 1) && Seconds > 0. && VisitOn[Index + 1] <= Seconds) ++Index;
+	const Performer::FVisit& Visit = Page.Visits[Index];
+	const bool bLast = Index + 1 == (int32)Page.Visits.size();
+	return {Visit.Bar, Page.Written.Bars[Visit.Bar].Beat + FMath::Clamp(Beat - Visit.Beat, 0., bLast ? 1e9 : Visit.Length)};
+}
+
+void UNoteManagerSubsystem::SeekSheet(double Beat)
+{
+	const auto After = std::upper_bound(Page.Written.Bars.begin(), Page.Written.Bars.end(), Beat + 1e-3,
 		[](double B, const Performer::FBar& Bar) { return B < Bar.Beat; });
-	return FMath::Max(0, int32(After - Written.Bars.begin()) - 1);
+	const int32 Bar = FMath::Max(0, int32(After - Page.Written.Bars.begin()) - 1);
+	double Best = -1.;
+	for (const Performer::FVisit& Visit : Page.Visits)
+	{
+		if (Visit.Bar != Bar) continue;
+		const double Time = BeatToTime(Visit.Beat + Beat - Page.Written.Bars[Bar].Beat);
+		if (Best < 0. || FMath::Abs(Time - Position) < FMath::Abs(Best - Position)) Best = Time;
+	}
+	if (Best >= 0.) Seek(Best);
+}
+
+void UNoteManagerSubsystem::FollowRepeats()
+{
+	Page.Follow();
 }
 
 float UNoteManagerSubsystem::GetCurrentTempo() const
@@ -587,12 +651,17 @@ void UNoteManagerSubsystem::LoadLastRecording()
 void UNoteManagerSubsystem::LoadTake(const TArray<FRecordedEvent>& Events, const std::vector<Performer::FBeatPoint>& Clock)
 {
 	if (CurrentMode == EPianoVizMode::Playback) StopPlayback();
-	Written = Performer::FScore();
+	Page.Written = Performer::FScore();
+	Page.bPrinted = false;
+	FollowRepeats();
 	LoadedScore.Reset();
+	Interpreter.Close();
 	BPM = LiveBPM;
 	BuildPlans(Events, Clock);
 	// Always derive the take's original sheet from the untouched capture.
-	if (bUseML) Swap(ActivePlan, AlternatePlan);
+	const bool bML = bUseML;
+	bUseML = false;
+	if (bML) Swap(ActivePlan, Alternate.Plan);
 	PreparePlayback();
 
 	TArray<FNoteEvent> Notes;
@@ -605,128 +674,51 @@ void UNoteManagerSubsystem::LoadTake(const TArray<FRecordedEvent>& Events, const
 		Ev.Staff = Note.Pitch < 60 ? 1 : 0;
 	}
 	BuildSheet(Notes, false);
-	if (bUseML)
-	{
-		Swap(ActivePlan, AlternatePlan);
-		PreparePlayback();
-	}
-	else TimeSheet();
+	bUseML = bML;
+	if (bML) Swap(ActivePlan, Alternate.Plan);
+	PreparePlayback();
 }
 
 void UNoteManagerSubsystem::PreparePlayback()
 {
-	if (CurrentMode == EPianoVizMode::Playback) ClearRoll();
-	Lowest = 108;
-	Highest = 21;
-	PlaybackRoll.Reset();
-	PlaybackRollEnds.Reset();
-	Duration = ActivePlan.Events.IsEmpty() ? 0 : ActivePlan.Events.Last().TimestampSeconds;
+	auto Next = FPreparedPlayback::Make(MoveTemp(ActivePlan), Page, bUseML, PerformedSheet);
+	Exchange(Next);
+	++SheetRevision;
 	Position = PositionFloor = 0;
 	bFinished = false;
 	PlaybackEventIndex = SentEventIndex = 0;
-
-	TMap<int32, TArray<int32>> Open;
-	for (const FRecordedEvent& Ev : ActivePlan.Events)
-	{
-		if (Ev.Status != 0 || Ev.Channel == 9) continue;
-		TArray<int32>& Held = Open.FindOrAdd(Ev.Channel * 128 + Ev.MidiNote);
-		if (Ev.bIsNoteOn && Ev.Velocity > 0)
-		{
-			Held.Add(PlaybackRoll.Num());
-			FRollNote& Note = PlaybackRoll.AddDefaulted_GetRef();
-			Note.Start = Ev.TimestampSeconds;
-			Note.End = Duration;
-			Note.Pitch = Ev.MidiNote;
-			Lowest = FMath::Min(Lowest,Note.Pitch);
-			Highest = FMath::Max(Highest,Note.Pitch);
-			Note.Hand = Ev.Hand;
-			if (Ev.Source >= 0 && Ev.Source < int32(Written.Notes.size())) Note.Staff = Written.Notes[Ev.Source].Staff;
-		}
-		else if (!Held.IsEmpty())
-		{
-			PlaybackRoll[Held[0]].End = Ev.TimestampSeconds;
-			Held.RemoveAt(0);
-		}
-	}
-	// Each actual attack keeps its own interval, even on a rapid repeated key.
-	double Latest = -1;
-	for (const FRollNote& Note : PlaybackRoll) PlaybackRollEnds.Add(Latest = FMath::Max(Latest, Note.End));
-	TimeSheet();
-	++SheetRevision;
 }
 
 void UNoteManagerSubsystem::BuildSheet(const TArray<FNoteEvent>& Notes, bool bKeyKnown)
 {
-	std::vector<Engraver::FPlayed> Played;
+	std::vector<Engraver::FPlayed> Strokes;
 	double End = 1;
 	for (const FNoteEvent& Note : Notes)
 	{
-		Played.push_back({Note.MidiNote, Note.StartBeat, FMath::Max(Note.DurationBeats, .02f), Note.Staff, Note.Hand});
+		Strokes.push_back({Note.MidiNote, Note.StartBeat, FMath::Max(Note.DurationBeats, .02f), Note.Staff, Note.Hand});
 		End = FMath::Max(End, double(Note.StartBeat + Note.DurationBeats));
 	}
-	if (Written.Bars.empty())
+	if (Page.Written.Bars.empty())
 		for (double Beat = 0; Beat < End - .05; Beat += LiveBeatsPerMeasure)
 		{
-			Performer::FBar& Bar = Written.Bars.emplace_back();
+			Performer::FBar& Bar = Page.Written.Bars.emplace_back();
 			Bar.Beat = Beat;
 			Bar.Length = Bar.Meter = LiveBeatsPerMeasure;
 		}
 	if (!bKeyKnown)
 	{
-		const int Fifths = Engraver::GuessKey(Played);
-		for (Performer::FBar& Bar : Written.Bars) Bar.Fifths = Fifths;
+		const int Fifths = Engraver::GuessKey(Strokes);
+		for (Performer::FBar& Bar : Page.Written.Bars) Bar.Fifths = Fifths;
 	}
-	Written.Sheet = Engraver::Transcribe(Played, Written.Bars);
+	Page.Written.Sheet = Engraver::Transcribe(Strokes, Page.Written.Bars);
+	FollowRepeats();
 }
 
-void UNoteManagerSubsystem::TimeSheet()
+const FSheetSpan& UNoteManagerSubsystem::SheetSpan(int32 Index) const
 {
-	// Engrave the sounding strokes, including turns, trills and tremolo. The
-	// engraver snaps the drawn rhythm but retains the exact played highlight times.
-	if (bUseML && PerformedSheet.empty() && !Written.Bars.empty())
-	{
-		std::vector<Engraver::FPlayed> Played;
-		Played.reserve(PlaybackRoll.Num());
-		for (int32 i = 0; i < PlaybackRoll.Num(); ++i)
-		{
-			const FRollNote& N = PlaybackRoll[i];
-			const double Beat = TimeToBeat(N.Start);
-			const int Staff = N.Staff >= 0 ? N.Staff : N.Hand >= 0 ? N.Hand : int(N.Pitch < 60);
-			Played.push_back({N.Pitch, FMath::Max(0., Beat), FMath::Max(.02, TimeToBeat(N.End) - Beat), Staff > 0 ? 1 : 0, N.Hand, i});
-		}
-		PerformedSheet = Engraver::Transcribe(Played, Written.Bars);
-	}
-	const auto& Sheet = GetSheet();
-	const int32 Count = int32(Sheet.size());
-	SheetOn.SetNumUninitialized(Count);
-	SheetOff.SetNumUninitialized(Count);
-	TArray<double> On, Off;
-	On.Init(-1, (int32)Written.Notes.size());
-	Off.Init(-1, (int32)Written.Notes.size());
-	for (const FRecordedEvent& Ev : ActivePlan.Events)
-	{
-		if (!On.IsValidIndex(Ev.Source)) continue;
-		if (Ev.bIsNoteOn) { if (On[Ev.Source] < 0) On[Ev.Source] = Ev.TimestampSeconds; }
-		else Off[Ev.Source] = Ev.TimestampSeconds;
-	}
-	for (int32 i = 0; i < Count; ++i)
-	{
-		const Performer::FSheetNote& Note = Sheet[i];
-		SheetOn[i] = BeatToTime(Note.At >= 0 && !Note.bContinued ? Note.At : Note.Beat);
-		SheetOff[i] = BeatToTime(Note.AtEnd >= 0 ? Note.AtEnd : Note.Beat + Note.Length);
-		if (PlaybackRoll.IsValidIndex(Note.Stroke))
-		{
-			const auto& Stroke = PlaybackRoll[Note.Stroke];
-			if (!Note.bContinued) SheetOn[i] = Stroke.Start;
-			SheetOff[i] = Stroke.End;
-		}
-		else if (On.IsValidIndex(Note.Source) && On[Note.Source] >= 0)
-		{
-			// The second half of a tie is not struck, so it appears on its beat.
-			if (!Note.bContinued) SheetOn[i] = On[Note.Source];
-			SheetOff[i] = Off[Note.Source];
-		}
-	}
+	int32 Found = SheetFirst[Index];
+	while (Found + 1 < SheetFirst[Index + 1] && SheetSpans[Found + 1].On <= Position) ++Found;
+	return SheetSpans[Found];
 }
 
 void UNoteManagerSubsystem::StartPlayback()
@@ -738,8 +730,14 @@ void UNoteManagerSubsystem::StartPlayback()
 	const bool bFromTop = CurrentMode != EPianoVizMode::Playback || bFinished || Position <= 0;
 	if (bFromTop)
 	{
-		if (bUseML && !bMatching && !IsMatched()) RefreshExpression();
+		UseClean();
 		JumpTo(bLoop ? LoopStart() : 0.);
+	}
+	else if (Clean)
+	{
+		const double Beat = TimeToBeat(Position);
+		UseClean();
+		JumpTo(FMath::Clamp(BeatToTime(Beat), 0., Duration));
 	}
 	if (bLoop && (Position < LoopStart() || Position >= LoopEnd())) JumpTo(LoopStart());
 	SetMode(EPianoVizMode::Playback);
@@ -757,7 +755,7 @@ void UNoteManagerSubsystem::PausePlayback()
 	if (!bIsPlayingBack) return;
 	UpdateRoll();
 	if (!bIsPlayingBack) return;
-	bIsPlayingBack = false;
+	bIsPlayingBack = bFollowing = false;
 	SendLine(TEXT("X\n"));
 }
 
@@ -769,22 +767,37 @@ void UNoteManagerSubsystem::TogglePlayback()
 
 void UNoteManagerSubsystem::StopPlayback()
 {
-	if (bIsPlayingBack) SendLine(TEXT("X\n"));
+	// Pedals and tone that a performance left behind do not colour what is played live.
+	if (bIsPlayingBack || CurrentMode == EPianoVizMode::Playback) SendLine(TEXT("X\n"));
 	RequiredKeys.Reset();
-	bIsPlayingBack = bScrubbing = bFinished = false;
+	const bool bPlayed = CurrentMode == EPianoVizMode::Playback && Position > 0;
+	bIsPlayingBack = bScrubbing = bFinished = bFollowing = false;
 	ReleaseKeys();
+	UseClean();
 	Position = PositionFloor = 0;
 	PlaybackEventIndex = 0;
 	CurrentBeat = 0;
 	ScoreMatchIndex = 0;
 	if (CurrentMode == EPianoVizMode::Playback) SetMode(EPianoVizMode::Live);
+	if (bPlayed) NextTake();
 }
 
 void UNoteManagerSubsystem::Seek(double Seconds)
 {
 	if (ActivePlan.Events.IsEmpty() || bIsRecording) return;
 	SetMode(EPianoVizMode::Playback);
+	StopBeat = -1;
+	if (Clean)
+	{
+		const double Beat = TimeToBeat(Seconds);
+		const bool bEdge = Seconds <= 0 || Seconds >= Duration;
+		UseClean();
+		if (!bEdge) Seconds = BeatToTime(Beat);
+		else if (Seconds > 0) Seconds = Duration;
+	}
 	JumpTo(FMath::Clamp(Seconds, 0., Duration));
+	FollowedPosition = Position;
+	bFollowSeek = bFollowing;
 	if (bIsPlayingBack) StartAudio(ResumeLead);
 }
 
@@ -831,7 +844,8 @@ void UNoteManagerSubsystem::StartAudio(double Lead, double PreviousTime)
 	PlaybackClock.Reset(HostStart, Position, PlaybackRate);
 	PositionFloor = Position;
 	SentUntil = Position;
-	if (Look.Practice)
+	Tone.Reset();
+	if (Look.Practice || bFollowing)
 	{
 		// Guided playback provides a visual score. Only the player's live MIDI goes to Felt.
 		SendLine(TEXT("X\n"));
@@ -864,10 +878,14 @@ void UNoteManagerSubsystem::StartAudio(double Lead, double PreviousTime)
 	TSet<int32> Common;
 	if (bSwitching)
 	{
-		TSet<int32> ChangedChannels;
-		for (const auto& Ev : AlternatePlan.Events)
+		TSet<int32> ChangedChannels, Left;
+		for (const auto& Ev : Alternate.Plan.Events)
 		{
 			if (Ev.TimestampSeconds > PreviousTime) break;
+			// The controllers of a pianist go over one by one, so that the pedal keeps what it holds.
+			// Whatever else a file has set is put back all at once.
+			if (Ev.Status == 0xB0 && (Ev.MidiNote == 64 || Ev.MidiNote == 66 || Ev.MidiNote == 67 || (Ev.MidiNote >= 71 && Ev.MidiNote <= 79) || Ev.MidiNote == 91)) { Left.Add(Ev.Channel * 128 + Ev.MidiNote); continue; }
+			if (Ev.Status == 0xC0) continue;      // a patch is chosen again below and needs no reset
 			if (Ev.Status != 0) { ChangedChannels.Add(Ev.Channel); continue; }
 			const int32 Key = Ev.Channel * 128 + Ev.MidiNote;
 			if (Ev.bIsNoteOn && Ev.Velocity > 0) Common.Add(Key);
@@ -877,6 +895,9 @@ void UNoteManagerSubsystem::StartAudio(double Lead, double PreviousTime)
 			if (!Held.Contains(Key)) Lines += FString::Printf(TEXT("E 0 %d %d 0\n"), 0x80 | (Key / 128), Key % 128);
 		for (int32 Channel : ChangedChannels)
 			Lines += FString::Printf(TEXT("E 0 %d 121 0\n"), 0xB0 | Channel);
+		for (int32 Key : Left)
+			if (const int32 Channel = Key / 128, Control = Key % 128; !State.Contains(0xB0 * 4096 + Key) && !ChangedChannels.Contains(Channel))
+				Lines += FString::Printf(TEXT("E 0 %d %d %d\n"), 0xB0 | Channel, Control, Control == 91 ? 50 : Control >= 71 && Control <= 79 ? 64 : 0);
 	}
 	const auto Restore = [this,&Lines](const FRecordedEvent& Ev, int32 Status)
 	{
@@ -904,9 +925,10 @@ void UNoteManagerSubsystem::StartAudio(double Lead, double PreviousTime)
 
 void UNoteManagerSubsystem::SendAhead()
 {
-	if (Look.Practice) return;
+	if (Look.Practice || bFollowing) return;
 	double Until = PlaybackClock.At(ClockNow() + SendEarly);
 	if (bLoop) Until = FMath::Min(Until, LoopEnd());
+	else if (StopBeat > 0) Until = FMath::Min(Until, BeatToTime(StopBeat) - .02);
 	FString Lines;
 	while (SentEventIndex < ActivePlan.Events.Num() && ActivePlan.Events[SentEventIndex].TimestampSeconds < Until)
 	{
@@ -927,8 +949,18 @@ void UNoteManagerSubsystem::AdvancePlayback(double Song)
 	if (Look.Practice) Song = PracticeLimit(Song);
 	if (bLoop && Song >= LoopEnd())
 	{
+		UseClean();
 		JumpTo(LoopStart());
 		StartAudio(.015);
+		return;
+	}
+	if (!bLoop && StopBeat > 0 && Song >= BeatToTime(StopBeat) - .02)
+	{
+		// The piece that was asked for is over. The next one waits.
+		JumpTo(BeatToTime(StopBeat));
+		StopBeat = -1;
+		bIsPlayingBack = bFollowing = false;
+		SendLine(TEXT("X\n"));
 		return;
 	}
 	Position = Song;
@@ -958,9 +990,10 @@ void UNoteManagerSubsystem::AdvancePlayback(double Song)
 	// Rest on the last bar and let the instrument ring out. Play starts over from here.
 	if (PlaybackEventIndex >= ActivePlan.Events.Num() && Song >= Duration + Look.SparkTail)
 	{
-		bIsPlayingBack = false;
+		bIsPlayingBack = bFollowing = false;
 		bFinished = true;
 		ReleaseKeys();
+		NextTake();
 	}
 }
 
@@ -1000,9 +1033,13 @@ void UNoteManagerSubsystem::LoadParsedScore(const FParsedScore& Score)
 	BPM = FMath::Max(Score.BPM, 20.f);
 	CurrentBeat = 0.f;
 	ScoreMatchIndex = 0;
-	Written = Score.Written;
+	Page.Written = Score.Written;
+	Page.bPrinted = !Page.Written.Sheet.empty();
+	FollowRepeats();
+	Interpreter.Open(SourcePath, SourcePage, SourceCut, int32(Page.Written.Bars.size()), bSourceClock);
+	SetSource(FString(), 0, 0, false);
 	BuildPlans(Score.Performance, Score.MidiClock);
-	if (Written.Sheet.empty()) BuildSheet(Score.Notes, Score.bKeyKnown);
+	if (Page.Written.Sheet.empty()) BuildSheet(Score.Notes, Score.bKeyKnown);
 	PreparePlayback();
 }
 
@@ -1019,6 +1056,7 @@ void UNoteManagerSubsystem::ApplyMatch(const FPerformanceMatch& Match)
 {
 	if (Match.Points.Num() < 3 || IsRecording() || !HasPerformance()) return;
 	StopPlayback();
+	UseClean();
 	if (!IsMatched())
 	{
 		OriginalEvents = ActivePlan.Events;
@@ -1054,39 +1092,34 @@ void UNoteManagerSubsystem::ClearMatch()
 	ActivePlan.Clock = MoveTemp(OriginalClock);
 	PreparePlayback();
 	Seek(0.);
+	if (bAskAgain) Reinterpret();
 }
 
 void UNoteManagerSubsystem::BuildPlans(const TArray<FRecordedEvent>& Midi, const std::vector<Performer::FBeatPoint>& Clock)
 {
 	bLoop = false;
+	StopBeat = -1.;
 	LoopA = LoopB = -1.;
 	OriginalEvents.Reset();
 	OriginalClock.clear();
 	// Keep the legacy default until the player makes an explicit choice.
 	bMidiSource = !Midi.IsEmpty();
-	if (!bExplicitMode) bUseML = !bMidiSource && !Written.Notes.empty();
-	Performer::FOptions Options;
-	Options.Humanize = CVarHumanize.GetValueOnGameThread();
-	Options.Expression = CVarExpression.GetValueOnGameThread();
-	PlanOptions = Options;
-	PerformedSheet.clear();
-	ActivePlan = FPlaybackPlan::Build(Written, Midi, Clock, BPM, bUseML, Options);
-	AlternatePlan = FPlaybackPlan::Build(Written, Midi, Clock, BPM, !bUseML, Options);
-}
-
-void UNoteManagerSubsystem::RefreshExpression()
-{
-	// Rebuild only the expressive take, always from the unmodified source.
-	const float Humanize = CVarHumanize.GetValueOnGameThread();
-	const float Expression = CVarExpression.GetValueOnGameThread();
-	if (PlanOptions.Humanize == Humanize && PlanOptions.Expression == Expression) return;
-	PlanOptions.Humanize = Humanize;
-	PlanOptions.Expression = Expression;
-	PerformedSheet.clear();
-	ActivePlan = bMidiSource
-		? FPlaybackPlan::Build(Written, AlternatePlan.Events, AlternatePlan.Clock, BPM, true, PlanOptions)
-		: FPlaybackPlan::Build(Written, {}, {}, BPM, true, PlanOptions);
-	PreparePlayback();
+	if (!bExplicitMode) bUseML = !bMidiSource && !Page.Written.Notes.empty();
+	PerformedSheet.Reset();
+	Clean.Reset();
+	Shared.Reset();
+	++Generation;
+	bAskAgain = false;
+	SharedMidi = bMidiSource ? MakeShared<TArray<FRecordedEvent>>(Midi) : TSharedPtr<TArray<FRecordedEvent>>();
+	SourceClock = Clock;
+	InterpretScore(Midi, Clock);
+	auto Straight = FPlaybackPlan::Build(Page.Played, Midi, Clock, BPM, false, {});
+	auto Expressive = Study ? FInterpreter::Play(*Study, Interpreter.Regions(*Study), Interpreter.GetModel(), Interpreter.Book.Seed, Page.Played, Midi)
+		: FPlaybackPlan::Build(Page.Played, Midi, Clock, BPM, true, Interpreter.Simple());
+	Alternate = FPreparedPlayback();
+	ActivePlan = MoveTemp(bUseML ? Expressive : Straight);
+	Alternate.Plan = MoveTemp(bUseML ? Straight : Expressive);
+	Interpreter.PrepareMap();
 }
 
 void UNoteManagerSubsystem::SetMLPlayback(bool bEnabled)
@@ -1100,13 +1133,23 @@ void UNoteManagerSubsystem::SetMLPlayback(bool bEnabled)
 	bExplicitMode = true;
 	if (bEnabled == bUseML) return;
 	const bool bInPlayback = CurrentMode == EPianoVizMode::Playback;
+	FollowRecording(false);
 	if (bIsPlayingBack) UpdateRoll();
 	const double OldPosition = Position;
 	const double Beat = TimeToBeat(OldPosition);
 	const bool bAtEnd = bFinished;
 	bUseML = bEnabled;
-	Swap(ActivePlan, AlternatePlan);
-	PreparePlayback();
+	if (!Alternate.bReady) Alternate = FPreparedPlayback::Make(MoveTemp(Alternate.Plan), Page, bUseML, nullptr);
+	Exchange(Alternate);
+	Position = PositionFloor = 0;
+	bFinished = false;
+	PlaybackEventIndex = SentEventIndex = 0;
+	// The whole interpretation takes the place of the one that was joined together, once the sound has gone over.
+	ON_SCOPE_EXIT
+	{
+		if (!bUseML && Clean) Alternate = MoveTemp(*Clean);
+		Clean.Reset();
+	};
 	if (!bInPlayback) return;
 
 	// Map by beat so a tempo change, fermata or opening grace note cannot
