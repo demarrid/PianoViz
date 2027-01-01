@@ -162,10 +162,10 @@ void UMainMenuWidget::BuildUI()
 		AddBtn(Frame, Gap);
 	};
 	// An icon with its name beside it. The name folds away on a narrow window.
-	auto Tool = [&](const TCHAR* Glyph, const TCHAR* Name, const FString& Tip, float Gap = 6.f, TObjectPtr<UTextBlock>* OutName = nullptr)
+	auto Tool = [&](const TCHAR* Symbol, const TCHAR* Name, const FString& Tip, float Gap = 6.f, TObjectPtr<UTextBlock>* OutName = nullptr)
 	{
 		UTextBlock* Mark = nullptr;
-		UButton* Btn = MakeButton(Glyph, &Mark);
+		UButton* Btn = MakeButton(Symbol, &Mark);
 		Btn->RemoveChild(Mark);
 		auto* Pair = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Pair->AddChildToHorizontalBox(Mark)->SetVerticalAlignment(VAlign_Center);
@@ -334,20 +334,42 @@ void UMainMenuWidget::BuildUI()
 
 	TxtBar = Fixed(Label(TEXT(""), 13, Muted), 104.f);
 	Add(TxtBar, 16.f);
+	// Speed in playback, as a share of the written tempo like a media player. The grid tempo in live mode.
 	BtnSlower = Small(TEXT("\uE738"), Vision::Hint(Vision::EAction::Slower));
-	BtnTempo = Small(TEXT("120 BPM"), FString(TEXT("Tempo. Click to reset")), &Text);
-	TxtTempo = Fixed(Text, 142.f);
+	auto* TempoBlock = WidgetTree->ConstructWidget<UVerticalBox>();
+	TxtTempo = Fixed(Label(TEXT("Speed 100%"), 13, Recital::Ivory), 124.f);
+	TxtTempo->SetFont(Recital::UI(13, true));
+	TxtTempoDetail = Fixed(Label(TEXT(""), 12, Muted), 124.f);
+	TempoBlock->AddChildToVerticalBox(TxtTempo);
+	TempoBlock->AddChildToVerticalBox(TxtTempoDetail);
 	BtnFaster = Small(TEXT("\uE710"), Vision::Hint(Vision::EAction::Faster));
-	Add(BtnSlower, 3.f);
-	Add(BtnTempo, 3.f);
-	Add(BtnFaster, 16.f);
-	BtnLoop = Small(TEXT("\uE8EE"),Vision::Hint(Vision::EAction::LoopToggle) + TEXT("\n") + Vision::Hint(Vision::EAction::LoopStart) + TEXT("\n") + Vision::Hint(Vision::EAction::LoopEnd),&Text);
-	TxtLoop = Text;
+	BtnTempo = Small(TEXT("\uE72C"), FString(TEXT("Back to 100% speed")));
+	Add(BtnSlower, 6.f);
+	Add(TempoBlock, 6.f);
+	Add(BtnFaster, 3.f);
+	Add(BtnTempo, 16.f);
+	// Switches that say in words whether they are on, and are filled when they are.
+	const auto MakeSwitch = [&](const TCHAR* Symbol, const FString& Tip, TObjectPtr<UTextBlock>& OutGlyph, TObjectPtr<UTextBlock>& OutName)
+	{
+		UTextBlock* Mark = nullptr;
+		UButton* Btn = Small(Symbol, Tip, &Mark);
+		Btn->RemoveChild(Mark);
+		auto* Pair = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Pair->AddChildToHorizontalBox(Mark)->SetVerticalAlignment(VAlign_Center);
+		auto* Words = Label(TEXT(""), 12, Recital::Ivory);
+		Words->SetFont(Recital::UI(12, true));
+		auto* WordsSlot = Pair->AddChildToHorizontalBox(Words);
+		WordsSlot->SetVerticalAlignment(VAlign_Center);
+		WordsSlot->SetPadding(FMargin(7.f, 0.f, 0.f, 0.f));
+		Btn->AddChild(Pair);
+		OutGlyph = Mark;
+		OutName = Words;
+		return Btn;
+	};
+	BtnLoop = MakeSwitch(TEXT("\uE8EE"), Vision::Hint(Vision::EAction::LoopToggle) + TEXT("\n") + Vision::Hint(Vision::EAction::LoopStart) + TEXT("\n") + Vision::Hint(Vision::EAction::LoopEnd), TxtLoop, TxtLoopName);
+	BtnSheet = MakeSwitch(TEXT("\uE8A5"), Vision::Hint(Vision::EAction::ToggleSheet) + TEXT("\n") + Vision::Hint(Vision::EAction::ToggleLine), TxtSheet, TxtSheetName);
+	BtnReveal = MakeSwitch(TEXT("\uE7B3"), Vision::Hint(Vision::EAction::NoteDisplay), TxtReveal, TxtRevealName);
 	Add(BtnLoop);
-	BtnSheet = Small(TEXT("\uE8A5"), Vision::Hint(Vision::EAction::ToggleSheet) + TEXT("\n") + Vision::Hint(Vision::EAction::ToggleLine), &Text);
-	TxtSheet = Text;
-	BtnReveal = Small(TEXT("\uE7B3"), Vision::Hint(Vision::EAction::NoteDisplay), &Text);
-	TxtReveal = Text;
 	Add(BtnSheet);
 	Add(BtnReveal, 0.f);
 
@@ -657,6 +679,20 @@ void UMainMenuWidget::SelectSegment(UButton* Button, bool bActive)
 	Words->SetColorAndOpacity(FSlateColor(bActive ? Recital::Ink : Recital::Ivory));
 }
 
+void UMainMenuWidget::SetToggled(UButton* Button, UTextBlock* Mark, bool bOn)
+{
+	// On is a filled face with a bright edge, off is the plain face: it reads without colour.
+	FButtonStyle Style = Button->GetStyle();
+	const FMargin Padding = Style.NormalPadding;
+	const FVector4 Shape(3,18,3,18);
+	Style.Normal = FSlateRoundedBoxBrush(bOn ? Recital::Color(TEXT("673948")) : Recital::Panel, Shape, bOn ? Recital::Ivory : Recital::Line, bOn ? 1.5f : 1.f);
+	Style.Hovered = FSlateRoundedBoxBrush(Recital::Line, Shape, Recital::Brass, 1.f);
+	Style.Pressed = FSlateRoundedBoxBrush(Recital::Ink, Shape);
+	Style.NormalPadding = Style.PressedPadding = Padding;
+	Button->SetStyle(Style);
+	if (Mark) Mark->SetColorAndOpacity(FSlateColor(bOn ? Recital::Jade : Recital::Mist));
+}
+
 void UMainMenuWidget::SetBadge(int32 Which, const FString& Words, FLinearColor Tint, const FString& Tip)
 {
 	UBorder* Badge = Badges[Which];
@@ -732,7 +768,6 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	};
 	BtnPlayPause->SetIsEnabled(Ready);
 	BtnLoop->SetIsEnabled(Ready);
-	TxtLoop->SetColorAndOpacity(FSlateColor(NM.bLoop ? Recital::Jade : Recital::Mist));
 	BtnSave->SetIsEnabled(!bImporting);
 	// The title is only ever the title. What is going on with it is a badge beside it.
 	const FString Piece = !Loaded.Source.IsEmpty() ? Loaded.GetName() : NM.HasPerformance() ? FString(TEXT("Recorded take")) : FString(TEXT("No score open"));
@@ -768,9 +803,13 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	const auto& Bars = NM.GetBars();
 	SetText(TxtBar, Ready && !Bars.empty() ? FString::Printf(TEXT("Bar %d / %d"),
 		Engraver::BarNumber(Bars, NM.GetBarAt(NM.TimeToBeat(At))), Engraver::BarNumber(Bars, (int32)Bars.size() - 1)) : TEXT(""));
-	SetText(TxtTempo, Playback
-		? FString::Printf(TEXT("%.0f BPM  %.0f%%"), NM.GetCurrentTempo(), NM.GetPlaybackRate() * 100.f)
-		: FString::Printf(TEXT("%.0f BPM"), NM.GetCurrentTempo()));
+	SetText(TxtTempo, Playback ? FString::Printf(TEXT("Speed %.0f%%"), NM.GetPlaybackRate() * 100.f) : FString::Printf(TEXT("Grid tempo %.0f"), NM.GetCurrentTempo()));
+	SetText(TxtTempoDetail, Playback ? FString::Printf(TEXT("tempo %.0f"), NM.GetCurrentTempo()) : FString(TEXT("beats a minute")));
+	TxtTempo->SetToolTipText(FText::FromString(Playback
+		? FString::Printf(TEXT("Playing at %.0f%% of the written tempo, %.0f beats a minute here. Down and Up arrows change it."), NM.GetPlaybackRate() * 100.f, NM.GetCurrentTempo())
+		: TEXT("The tempo of the beat grid while you play live. Down and Up arrows change it.")));
+	BtnTempo->SetToolTipText(FText::FromString(Playback ? TEXT("Back to 100% speed") : TEXT("Back to the grid tempo of the piece")));
+	BtnTempo->SetIsEnabled(Playback ? !FMath::IsNearlyEqual(NM.GetPlaybackRate(), 1.f) : true);
 
 	const bool Sheet = NM.bCinema || (Playback && NM.ShowSheet() && !NM.GetSheet().empty());
 	auto* Page = CastChecked<UCanvasPanelSlot>(SheetMusic->Slot);
@@ -778,12 +817,22 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	Page->SetOffsets(NM.bCinema ? FMargin(0) : FMargin(0,138,IsOpen(Interpretation) || IsOpen(SoundPanel) ? URecitalInterpretation::Width : 0,USheetMusicWidget::PanelHeight * NM.Look.SheetScale));
 	SetOpen(SheetMusic, Sheet);
 	const bool bStrip = !NM.bCinema;
-	TxtSheet->SetColorAndOpacity(FSlateColor((bStrip ? NM.Look.bSheet : NM.Look.bScoreLine) ? Recital::Jade : Recital::Mist));
-	TxtReveal->SetColorAndOpacity(FSlateColor(NM.NoteView() == UNoteManagerSubsystem::Printed ? Recital::Mist : NM.NoteView() == UNoteManagerSubsystem::Faded ? Recital::Brass : Recital::Jade));
+	const bool bSheetOn = bStrip ? NM.Look.bSheet : NM.Look.bScoreLine;
+	SetText(TxtLoopName, NM.bLoop ? TEXT("Loop on") : TEXT("Loop off"));
+	SetText(TxtSheetName, bStrip ? (bSheetOn ? TEXT("Sheet shown") : TEXT("Sheet hidden")) : (bSheetOn ? TEXT("Line shown") : TEXT("Line hidden")));
+	SetText(TxtRevealName, TEXT("Notes: ") + NoteViewName(NM));
+	const int32 Toggles = int32(NM.bLoop) | int32(bSheetOn) << 1 | int32(NM.bCinema) << 2;
+	if (Toggles != ShownToggles)
+	{
+		ShownToggles = Toggles;
+		SetToggled(BtnLoop, TxtLoop, NM.bLoop);
+		SetToggled(BtnSheet, TxtSheet, bSheetOn);
+		SetToggled(BtnCinema, nullptr, NM.bCinema);
+	}
 	BtnReveal->SetIsEnabled(NM.bCinema || NM.Look.bSheet);
 	BtnSheet->SetVisibility(NM.InRenderedScene() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	BtnReveal->SetVisibility(NM.InRenderedScene() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-	TxtCinema->SetColorAndOpacity(FSlateColor(NM.bCinema ? Recital::Brass : Recital::Ivory));
+	SetText(TxtCinema, NM.bCinema ? TEXT("Cinematic on") : TEXT("Cinematic"));
 	// What is heard, in words, and what each means on hover.
 	const bool bMediaSound = NM.HasMediaSound(), bFelt = NM.HasInstrument();
 	SetText(TxtSound, bMediaSound ? TEXT("Sound: recording") : bFelt ? TEXT("Sound: Felt piano") : TEXT("Sound off"));

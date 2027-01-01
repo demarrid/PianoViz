@@ -178,6 +178,18 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TxtTempo;
 
+	/** Under the speed: the tempo that comes out of it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtTempoDetail;
+
+	/** The words on the loop, sheet and note display switches. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtLoopName;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtSheetName;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtRevealName;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnFaster;
 
@@ -423,6 +435,9 @@ private:
 	int32 SelectedMode = -1;
 	/** Fill the chosen segment of a choice-of-one control. */
 	static void SelectSegment(UButton* Button, bool bActive);
+	/** A switch that is on is filled and edged, not only tinted. */
+	static void SetToggled(UButton* Button, UTextBlock* Mark, bool bOn);
+	int32 ShownToggles = -1;
 	/** Creates a styled button with a text label and returns it. */
 	UButton* MakeButton(const FString& Label, UTextBlock** OutLabel = nullptr);
 
