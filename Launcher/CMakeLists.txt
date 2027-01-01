@@ -11,7 +11,7 @@ if(NOT EXISTS "${VELOPACK_ROOT}/include/Velopack.hpp")
   message(FATAL_ERROR "Set VELOPACK_ROOT")
 endif()
 
-add_executable(Vision WIN32 Vision.cpp Updates.cpp Extras.cpp System.cpp Sha256.cpp)
+add_executable(Vision WIN32 Vision.cpp Updates.cpp Extras.cpp System.cpp Sha256.cpp LocalBuild.cpp)
 target_include_directories(Vision PRIVATE "${VELOPACK_ROOT}/include")
 target_compile_definitions(Vision PRIVATE VISION_RELEASES="${VISION_RELEASES}" $<$<BOOL:${VISION_TEST}>:VISION_TEST>)
 if(WIN32)
