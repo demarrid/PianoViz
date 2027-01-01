@@ -1,4 +1,5 @@
 #include "UI/MainMenuWidget.h"
+#include "VisionPaths.h"
 #if !UE_BUILD_SHIPPING
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
@@ -336,7 +337,7 @@ void UMainMenuWidget::ProbeBook()
 	const bool bSaved = I.SaveAs(TEXT("Probe one"));
 	I.Choose(TEXT("natural")); I.Choose(TEXT("mine:Probe one"));
 	const bool bBack = Now(Rubato) == 123;
-	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Tests/Interpretation/probe.pianostyle"));
+	const FString File = VisionPaths::Data(TEXT("Tests/Interpretation/probe.pianostyle"));
 	const bool bOut = I.Export(File);
 	const bool bNamed = I.Rename(TEXT("mine:Probe one"), TEXT("Probe two"));
 	I.ToggleFavourite(TEXT("mine:Probe two"));

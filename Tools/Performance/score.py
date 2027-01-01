@@ -1,11 +1,11 @@
 """The published reading of a PDF as arrays, in the same bar and beat numbering the game uses."""
-import gzip, hashlib, json, pickle
+import gzip, hashlib, json, os, pickle
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get('VISION_HOME') or Path(__file__).resolve().parents[2])
 READINGS = ROOT/'Saved/PdfScores'
 HOME = ROOT/'Saved/Performance'
 SHEETS = Path('C:/Real/Piano/sheets')

@@ -1,3 +1,4 @@
+using System.IO;
 using UnrealBuildTool;
 
 public class Vision : ModuleRules
@@ -23,6 +24,14 @@ public class Vision : ModuleRules
 			"XmlParser",
 			"Niagara",
 		});
+
+		// The one switch for the maintainer's private experiments: the model trained on recordings of pianists, the
+		// sounds fitted to recordings, and the panels that study them. Off unless Private/ENABLED exists, which Git
+		// ignores and Tools/Private/Keep-Private.ps1 writes. A packaged game never has them, whatever the folder holds.
+		string Switch = Path.Combine(ModuleDirectory, "..", "..", "Private", "ENABLED");
+		bool bPrivate = Target.Type == TargetType.Editor && Target.Configuration != UnrealTargetConfiguration.Shipping && File.Exists(Switch);
+		if (bPrivate) ExternalDependencies.Add(Switch);
+		PublicDefinitions.Add("VISION_PRIVATE=" + (bPrivate ? "1" : "0"));
 
 		if (Target.bBuildEditor)
 		{

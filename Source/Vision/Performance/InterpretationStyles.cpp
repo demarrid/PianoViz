@@ -19,7 +19,7 @@ const FKnob Knobs[KnobCount] =
 	{"elasticity", "Tempo elasticity", G::Timing, 20, 250, 100, 1, "%", false, "How far the pulse can stretch before it is pulled back."},
 	{"cadence", "Cadence slowing", G::Timing, 0, 250, 100, 1, "%", true, "Broadening at the end of phrases, sections and pieces."},
 	{"momentum", "Forward motion", G::Timing, -100, 200, 100, 1, "%", false, "Pressing on toward the high point of a phrase. Below zero the music leans back."},
-	{"micro", "Microtiming", G::Timing, 0, 250, 100, 1, "%", false, "Learned displacements of a few milliseconds within the beat."},
+	{"micro", "Microtiming", G::Timing, 0, 250, 100, 1, "%", false, "Displacements of a few milliseconds within the beat."},
 	{"precision", "Rhythmic precision", G::Timing, 0, 100, 60, 1, "%", false, "At 100 nothing is left to chance and every attack falls where the pulse puts it."},
 	{"hands", "Hand independence", G::Timing, 0, 300, 100, 1, "%", false, "How freely the right hand floats over the left."},
 	{"melody_lead", "Melody ahead", G::Timing, -40, 80, 14, 1, "ms", true, "How early the melody sounds before the notes beneath it. Below zero it arrives late, as in the old style."},
@@ -61,7 +61,7 @@ const FKnob Knobs[KnobCount] =
 	{"blur", "Pedal blur", G::Pedal, 0, 100, 5, 1, "%", false, "How much of the old harmony is left ringing into the new one."},
 	{"soft_pedal", "Soft pedal", G::Pedal, 0, 100, 50, 1, "%", false, "Use of the una corda pedal in quiet passages."},
 
-	{"learned", "Learned style", G::Character, 0, 150, 100, 1, "%", true, "How much phrasing, balance and timing come from the pianists the model has studied."},
+	{"learned", "Learned style", G::Character, 0, 150, 100, 1, "%", true, "How much of the phrasing, balance and timing comes from the trained model."},
 	{"reference", "Follow recording", G::Character, 0, 100, 0, 1, "%", true, "How closely tempo and touch follow the recordings chosen under Recordings. It has an effect only where one of them covers the music."},
 	{"markings", "Score markings", G::Character, 0, 160, 100, 1, "%", false, "Weight of the printed dynamics, accents and tempo changes."},
 	{"structure", "Sense of form", G::Character, 0, 200, 100, 1, "%", false, "Shaping across whole phrases and sections."},
@@ -110,7 +110,7 @@ const std::vector<FPreset>& Factory()
 {
 	static const std::vector<FPreset> List =
 	{
-		{"natural", "Natural", "The learned pianist, unforced.", FStyle()},
+		{"natural", "Natural", "Shaped by the score, unforced.", FStyle()},
 		{"faithful", "Faithful", "The page first: steady, exact markings, little added.", Make({{Strength, 60}, {Rubato, 45}, {Breath, 60}, {Cadence, 60}, {Micro, 50}, {Precision, 85}, {MelodyLead, 6}, {ChordSpread, 3}, {Rolling, 0}, {Markings, 130}, {Range, 105}, {Learned, 60}, {Freedom, 10}, {Consistency, 90}, {Variation, 25}, {Blur, 0}})},
 		{"concert", "Concert Grand", "Large hall, wide range, a singing top line.", Make({{Rubato, 110}, {Range, 135}, {Contrast, 120}, {Melody, 135}, {Bass, 130}, {Cadence, 125}, {MelodyLead, 18}, {Brightness, 18}, {Resonance, 25}, {Reverb, 35}, {Distance, 35}, {Width, 15}, {Sympathy, 20}})},
 		{"romantic", "Romantic", "Long rubato, rolled chords, deep pedal.", Make({{Rubato, 170}, {RubatoScale, 25}, {Breath, 160}, {Elasticity, 150}, {Cadence, 150}, {Hands, 190}, {MelodyLead, 26}, {ChordSpread, 20}, {Rolling, 22}, {PhraseShape, 145}, {Melody, 130}, {Legato, 135}, {Overlap, 55}, {Blur, 15}, {Freedom, 95}, {Structure, 125}, {Brightness, -10}, {Sympathy, 25}})},
@@ -126,7 +126,7 @@ const std::vector<FPreset>& Factory()
 		{"impressionist", "Impressionistic", "Washes of pedal, veiled attacks, floating time.", Make({{Rubato, 125}, {RubatoScale, 55}, {Accents, 45}, {Contrast, 75}, {Inner, 140}, {Voicing, 60}, {Melody, 85}, {ChordSpread, 18}, {Rolling, 14}, {Legato, 160}, {Overlap, 80}, {PedalLength, 100}, {Blur, 45}, {HalfPedal, 70}, {Harmony, 25}, {SoftPedal, 80}, {Hammer, -50}, {Brightness, -20}, {Resonance, 40}, {Sympathy, 55}, {Reverb, 30}, {Ambience, 25}})},
 		{"cinematic", "Cinematic", "Slow swells, wide stereo, a deep hall.", Make({{Rubato, 120}, {RubatoScale, 70}, {Crescendo, 150}, {PhraseShape, 140}, {Structure, 170}, {Bass, 165}, {Pause, 135}, {Cadence, 145}, {Legato, 145}, {PedalLength, 100}, {Blur, 22}, {Width, 60}, {Reverb, 75}, {Ambience, 40}, {Distance, 45}, {Resonance, 35}, {Brightness, -15}, {Hammer, -20}})},
 		{"practice", "Practice", "Even time and level, dry sound, every note clear.", Make({{Strength, 15}, {Rubato, 0}, {Breath, 0}, {Cadence, 0}, {Momentum, 0}, {Micro, 0}, {Precision, 100}, {Hands, 0}, {MelodyLead, 0}, {ChordSpread, 0}, {Rolling, 0}, {Hold, 40}, {Range, 60}, {Touch, 0}, {Learned, 20}, {Freedom, 0}, {Consistency, 100}, {Variation, 0}, {PedalLength, 0}, {SoftPedal, 0}, {Legato, 85}, {Reverb, -100}, {Ambience, -60}, {Distance, -40}})},
-		{"highly_expressive", "Highly Expressive", "Everything the model has learned, writ large.", Make({{Strength, 150}, {Rubato, 180}, {Elasticity, 190}, {Breath, 200}, {Cadence, 175}, {Micro, 160}, {Hands, 200}, {MelodyLead, 30}, {ChordSpread, 24}, {Rolling, 15}, {Range, 145}, {Contrast, 170}, {PhraseShape, 180}, {Crescendo, 160}, {Accents, 140}, {Melody, 155}, {Learned, 135}, {Freedom, 130}, {Consistency, 30}, {Variation, 100}})},
+		{"highly_expressive", "Highly Expressive", "Every gesture, writ large.", Make({{Strength, 150}, {Rubato, 180}, {Elasticity, 190}, {Breath, 200}, {Cadence, 175}, {Micro, 160}, {Hands, 200}, {MelodyLead, 30}, {ChordSpread, 24}, {Rolling, 15}, {Range, 145}, {Contrast, 170}, {PhraseShape, 180}, {Crescendo, 160}, {Accents, 140}, {Melody, 155}, {Learned, 135}, {Freedom, 130}, {Consistency, 30}, {Variation, 100}})},
 		{"precise", "Mechanically Precise", "The printed rhythm to the millisecond, terraced levels.", Make({{Strength, 0}, {Rubato, 0}, {Breath, 0}, {Cadence, 0}, {Momentum, 0}, {Micro, 0}, {Precision, 100}, {Hands, 0}, {MelodyLead, 0}, {ChordSpread, 0}, {Rolling, 0}, {PhraseShape, 0}, {Repeats, 0}, {Touch, 0}, {Learned, 0}, {Structure, 0}, {Freedom, 0}, {Consistency, 100}, {Variation, 0}, {Blur, 0}, {HalfPedal, 0}, {SoftPedal, 0}, {PhraseGap, 0}})},
 	};
 	return List;

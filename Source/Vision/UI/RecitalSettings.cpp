@@ -28,6 +28,7 @@
 #include "Widgets/SLeafWidget.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/Text/STextBlock.h"
+#include "VisionPaths.h"
 
 namespace Recital
 {
@@ -132,15 +133,15 @@ void URecitalSettings::ExportSheetPDF(UNoteManagerSubsystem* NM, bool bAnnotated
 		Refresh();
 		return;
 	}
-	const FString Python = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Omr/env/Scripts/python.exe"));
-	const FString Tool = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/PdfScores/Reader/score_pdf.py"));
+	const FString Python = VisionPaths::ReaderPython();
+	const FString Tool = VisionPaths::App(TEXT("Tools/PdfScores/Reader/score_pdf.py"));
 	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Tool))
 	{
 		PdfStatus = TEXT("PDF export requires the local Vision PDF reader setup.");
 		Refresh();
 		return;
 	}
-	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SheetExports"));
+	const FString Folder = VisionPaths::Data(TEXT("SheetExports"));
 	IFileManager::Get().MakeDirectory(*Folder, true);
 	const FString Stem = Folder / (FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S")) +
 		(bAnnotated ? TEXT("_analysis_") : TEXT("_score_")) + FGuid::NewGuid().ToString().Left(6));
@@ -375,7 +376,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Score only"), [this,NM](){ ExportSheetPDF(NM, false); })]
 			+SHorizontalBox::Slot().AutoWidth().Padding(8,0)[Button(TEXT("Annotated"), [this,NM](){ ExportSheetPDF(NM, true); })]
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Folder"), [](){
-				const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SheetExports"));
+				const FString Folder = VisionPaths::Data(TEXT("SheetExports"));
 				IFileManager::Get().MakeDirectory(*Folder, true);
 				FPlatformProcess::ExploreFolder(*Folder);
 			})]);
@@ -424,7 +425,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear"),[NM](){NM->ClearLoop();})]);
 		Heading(TEXT("Playing style"));
 		Row(*Vision::Hint(TEXT("How Expressive plays"), Vision::EAction::Interpretation), Button(TEXT("Open Interpretation"), [HUD](){ HUD->ShowInterpretation(true); }));
-		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) plays the way pianists play, shaped under Interpretation. Switch with B or in the header."));
+		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) adds phrasing, timing and pedal worked out from the score, shaped under Interpretation. Switch with B or in the header."));
 		Toggle(TEXT("Visual metronome"),Look.bPulse);
 	}
 	else if (Page==6)
@@ -466,7 +467,7 @@ void URecitalSettings::Refresh()
 			for (int32 I=0; I<4; ++I)
 			{
 				const FString File = FString(Names[I]).Replace(TEXT(" "),TEXT("")) + TEXT(".png");
-				auto* Photo = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir()/TEXT("RecitalScenes")/File);
+				auto* Photo = FImageUtils::ImportFileAsTexture2D(VisionPaths::Content(TEXT("RecitalScenes"))/File);
 				Previews[I].SetResourceObject(Photo);
 				Previews[I].DrawAs = ESlateBrushDrawType::Image;
 			}

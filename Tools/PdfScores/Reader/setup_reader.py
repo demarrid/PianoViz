@@ -2,10 +2,11 @@
 from pathlib import Path
 from zipfile import ZipFile
 import hashlib
+import os
 import shutil
 
 BASE = Path(__file__).resolve().parent
-TARGET = BASE.parents[2]/'Saved/Omr/runtime-9d7583f'
+TARGET = Path(os.environ.get('VISION_HOME') or BASE.parents[2])/'Saved/Omr/runtime-9d7583f'
 FILES = {
     'small/v7_obj-recall-30m_best.pt': '9f1db282271fb1064461387da4a2e15de14b099c49b619c21429cdc45be85cfe',
     'evidence-2m.pt': '7a3eb0362b44016e941680c5df1e133239576592ab134057c3dbac8e9f3b8838',

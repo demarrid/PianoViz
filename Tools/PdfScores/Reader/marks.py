@@ -6,7 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 import cv2
 import numpy as np
-import jumps, segno, sweep, words
+import jumps, pdfpages, segno, sweep, words
 from clock import Q
 
 FLAGS = {'eighth': 1, '16th': 2, '32nd': 3, '64th': 4, '128th': 5}
@@ -69,7 +69,7 @@ class Bar:
 
 def ink_of(png, page):
     """The page as the geometry saw it, dark is 1."""
-    gray = cv2.imread(str(png), 0)
+    gray = pdfpages.picture(png)
     k = getattr(page, 'zoom', 1)
     if k != 1:
         gray = cv2.resize(gray, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)

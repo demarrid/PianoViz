@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import cv2
 import numpy as np
+import pdfpages
 import sweep
 
 TERMS = set("""
@@ -72,7 +73,7 @@ def recognize(pngs, pages, cache, ink):
             for i, (p, page) in enumerate(part):
                 staves = [s for sy in page.systems for s in sy.staves]
                 im, k = cleaned(ink(p, page), staves, float(np.median([s.space for s in staves])))
-                cv2.imwrite(str(Path(temp)/f'{i}.png'), im)
+                pdfpages.keep(Path(temp)/f'{i}.png', im)
                 files += [p, Path(temp)/f'{i}.png']; scales.append(k)
             try:
                 r = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script), *map(str, files)],

@@ -165,7 +165,7 @@ void UMainMenuWidget::RunAction(EAction Action)
 	}
 	case EAction::Style:
 		NM->SetMLPlayback(!NM->UsesML());
-		Toast(NM->UsesML() ? TEXT("Expressive: played as a pianist might") : TEXT("As written: the timing in the file"), EVisionToast::Info, FString(), TEXT("Style"));
+		Toast(NM->UsesML() ? TEXT("Expressive: phrased and pedalled from the score") : TEXT("As written: the timing in the file"), EVisionToast::Info, FString(), TEXT("Style"));
 		break;
 	case EAction::OctaveDown:
 	case EAction::OctaveUp:
