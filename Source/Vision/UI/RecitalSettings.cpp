@@ -1,10 +1,11 @@
 #include "UI/RecitalSettings.h"
 #include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Notation/Harmony.h"
-#include "Notation/ScoreText.h"
+#include "Notation/ScorePdf.h"
 
 #include "Actors/PianoManager.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -28,6 +29,7 @@
 #include "Widgets/SLeafWidget.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/Text/STextBlock.h"
+#include "VisionPaths.h"
 
 namespace Recital
 {
@@ -132,20 +134,10 @@ void URecitalSettings::ExportSheetPDF(UNoteManagerSubsystem* NM, bool bAnnotated
 		Refresh();
 		return;
 	}
-	const FString Python = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Omr/env/Scripts/python.exe"));
-	const FString Tool = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/PdfScores/Reader/score_pdf.py"));
-	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Tool))
-	{
-		PdfStatus = TEXT("PDF export requires the local Vision PDF reader setup.");
-		Refresh();
-		return;
-	}
-	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SheetExports"));
+	const FString Folder = VisionPaths::Data(TEXT("SheetExports"));
 	IFileManager::Get().MakeDirectory(*Folder, true);
 	const FString Stem = Folder / (FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S")) +
 		(bAnnotated ? TEXT("_analysis_") : TEXT("_score_")) + FGuid::NewGuid().ToString().Left(6));
-	const FString Args = FString::Printf(TEXT("\"%s\" \"%s.items\" \"%s.pdf\" --consume --paper %s%s"),
-		*Tool, *Stem, *Stem, bLetter ? TEXT("letter") : TEXT("a4"), bPdfNumbers ? TEXT("") : TEXT(" --no-numbers"));
 	// Snapshot on the game thread so switching pieces cannot change the export.
 	const auto* Printed = NM->GetPrinted();
 	Performer::FScore Snapshot;
@@ -155,25 +147,43 @@ void URecitalSettings::ExportSheetPDF(UNoteManagerSubsystem* NM, bool bAnnotated
 	bExporting = true;
 	PdfStatus = TEXT("Writing PDF...");
 	Refresh();
-	Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<URecitalSettings>(this), Score = MoveTemp(Snapshot), Detail, Python, Stem, Args]()
+	Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<URecitalSettings>(this), Score = MoveTemp(Snapshot), Detail, Stem, bPaper = bLetter, bBarNumbers = bPdfNumbers]()
 	{
 		auto Systems = Engraver::Layout(Score, 126.f);
 		static const int Shows[] = {0, Harmony::Numerals, Harmony::Numerals | Harmony::Symbols, Harmony::Numerals | Harmony::Symbols | Harmony::Rhythm};
 		if (Detail) Harmony::Annotate(Systems, Harmony::Analyse(Score.Sheet, Score.Bars), Shows[FMath::Clamp(Detail, 0, 3)]);
-		const FString Items = UTF8_TO_TCHAR(ScoreText::Items(Systems).c_str());
-		int32 Result = -1;
-		FString Errors;
-		if (!Items.IsEmpty() && FFileHelper::SaveStringToFile(Items, *(Stem + TEXT(".items")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-			FPlatformProcess::ExecProcess(*Python, *Args, &Result, nullptr, &Errors);
-		const bool bOk = Result == 0 && FPaths::FileExists(Stem + TEXT(".pdf"));
-		if (!bOk) UE_LOG(LogTemp, Warning, TEXT("PDF export failed (%d) %s"), Result, *Errors);
+		const auto Font = [](const TCHAR* Name)
+		{
+			TArray<uint8> Bytes;
+			FFileHelper::LoadFileToArray(Bytes, *(VisionPaths::Content(TEXT("Fonts")) / Name));
+			return std::string(reinterpret_cast<const char*>(Bytes.GetData()), size_t(Bytes.Num()));
+		};
+		ScorePdf::FFonts Fonts;
+		Fonts.Music = Font(TEXT("Bravura.otf"));
+		const TCHAR* Names[] = {TEXT("Tinos-Regular.ttf"), TEXT("Tinos-Italic.ttf"), TEXT("Tinos-Bold.ttf"), TEXT("SourceSerif4-Regular.ttf"), TEXT("SourceSerif4-Semibold.ttf")};
+		for (int32 I = 0; I < 5; ++I) Fonts.Faces[I] = Font(Names[I]);
+		ScorePdf::FOptions Options;
+		if (bPaper) { Options.Width = 612; Options.Height = 792; }
+		Options.bNumbers = bBarNumbers;
+		Options.Deflate = [](const std::string& Data)
+		{
+			int32 Size = FCompression::CompressMemoryBound(NAME_Zlib, int32(Data.size()));
+			std::string Packed(size_t(Size), 0);
+			if (!FCompression::CompressMemory(NAME_Zlib, Packed.data(), Size, Data.data(), int32(Data.size()))) return std::string();
+			Packed.resize(size_t(Size));
+			return Packed;
+		};
+		const std::string Pdf = ScorePdf::Write(Systems, Fonts, Options);
+		TArray<uint8> Bytes;
+		Bytes.Append(reinterpret_cast<const uint8*>(Pdf.data()), int32(Pdf.size()));
+		const bool bOk = !Pdf.empty() && FFileHelper::SaveArrayToFile(Bytes, *(Stem + TEXT(".pdf")));
+		if (!bOk) UE_LOG(LogTemp, Warning, TEXT("PDF export failed. %s"), Pdf.empty() ? TEXT("There is no music, or a font is missing.") : TEXT("The file could not be written."));
 		AsyncTask(ENamedThreads::GameThread, [Weak, Stem, bOk]()
 		{
 			if (auto* Self = Weak.Get())
 			{
 				Self->bExporting = false;
-				Self->PdfStatus = bOk ? TEXT("Saved to Saved/SheetExports/") + FPaths::GetCleanFilename(Stem) + TEXT(".pdf") :
-					TEXT("Export failed. Check the Vision log and the local PDF reader setup.");
+				Self->PdfStatus = bOk ? TEXT("Saved as ") + Stem + TEXT(".pdf") : FString(TEXT("Could not save the PDF. Check that the disk has room, then try again."));
 				Self->Refresh();
 			}
 		});
@@ -196,9 +206,9 @@ void URecitalSettings::Refresh()
 	static const FSlateRoundedBoxBrush Left(Panel, FVector4(19,0,0,19));
 	static const FSlateColorBrush Scrim(FLinearColor(.001f,.002f,.006f,.62f));
 	const TCHAR* Pages[] = { TEXT("Piano roll"), TEXT("Sheet music"), TEXT("Playback"), TEXT("Cinematic"),
-		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Hands & takes"),TEXT("Shortcuts") };
+		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Hands & takes"),TEXT("Shortcuts"),TEXT("Updates & extras") };
 	const TCHAR* Icons[] = {TEXT("\uE9D2"),TEXT("\uE8A5"),TEXT("\uE768"),TEXT("\uE714"),
-		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9")};
+		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9"),TEXT("\uE896")};
 	const TCHAR* Help[] = {
 		TEXT("Shape the ribbons and choose how notes move across the stage."),
 		TEXT("The strip above the keyboard and the cinematic score view each show the notes in their own way."),
@@ -208,14 +218,15 @@ void URecitalSettings::Refresh()
 		TEXT("Label the keys and ribbons independently. Fit follows the range of the current piece."),
 		TEXT("Tune the light cast by the notes and the spark at each strike, and the size of the interface."),
 		TEXT("How loud each hand plays back, and where your takes are kept."),
-		TEXT("Use these while playing. Press Escape to close a panel or leave cinema.")
+		TEXT("Use these while playing. Press Escape to close a panel or leave cinema."),
+		TEXT("Vision is free. New versions and extras are downloaded only when you ask for them.")
 	};
 
 	auto Nav = SNew(SVerticalBox);
 	Nav->AddSlot().AutoHeight().Padding(13,0,0,4)[TextLabel(TEXT("VISION"),12,Brass,true,180)];
 	Nav->AddSlot().AutoHeight().Padding(12,0,0,24)[Label(TEXT("Settings"),31,Ivory)];
 	// Most used first. The numbers stay the same, so -ProbeSettings=N and OpenPage still name the same pages.
-	for (int32 Index : {2,1,0,5,4,6,3,7,8})
+	for (int32 Index : {2,1,0,5,4,6,3,7,8,9})
 	{
 		const bool Here = Index==Page;
 		auto Tab = Button(Pages[Index], [this,Index](){ Page=Index; PendingDelete=-1; Renaming=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
@@ -224,7 +235,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(Pages[Index],13,Here ? Brass : Ivory,Here)]);
 		Tab->SetHAlign(HAlign_Fill);
 		Tab->SetBorderBackgroundColor(Here ? Color(TEXT("493C31")) : Panel);
-		Nav->AddSlot().AutoHeight().Padding(0,2)[SNew(SBox).HeightOverride(48)[Tab]];
+		Nav->AddSlot().AutoHeight().Padding(0,2)[SNew(SBox).HeightOverride(44)[Tab]];
 	}
 	Nav->AddSlot().FillHeight(1)[SNew(SBox)];
 	Nav->AddSlot().AutoHeight().Padding(2,8,2,14)[SNew(SHorizontalBox)
@@ -375,7 +386,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Score only"), [this,NM](){ ExportSheetPDF(NM, false); })]
 			+SHorizontalBox::Slot().AutoWidth().Padding(8,0)[Button(TEXT("Annotated"), [this,NM](){ ExportSheetPDF(NM, true); })]
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Folder"), [](){
-				const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SheetExports"));
+				const FString Folder = VisionPaths::Data(TEXT("SheetExports"));
 				IFileManager::Get().MakeDirectory(*Folder, true);
 				FPlatformProcess::ExploreFolder(*Folder);
 			})]);
@@ -424,7 +435,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear"),[NM](){NM->ClearLoop();})]);
 		Heading(TEXT("Playing style"));
 		Row(*Vision::Hint(TEXT("How Expressive plays"), Vision::EAction::Interpretation), Button(TEXT("Open Interpretation"), [HUD](){ HUD->ShowInterpretation(true); }));
-		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) plays the way pianists play, shaped under Interpretation. Switch with B or in the header."));
+		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) adds phrasing, timing and pedal worked out from the score, shaped under Interpretation. Switch with B or in the header."));
 		Toggle(TEXT("Visual metronome"),Look.bPulse);
 	}
 	else if (Page==6)
@@ -466,7 +477,7 @@ void URecitalSettings::Refresh()
 			for (int32 I=0; I<4; ++I)
 			{
 				const FString File = FString(Names[I]).Replace(TEXT(" "),TEXT("")) + TEXT(".png");
-				auto* Photo = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir()/TEXT("RecitalScenes")/File);
+				auto* Photo = FImageUtils::ImportFileAsTexture2D(VisionPaths::Content(TEXT("RecitalScenes"))/File);
 				Previews[I].SetResourceObject(Photo);
 				Previews[I].DrawAs = ESlateBrushDrawType::Image;
 			}
@@ -562,8 +573,12 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Save MIDI"),[NM](){NM->SaveMidi();})]);
 		Body->AddSlot().AutoHeight().Padding(0,13)[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Jade)
 			.Text_Lambda([NM](){return FText::FromString(NM->MidiStatus.IsEmpty() ? FString(TEXT("Takes update every five seconds and when recording ends.")) : NM->MidiStatus);})];
-		Hint(TEXT("Saved in Vision / Takes under the project Saved folder. Reopen MIDI files with F2."));
+		Hint(TEXT("Open a take again with F2, or from the list above."));
 		Hint(TEXT("Velocity controls affect the monitor. Recordings keep the original touch."));
+	}
+	else if (Page==9)
+	{
+		Body->AddSlot().AutoHeight().Padding(0,5)[ReleasePage(NM)];
 	}
 	else
 	{

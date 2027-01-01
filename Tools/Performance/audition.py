@@ -92,7 +92,7 @@ SWEEPS = [('age', 'Age', 'New to worn out', 0, 1), ('lid', 'Lid', 'Closed to rem
 
 def sweeps():
     """The same few bars, the control moving from one end to the other while they sound."""
-    path = next(p for p in match.AUDIO.glob('*.m4a') if 'volodos' in p.stem)
+    path = sorted(match.AUDIO.glob('*.m4a'))[-1]
     notes, _ = replay.heard(path)
     a = float(notes['event_time'].min()); ev = replay.write(replay.events(notes, a, a+22, .3), bench.HOME/'replays/sweep.txt')
     engine = bench.Bench('sweeps'); out = []
@@ -159,7 +159,7 @@ function sum(){const n={};for(const v of Object.values(said))if(v.won){const r=n
   const t=$('table',{},$('tr',{},...['','Fitted','Neutral','No difference'].map(x=>$('th',{text:x}))));for(const[k,r]of Object.entries(n))t.append($('tr',{},...[k,r.fitted,r.neutral,r.same].map(x=>$('td',{text:x}))));
   document.getElementById('sum').replaceChildren(...(Object.keys(n).length?[$('h2',{text:'Your answers so far'}),t,$('div',{class:'row'},$('button',{text:'Copy answers',onclick:e=>navigator.clipboard.writeText(JSON.stringify(Object.entries(said).filter(([,v])=>v.won).map(([k,v])=>[k.split('/').slice(0,2).join(' '),v.won]))).then(()=>e.target.textContent='Copied')}))]:[]))}
 if(PAGES.length>1)for(const p of PAGES)document.getElementById('nav').append($('button',{text:p.who+(PAGES.filter(q=>q.who===p.who).length>1?' '+p.piece.replace(/^.*?(No\.? ?\d+|Book \d)$/,'$1'):''),'data-id':p.id,onclick:()=>show(p)}));
-if(PAGES.length)show(PAGES.find(p=>p.id.includes('volodos'))||PAGES[0]);
+if(PAGES.length)show(PAGES[PAGES.length-1]);
 if(SWEEPS.length){const s=document.getElementById('sweeps');s.append($('h2',{text:'The main controls'}),$('p',{class:'soft',text:'In each passage the control moves from one end to the other and back, while the notes sound.'}));for(const w of SWEEPS)s.append(player({sweep:w.sound},{sweep:'Play'},[$('h3',{text:w.name}),$('p',{class:'soft',text:w.hint})]).el)}
 sum();
 </script></html>"""

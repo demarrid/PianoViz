@@ -2,12 +2,15 @@
 #include "Algo/BinarySearch.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
+#include "VisionPaths.h"
+
+const TCHAR* const FPerformanceMatch::NeedsMatcher = TEXT("This needs the recording matcher. Get it under Settings, Updates & extras.");
 
 FPerformanceMatch FPerformanceMatch::Analyse(const FString& Media, const FString& Attacks)
 {
 	FPerformanceMatch Result;
-	const FString Script = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/Cinematic/align.py"));
-	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Cinematic"));
+	const FString Script = VisionPaths::App(TEXT("Tools/Cinematic/align.py"));
+	const FString Dir = VisionPaths::Data(TEXT("Cinematic"));
 	IFileManager::Get().MakeDirectory(*Dir, true);
 	const FString Base = Dir / FGuid::NewGuid().ToString();
 	const FString Input = Base + TEXT(".notes"), Output = Base + TEXT(".times");
@@ -22,16 +25,22 @@ FPerformanceMatch FPerformanceMatch::Analyse(const FString& Media, const FString
 		return Result;
 	}
 	const FString Args = FString::Printf(TEXT("-I \"%s\" \"%s\" \"%s\" \"%s\""), *Script, *Media, *Input, *Output);
+	const FString Python = VisionPaths::MatcherPython();
+	if (Python.IsEmpty() || VisionPaths::FFmpeg().IsEmpty())
+	{
+		Result.Error = NeedsMatcher;
+		return Result;
+	}
 	int32 Code = -1;
 	FString Stdout, Stderr;
 	TArray<FString> Rows;
-	if (!FPlatformProcess::ExecProcess(TEXT("python.exe"), *Args, &Code, &Stdout, &Stderr) || Code != 0 ||
+	if (!FPlatformProcess::ExecProcess(*Python, *Args, &Code, &Stdout, &Stderr) || Code != 0 ||
 		!FFileHelper::LoadFileToStringArray(Rows, *Output) || Rows.Num() < 3)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[Vision] Match failed (%d): %s"), Code, *Stderr);
 		Stderr.TrimStartAndEndInline();
 		Result.Error = Stderr.IsEmpty() || Stderr.Contains(TEXT("Traceback")) || Stderr.Len() > 110
-			? TEXT("Check Python, NumPy, SciPy and FFmpeg. See the log for details.") : Stderr;
+			? TEXT("The recording could not be lined up with the notes. Check that it is the same piece with the same repeats.") : Stderr;
 		return Result;
 	}
 	for (const FString& Row : Rows)

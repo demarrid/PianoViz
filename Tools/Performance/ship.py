@@ -1,19 +1,18 @@
 """The table of all fitted sounds, and the small files the game offers.
 
   python ship.py            Neutral against fitted on the half of each recording that the search never heard
-  python ship.py -write     also writes Content/Performance/Sounds/<recording>.json for those that are clearly better
+  python ship.py -write     also writes Private/Content/Performance/Sounds/<recording>.json for those that are clearly better
 
 A file holds numbers only, never sound. The lid cannot be measured from a recording, so it is marked as a guess."""
 import json, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from scipy import signal
-import audition, bench, listen, match, replay, sounds
+import audition, bench, listen, match, recordings, replay, sounds
+from recordings import SHORT
 
-OUT = bench.ROOT/'Content/Performance/Sounds'
+OUT = recordings.PRIVATE/'Content/Performance/Sounds'      # never in the repository: these were fitted to recordings
 HOST = bench.ROOT/'Instrument/Bin/PianoHost.exe'
-SHORT = dict(op10no1ashekenazy='Étude Op. 10 No. 1', op10no1nobuyuki='Étude Op. 10 No. 1', op10no4pollini='Étude Op. 10 No. 4', op23no5wang='Prelude Op. 23 No. 5', op25no5him='Étude Op. 25 No. 5', op35book1oppitz='Paganini, Book 1', op35book2oppitz='Paganini, Book 2',
-             op39no6rousseau='Op. 39 No. 6', s139no12lim='Liszt, S. 139 No. 12', s139no4lim='Liszt, S. 139 No. 4', s139no7lim='Liszt, S. 139 No. 7', s139no8lim='Liszt, S. 139 No. 8', s139no8pogolerich='Liszt, S. 139 No. 8', s144no6lubantsyev='Liszt, S. 141 No. 6', v331volodos='Turkish March')
 
 
 def loudness(path):
@@ -34,6 +33,7 @@ def main():
         print(f"{r['name']:22}{n:9.2f}{f:8.2f}{f/n:7.0%}   {p['recording']:.2f} {p['neutral']:.2f} {p['fitted']:.2f}{'':16}{rooms:18}{'' if sounds.better(r) else 'NOT A MATCH: '+', '.join(sounds.faults(r))}")
     if '-write' not in sys.argv:
         return
+    OUT.mkdir(parents=True, exist_ok=True)
     good = [r for r in done if sounds.better(r)]
     for r in done:
         (OUT/f"{r['name']}.json").unlink(missing_ok=True)

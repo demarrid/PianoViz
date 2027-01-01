@@ -1,5 +1,6 @@
 #include "PianoAssetsCommandlet.h"
 #include "PianoProfile.h"
+#include "VisionPaths.h"
 
 UPianoAssetsCommandlet::UPianoAssetsCommandlet()
 {
@@ -295,7 +296,7 @@ UMaterial* MakeBody(bool Black, UTexture2D* Grain, USubsurfaceProfile* Profile)
 bool MakeRollMaterial(const TCHAR* Name, EBlendMode Blend)
 {
 	FString Code;
-	if (!FFileHelper::LoadFileToString(Code, *(FPaths::ProjectDir()/TEXT("Tools/PianoRender")/(FString(Name)+TEXT(".hlsl")))))
+	if (!FFileHelper::LoadFileToString(Code, *(VisionPaths::App(TEXT("Tools/PianoRender"))/(FString(Name)+TEXT(".hlsl")))))
 		return false;
 	FGraph G{Create<UMaterial>(Name)};
 	G.M->SetShadingModel(MSM_Unlit);
@@ -333,7 +334,7 @@ bool MakeRollMaterial(const TCHAR* Name, EBlendMode Blend)
 bool MakeBounce()
 {
 	FString Hlsl;
-	if (!FFileHelper::LoadFileToString(Hlsl, *(FPaths::ProjectDir()/TEXT("Tools/PianoRender/RibbonLighting.hlsl"))))
+	if (!FFileHelper::LoadFileToString(Hlsl, *(VisionPaths::App(TEXT("Tools/PianoRender/RibbonLighting.hlsl")))))
 	{
 		UE_LOG(LogTemp, Error, TEXT("Missing trained ribbon shader."));
 		return false;

@@ -7,7 +7,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from functools import lru_cache
 import numpy as np
-import bench, clock, curves, evidence
+import bench, clock, curves, evidence, pdfpages
 import pitch
 from pitch import name_all, signs as page_signs
 import second_look, twins
@@ -228,7 +228,7 @@ def page_of(png, cache):
     from pitch import Page, heads
     from heights import refine
     from stemlines import attach
-    gray = cv2.imread(str(png), 0)
+    gray = pdfpages.picture(png)
     data = evidence.load(cache)
     gray, data, zoom = enlarged(gray, data)
     ink, systems = layout(gray, data['dets'], True)
@@ -614,7 +614,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     import cv2
     from heights import restore_screened
     for p, png in zip(pages, pngs):
-        gray = lru_cache(1)(lambda png=png: cv2.imread(str(png), 0))
+        gray = lru_cache(1)(lambda png=png: pdfpages.picture(png))
         restore_screened(p, gray)
         cancelled(p, gray)
         crosses(p, gray)

@@ -4,18 +4,19 @@ from collections import Counter
 from pathlib import Path
 import hashlib
 import json
+import os
 import sys
 import xml.etree.ElementTree as ET
 import cv2
 import numpy as np
-import pymupdf
+import pdfpages
 from pitch import read_page, name_all
 from rhythm import symbols, decode, ties
 from layout import Ink, staff_space
 from fuse import fuse, SCALES
 from setup_reader import TARGET
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(os.environ.get('VISION_HOME') or Path(__file__).resolve().parents[3])
 WORK = ROOT/'Saved/Omr/work'
 DIV = 10080
 
@@ -141,15 +142,13 @@ def recognize(pdf, cached=None, device=None):
         sys.path.insert(0,str(TARGET/'src'))
         from copisteria.detect import Detector, imgsz_for
         detector = Detector(device=device)
-    with pymupdf.open(pdf) as doc:
-        for i,p in enumerate(doc,1):
+    with pdfpages.Pages(pdf) as doc:
+        for i in range(1,len(doc)+1):
             if cached:
                 gray = cv2.imread(str(cached/f'{i:03}.png'),0)
                 dets = json.loads((cached/f'{i:03}.fused.json').read_text())
             else:
-                z = 3508/max(p.rect.width,p.rect.height)
-                pix = p.get_pixmap(matrix=pymupdf.Matrix(z,z),colorspace=pymupdf.csGRAY)
-                gray = np.frombuffer(pix.samples,np.uint8).reshape(pix.height,pix.width)
+                gray = doc.grey(i-1)
                 size = imgsz_for(staff_space(Ink(gray)) or 21,max(gray.shape))
                 passes = []
                 for scale in SCALES:

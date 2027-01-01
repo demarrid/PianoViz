@@ -64,8 +64,9 @@ def shapes(m, page, reach=(-2.6, 2.8)):
 
 def like(parts):
     """How sure the network is that each picture is a segno."""
-    if not parts:
-        return np.zeros(0)
+    # The download for players comes without this network until its training prints are cleared. No segno is found then.
+    if not parts or not Path(__file__).with_name('segno.npz').exists():
+        return np.zeros(len(parts))
     if not _net:
         with np.load(Path(__file__).with_name('segno.npz')) as f:
             _net.update({k: f[k].astype(np.float32) for k in f.files})

@@ -10,6 +10,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 import numpy as np
 import score as sc
+sys.path.append(str(Path(__file__).resolve().parents[1]/'PdfScores/Reader'))
+import pdfpages
 
 VERSION = 2
 OUT = sc.HOME/'scores'
@@ -29,16 +31,13 @@ def images(pdf, key, name):
         found = sorted(d.glob('???.png')) if d.is_dir() else []
         if found:
             return found
-    import cv2, pymupdf
     d = sc.HOME/'pages'/key
     d.mkdir(parents=True, exist_ok=True)
-    with pymupdf.open(pdf) as doc:
-        for i, p in enumerate(doc, 1):
+    with pdfpages.Pages(pdf) as doc:
+        for i in range(1, len(doc)+1):
             f = d/f'{i:03}.png'
             if not f.exists():
-                z = 3508/max(p.rect.width, p.rect.height)
-                pix = p.get_pixmap(matrix=pymupdf.Matrix(z, z), colorspace=pymupdf.csGRAY)
-                cv2.imwrite(str(f), np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width])
+                pdfpages.keep(f, doc.grey(i-1))
     return sorted(d.glob('???.png'))
 
 
@@ -87,7 +86,7 @@ def lines_of(text, pngs, score):
     import cv2
     out = []
     for page, rows, png in zip(score.pages, text, pngs):
-        h = cv2.imread(str(png), 0).shape[0] if page.height else 0
+        h = pdfpages.picture(png).shape[0] if page.height else 0
         scale = page.height/h if h else 1
         out.append(merge([Line(r, page.number, scale) for r in rows]))
     return out
@@ -513,7 +512,7 @@ def tempos(score, lines, pngs, places):
 
     def ink(page):
         if page.number not in grays:
-            g = cv2.imread(str(pngs[page.number-1]), 0)
+            g = pdfpages.picture(pngs[page.number-1])
             grays[page.number] = (g, page.height/g.shape[0])
         return grays[page.number]
 

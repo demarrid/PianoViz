@@ -11,6 +11,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Layout/SWrapBox.h"
+#include "VisionPaths.h"
 #include "Widgets/SBoxPanel.h"
 
 #if PLATFORM_WINDOWS
@@ -312,7 +313,7 @@ TSharedRef<SWidget> URecitalInterpretation::Controls()
 	{
 		const FString Name = UTF8_TO_TCHAR(Music::GroupNames[g]);
 		TArray<int32> In;
-		for (int32 k = 0; k < Music::KnobCount; ++k) if (int32(Music::Knobs[k].Group) == g && (I->Book.bAdvanced || Music::Knobs[k].bSimple)) In.Add(k);
+		for (int32 k = 0; k < Music::KnobCount; ++k) if (int32(Music::Knobs[k].Group) == g && (VisionPaths::bExperiments || (k != Music::Learned && k != Music::Reference)) && (I->Book.bAdvanced || Music::Knobs[k].bSimple)) In.Add(k);
 		if (In.IsEmpty()) continue;
 		const bool bFolded = I->Book.Folded.Contains(Name);
 		static const FSlateRoundedBoxBrush Base(Panel, FVector4(2, 14, 2, 14));
@@ -431,6 +432,7 @@ TSharedRef<SWidget> URecitalInterpretation::Recordings()
 	};
 	const auto Search = [this, I]()
 	{
+		if (I->Book.RecordingFolder.IsEmpty()) { I->Problem = TEXT("No folder of recordings is set. Use Add a recording."); Refresh(); return; }
 		TArray<FString> Names, New;
 		IFileManager::Get().FindFiles(Names, *(I->Book.RecordingFolder / TEXT("*.*")), true, false);
 		for (const FString& Name : Names)
@@ -661,7 +663,7 @@ void URecitalInterpretation::Refresh()
 	auto Tabs = SNew(SHorizontalBox);
 	const TCHAR* Names[] = {TEXT("Style"), TEXT("Controls"), TEXT("Recordings"), TEXT("Pieces")};
 	for (int32 t = 0; t < 4; ++t)
-		Tabs->AddSlot().FillWidth(1)[SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false).HAlign(HAlign_Center).ContentPadding(FMargin(0, 4))
+		if (t != Takes || VisionPaths::bExperiments) Tabs->AddSlot().FillWidth(1)[SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false).HAlign(HAlign_Center).ContentPadding(FMargin(0, 4))
 			.OnClicked_Lambda([this, t]() { Tab = t; Said.Reset(); Doomed.Reset(); Renaming.Reset(); Refresh(); return FReply::Handled(); })
 			[SNew(SVerticalBox)
 				+SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[TextLabel(Names[t], 14, Tab == t ? Brass : Mist, Tab == t)]

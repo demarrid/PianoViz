@@ -203,10 +203,10 @@ void UMainMenuWidget::BuildUI()
 	// Playback style.
 	Segments({&BtnStraight, &BtnML}, {TEXT("As written"), TEXT("Expressive")}, 14.f);
 	BtnStraight->SetToolTipText(FText::FromString(Vision::Hint(TEXT("As written (Straight): the timing and touch in the file, or the written rhythm"), Vision::EAction::Style)));
-	BtnML->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Expressive (ML): played the way pianists play it, learned from recordings. Shape it in Interpretation"), Vision::EAction::Style)));
+	BtnML->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Expressive (ML): phrasing, timing, touch and pedal worked out from the score. Shape it in Interpretation"), Vision::EAction::Style)));
 	Divider();
 	// Panels.
-	BtnInterpretation = Tool(TEXT("\uE8D6"), TEXT("Interpretation"), Vision::Hint(TEXT("Interpretation: how Expressive plays, from styles, controls and recordings"), Vision::EAction::Interpretation));
+	BtnInterpretation = Tool(TEXT("\uE8D6"), TEXT("Interpretation"), Vision::Hint(TEXT("Interpretation: how Expressive plays, from styles and controls"), Vision::EAction::Interpretation));
 	BtnSound = Tool(TEXT("\uE767"), TEXT("Sound"), Vision::Hint(TEXT("Sound: piano, lid, room, distance and recording"), Vision::EAction::Sound) + TEXT("\n") + Vision::Hint(Vision::EAction::CompareSound));
 	BtnCinema = Tool(TEXT("\uE714"), TEXT("Cinematic"), Vision::Hint(TEXT("Cinematic mode: the score or a rendered piano fills the screen"), Vision::EAction::Cinema), 22.f, &TxtCinema);
 	SelectedPerformance = SelectedMode = -1;
@@ -548,7 +548,7 @@ void UMainMenuWidget::NativeConstruct()
 		int32 Tab = 0;
 		if (FParse::Value(FCommandLine::Get(), TEXT("ProbeSettings="), Tab))
 		{
-			Preferences->Page = FMath::Clamp(Tab, 0, 8);
+			Preferences->Page = FMath::Clamp(Tab, 0, 9);
 			ToggleSettings();
 		}
 		// The interpretation panel, with -ProbeAdvanced for every control.
@@ -606,6 +606,7 @@ void UMainMenuWidget::NativeConstruct()
 void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 {
 	Super::NativeTick(MyGeometry, DeltaTime);
+	if (auto* NM = GetNoteManager()) UpdateRelease(*NM);
 
 	// The piano that Vision listens to, in words, as it is plugged in and out.
 	if (TxtDeviceStatus)

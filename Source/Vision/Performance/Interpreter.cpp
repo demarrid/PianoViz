@@ -9,6 +9,7 @@
 #include "PianoPreferences.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "VisionPaths.h"
 
 namespace Music = Interpretation;
 
@@ -20,7 +21,7 @@ static bool IsTest() { return FParse::Param(FCommandLine::Get(), TEXT("RenderOff
 
 FString FInterpreter::Own()
 {
-	return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()) / (IsTest() ? TEXT("Tests/Interpretation") : TEXT("Vision/Interpretation"));
+	return VisionPaths::Data(IsTest() ? TEXT("Tests/Interpretation") : TEXT("Vision/Interpretation"));
 }
 
 /** Written beside the old file first, so that a crash never leaves half of one. */
@@ -56,11 +57,9 @@ bool FInterpretationChoice::Same(const FInterpretationChoice& Other) const
 
 // --- Tools ------------------------------------------------------------------------------------------------------------
 
-static FString Project() { return FPaths::ConvertRelativePathToFull(FPaths::ProjectDir()); }
-
 bool FPianoTool::IsAvailable()
 {
-	return FPaths::FileExists(Project() / TEXT("Saved/Omr/env/Scripts/python.exe")) && FPaths::FileExists(Project() / TEXT("Tools/Performance/pages.py"));
+	return !VisionPaths::ReaderPython().IsEmpty() && FPaths::FileExists(VisionPaths::App(TEXT("Tools/Performance/pages.py")));
 }
 
 TSharedPtr<FPianoTool, ESPMode::ThreadSafe> FPianoTool::Start(const FString& Title, const FString& Script, const FString& Arguments, FDone Done)
@@ -70,14 +69,14 @@ TSharedPtr<FPianoTool, ESPMode::ThreadSafe> FPianoTool::Start(const FString& Tit
 	Tool->Title = Title;
 	Async(EAsyncExecution::Thread, [Tool, Script, Arguments, Done = MoveTemp(Done)]()
 	{
-		const FString Folder = Project() / TEXT("Tools/Performance");
+		const FString Folder = VisionPaths::App(TEXT("Tools/Performance"));
 		void* Read = nullptr;
 		void* Write = nullptr;
 		int32 Code = -1;
 		FString Text, Said;
 		if (FPlatformProcess::CreatePipe(Read, Write))
 		{
-			FProcHandle Process = FPlatformProcess::CreateProc(*(Project() / TEXT("Saved/Omr/env/Scripts/python.exe")),
+			FProcHandle Process = FPlatformProcess::CreateProc(*VisionPaths::ReaderPython(),
 				*FString::Printf(TEXT("-u -X utf8 \"%s\" -progress %s"), *(Folder / Script), *Arguments), false, true, true, nullptr, -1, *Folder, Write);
 			const auto Listen = [&]()
 			{
@@ -120,13 +119,14 @@ TSharedPtr<FPianoTool, ESPMode::ThreadSafe> FPianoTool::Start(const FString& Tit
 void FInterpreter::Load()
 {
 	TArray<uint8> Bytes;
-	const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Performance/Interpretation.model"));
-	if (FFileHelper::LoadFileToArray(Bytes, *Path))
+	// The trained model learned from recordings of pianists, so it is for the maintainer alone. The rules play without it.
+	const FString Path = VisionPaths::Private(TEXT("Content/Performance/Interpretation.model"));
+	if (!Path.IsEmpty() && FFileHelper::LoadFileToArray(Bytes, *Path))
 	{
 		auto Read = std::make_shared<Music::FModel>();
 		if (Read->Read(std::vector<uint8_t>(Bytes.GetData(), Bytes.GetData() + Bytes.Num()))) Model = Read;
 	}
-	if (!Model) UE_LOG(LogTemp, Warning, TEXT("[Vision] %s is missing or damaged. ML playback uses its rules alone."), *Path);
+	if (!Model && VisionPaths::bExperiments) UE_LOG(LogTemp, Warning, TEXT("[Vision] Private/Content/Performance/Interpretation.model is missing or damaged. Expressive playback uses its rules alone."));
 
 	if (IsTest() && !FParse::Param(FCommandLine::Get(), TEXT("ProbeLoadStudio"))) { Book.bLockSeed = true; Book.Everywhere.Pack(); return; }
 	for (const TCHAR* Name : {TEXT("Book.json"), TEXT("Book.json.bak")})
@@ -139,6 +139,23 @@ void FInterpreter::Load()
 		Book.Other.Unpack();
 		for (auto& Pair : Book.Places) Pair.Value.Unpack();
 		for (auto& Item : Book.Mine) Item.Choice.Unpack();
+		if (!VisionPaths::bExperiments)
+		{
+			int32 Changed_ = Neutralise(Book.Everywhere);
+			Neutralise(Book.Other);
+			for (auto& Pair : Book.Places) Changed_ += Neutralise(Pair.Value);
+			for (auto& Item : Book.Mine) Changed_ += Neutralise(Item.Choice);
+			const auto Taken = [](const FString& Id) { return Id.StartsWith(TEXT("take:")); };
+			Book.Favourites.RemoveAll(Taken);
+			Book.Recent.RemoveAll(Taken);
+			if (Changed_)
+			{
+				// The file as it was stays beside the new one, for the build that made it.
+				const FString Kept = Own() / TEXT("Book.with-recordings.json");
+				if (!FPaths::FileExists(Kept)) IFileManager::Get().Copy(*Kept, *(Own() / Name));
+				Notice = TEXT("Some saved styles followed a recording. This Vision plays them in the Natural style.");
+			}
+		}
 		return;
 	}
 	// The two sliders this replaces.
@@ -146,6 +163,18 @@ void FInterpreter::Load()
 	Old.Load();
 	Book.Everywhere.Style[Music::Strength] = FMath::Clamp(Old.Current.Expression * 100.f, 0.f, 200.f);
 	Book.Everywhere.Style[Music::Freedom] = FMath::Clamp(Old.Current.Humanize * Book.Everywhere.Style[Music::Freedom], 0.f, 200.f);
+}
+
+bool FInterpreter::Neutralise(FInterpretationChoice& Choice)
+{
+	const auto Taken = [](const FString& Id) { return Id.StartsWith(TEXT("take:")); };
+	if (!Taken(Choice.Preset) && !Taken(Choice.Second) && Choice.Recordings.IsEmpty()) return false;
+	if (Taken(Choice.Second)) { Choice.Second.Reset(); Choice.Mix = 0.f; }
+	if (Taken(Choice.Preset)) { Choice.Preset = TEXT("natural"); Choice.Second.Reset(); Choice.Mix = 0.f; }
+	Choice.Recordings.Reset();
+	// The player's own changes to the other controls are kept.
+	for (const auto Knob : {Music::Learned, Music::Reference}) Choice.Style.V[Knob] = Music::Knobs[Knob].Default;
+	return true;
 }
 
 bool FInterpreter::Save()
@@ -203,7 +232,7 @@ void FInterpreter::ReadMap()
 	bMap = false;
 	if (!bWantsMap) return;
 	FString Text, Release;
-	const FString Reading = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / Key + TEXT("_clock/release.txt"));
+	const FString Reading = VisionPaths::Data(TEXT("PdfScores")) / Key + TEXT("_clock/release.txt");
 	FFileHelper::LoadFileToString(Release, *Reading);
 	if (!FFileHelper::LoadFileToString(Text, *(Home() / TEXT("scores") / Key + TEXT(".map"))) || !Map.Read(Plain(Text)) || Wide(Map.Release) != Release.TrimStartAndEnd())
 	{
@@ -540,7 +569,7 @@ const FStudiedRecording* FInterpreter::Find(const FString& Id) const
 	return Recordings.FindByPredicate([&](const auto& R) { return R.Id == Id; });
 }
 
-/** "s139no8pogorelich" is Pogorelich. */
+/** The name at the end of a file such as "op10no4name". */
 static FString Pianist(const FString& File)
 {
 	const FString Name = FPaths::GetBaseFilename(File);
@@ -554,6 +583,7 @@ static FString Pianist(const FString& File)
 void FInterpreter::ListRecordings()
 {
 	Recordings.Reset();
+	if (!VisionPaths::bExperiments) return;
 	TMap<FString, Music::FProfilePtr> Studied;
 	TArray<FString> Files;
 	const FString Profiles = Home() / TEXT("profiles"), Matches = Home() / TEXT("matches");
@@ -566,7 +596,7 @@ void FInterpreter::ListRecordings()
 		{
 			// A score that has been read anew counts its bars differently. The manner stays, the places are out of date until it is heard again.
 			FString Release;
-			if (!Read->Reading.empty() && FFileHelper::LoadFileToString(Release, *(FPaths::ProjectSavedDir() / TEXT("PdfScores") / Wide(Read->Score) + TEXT("_clock/release.txt"))) && Release.TrimStartAndEnd() != Wide(Read->Reading))
+			if (!Read->Reading.empty() && FFileHelper::LoadFileToString(Release, *(VisionPaths::Data(TEXT("PdfScores")) / Wide(Read->Score) + TEXT("_clock/release.txt"))) && Release.TrimStartAndEnd() != Wide(Read->Reading))
 			{
 				Read->Curve.clear(); Read->Notes.clear(); Read->Feet.clear(); Read->Sound.clear();
 			}
@@ -619,7 +649,7 @@ void FInterpreter::ListRecordings()
 
 void FInterpreter::Study(const TArray<FString>& Files, int32 InPiece)
 {
-	if (Tool || Files.IsEmpty() || Source.IsEmpty() || !bMap) return;
+	if (!VisionPaths::bExperiments || Tool || Files.IsEmpty() || Source.IsEmpty() || !bMap) return;
 	Problem.Reset();
 	FString Arguments = FString::Printf(TEXT("-score=\"%s\""), *FPaths::ConvertRelativePathToFull(Source));
 	if (InPiece >= 0 && InPiece < int32(Map.Pieces.size())) Arguments += FString::Printf(TEXT(" -bars=%d-%d"), Map.Pieces[InPiece].Bar, Map.Pieces[InPiece].End);

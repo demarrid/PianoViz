@@ -6,6 +6,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Parsing/SheetMusicParser.h"
+#include "VisionPaths.h"
 
 #include <algorithm>
 #include <vector>
@@ -38,7 +39,7 @@ static FString LibraryPath()
 	FString Other;
 	if (FParse::Value(FCommandLine::Get(), TEXT("VirtualSheets="), Other)) return Other;
 #endif
-	return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("VirtualSheets.json"));
+	return VisionPaths::Data(TEXT("VirtualSheets.json"));
 }
 
 TArray<FScoreSection> FScoreSection::LoadAll()

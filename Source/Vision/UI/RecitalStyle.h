@@ -4,6 +4,7 @@
 #include "Fonts/CompositeFont.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Styling/CoreStyle.h"
+#include "VisionPaths.h"
 
 namespace Recital
 {
@@ -24,39 +25,21 @@ inline const FLinearColor Jade = Color(TEXT("C7DE99"));
  */
 inline const FLinearColor HoverFace = Color(TEXT("54414F"));
 
-inline bool HasFont(const TCHAR* Name)
+/** A face from Content/Fonts. Every one there may be given away with Vision, and its licence lies beside it. */
+inline TSharedRef<const FCompositeFont> Face(const TCHAR* Name)
 {
-	return FPaths::FileExists(FPlatformMisc::GetEnvironmentVariable(TEXT("WINDIR")) / TEXT("Fonts") / Name);
-}
-
-/** A face from the Windows font folder, or the one after it when the first is missing. */
-inline TSharedPtr<const FCompositeFont> Face(const TCHAR* Name, const TCHAR* Fallback = nullptr)
-{
-	for (const TCHAR* File : {Name, Fallback})
-	{
-		if (!File) continue;
-		const FString Path = FPlatformMisc::GetEnvironmentVariable(TEXT("WINDIR")) / TEXT("Fonts") / File;
-		if (FPaths::FileExists(Path)) return MakeShared<FStandaloneCompositeFont>(NAME_None, Path, EFontHinting::Auto, EFontLoadingPolicy::LazyLoad);
-	}
-	return nullptr;
+	return MakeShared<FStandaloneCompositeFont>(NAME_None, VisionPaths::Content(TEXT("Fonts")) / Name, EFontHinting::Auto, EFontLoadingPolicy::LazyLoad);
 }
 
 /** No text is smaller than this at 100% size. The Text and UI size setting scales it with everything else. */
 inline constexpr float SmallestText = 12.f;
 
-/**
- * The serif of titles and names. Goudy Old Style comes with Office. Without it, Georgia, which comes
- * with Windows, keeps a book face of about the same width, so the layout holds.
- */
+/** The serif of titles and names: Sorts Mill Goudy, a revival of Goudy Old Style. */
 inline FSlateFontInfo FontAt(float Size, bool bItalic = false, int32 Tracking = 0)
 {
-	static const auto Roman = Face(TEXT("GOUDOS.TTF"), TEXT("georgia.ttf"));
-	static const auto Italic = Face(TEXT("GOUDOSI.TTF"), TEXT("georgiai.ttf"));
-	static const auto Display = Face(TEXT("GOUDOSB.TTF"), TEXT("georgiab.ttf"));
-	// Georgia sets larger than Goudy at the same size.
-	static const float Scale = HasFont(TEXT("GOUDOS.TTF")) ? 1.f : .9f;
-	const auto& Family = bItalic ? Italic : Size >= 21 && Display ? Display : Roman;
-	auto Info = Family ? FSlateFontInfo(Family.ToSharedRef(), Size * Scale) : FCoreStyle::GetDefaultFontStyle("Regular", Size);
+	static const auto Roman = Face(TEXT("SortsMillGoudy-Regular.ttf"));
+	static const auto Italic = Face(TEXT("SortsMillGoudy-Italic.ttf"));
+	FSlateFontInfo Info(bItalic ? Italic : Roman, Size);
 	Info.LetterSpacing = Tracking;
 	return Info;
 }
@@ -67,17 +50,12 @@ inline FSlateFontInfo Font(float Size, bool bItalic = false, int32 Tracking = 0)
 	return FontAt(FMath::Max(Size, SmallestText), bItalic, Tracking);
 }
 
-/**
- * The sans of controls. Tw Cen MT comes with Office. Without it, Segoe UI, which comes with Windows, is
- * used a little smaller, because it is wider, so that labels keep their room.
- */
+/** The sans of controls: Jost, set a little smaller than asked so that labels keep the room they were given. */
 inline FSlateFontInfo UIAt(float Size, bool Bold = false, int32 Tracking = 0)
 {
-	static const auto Book = Face(TEXT("TCM_____.TTF"), TEXT("segoeui.ttf"));
-	static const auto Heavy = Face(TEXT("TCB_____.TTF"), TEXT("seguisb.ttf"));
-	static const bool bTwCen = HasFont(TEXT("TCM_____.TTF"));
-	const auto& Family = Bold ? Heavy : Book;
-	auto Info = Family ? FSlateFontInfo(Family.ToSharedRef(), bTwCen ? Size + 1.f : Size * .92f) : FCoreStyle::GetDefaultFontStyle(Bold ? "Bold" : "Regular", Size);
+	static const auto Book = Face(TEXT("Jost-Regular.ttf"));
+	static const auto Heavy = Face(TEXT("Jost-SemiBold.ttf"));
+	FSlateFontInfo Info(Bold ? Heavy : Book, Size * .97f);
 	Info.LetterSpacing = Tracking;
 	return Info;
 }
@@ -88,14 +66,10 @@ inline FSlateFontInfo UI(float Size, bool Bold = false, int32 Tracking = 0)
 	return UIAt(FMath::Max(Size, SmallestText), Bold, Tracking);
 }
 
+/** The icons. Tools/Release/make_fonts.py lists them and draws the font: add a new one there first. */
 inline FSlateFontInfo Icon(float Size)
 {
-	static const auto Symbols = []()
-	{
-		const FString Fonts = FPlatformMisc::GetEnvironmentVariable(TEXT("WINDIR")) / TEXT("Fonts");
-		const FString Path = Fonts / (FPaths::FileExists(Fonts / TEXT("SegoeIcons.ttf")) ? TEXT("SegoeIcons.ttf") : TEXT("segmdl2.ttf"));
-		return MakeShared<FStandaloneCompositeFont>(NAME_None, Path, EFontHinting::Auto, EFontLoadingPolicy::LazyLoad);
-	}();
+	static const auto Symbols = Face(TEXT("VisionIcons.ttf"));
 	return FSlateFontInfo(Symbols, Size);
 }
 }

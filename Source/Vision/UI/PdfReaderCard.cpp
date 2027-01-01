@@ -1,4 +1,5 @@
 #include "UI/PdfReaderCard.h"
+#include "Release/VisionRelease.h"
 #include "Parsing/SheetMusicParser.h"
 #include "Subsystems/NoteManagerSubsystem.h"
 #include "UI/MainMenuWidget.h"
@@ -65,6 +66,8 @@ void UPdfReaderCard::Ask(const FScoreSection& Section)
 	Pending = Section;
 	if (!Pending.Reader) Pending.Reader = LastReader;
 	bReady = USheetMusicParser::HasClockReading(Section.Source);
+	// The reader that is there, when only one is.
+	if (!HasReader(Pending.Reader) && HasReader(1 - Pending.Reader)) Pending.Reader = 1 - Pending.Reader;
 	Enter(EState::Ask);
 }
 
@@ -95,9 +98,21 @@ void UPdfReaderCard::Close()
 	Enter(EState::Closed);
 }
 
+bool UPdfReaderCard::HasReader(int32 Reader) const
+{
+	return (Reader == 0 && bReady) || FVisionRelease::Get().Has(Reader ? TEXT("basic-pdf") : TEXT("accurate-pdf"));
+}
+
 void UPdfReaderCard::Confirm()
 {
 	if (!IsAsking()) return;
+	if (!HasReader(State == EState::Failed ? 1 : Pending.Reader))
+	{
+		// The download says its size before it starts. The PDF is opened again afterwards, when the player chooses to.
+		Close();
+		if (Menu.IsValid()) Menu->OpenPage(9);
+		return;
+	}
 	if (State == EState::Failed) Pending.Reader = 1;
 	else LastReader = Pending.Reader;
 	const FScoreSection Section = Pending;
@@ -119,7 +134,7 @@ TSharedRef<SWidget> UPdfReaderCard::Choice(int32 Reader, const FString& Name, co
 	const auto On = [this, Reader]() { return Pending.Reader == Reader; };
 	return SNew(SButton).ButtonStyle(&Style).IsFocusable(false).ContentPadding(FMargin(16, 13))
 		.ButtonColorAndOpacity_Lambda([On]() { return On() ? Color(TEXT("673948")) : Color(TEXT("473447")); })
-		.OnClicked_Lambda([this, Reader]() { Pending.Reader = Reader; return FReply::Handled(); })
+		.OnClicked_Lambda([this, Reader]() { Pending.Reader = Reader; Refresh(); return FReply::Handled(); })
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(0, 1, 13, 0)
@@ -155,16 +170,18 @@ void UPdfReaderCard::Refresh()
 		Add(Label(TEXT("Read sheet music"), 23, Ivory), 0);
 		Add(Text(Pending.GetName()), 5);
 		Add(Choice(0, TEXT("Accurate reader"), bReady ? TEXT("Clock. This PDF has been read before, so it opens quickly.")
+			: !HasReader(0) ? TEXT("Clock. Not installed yet. It is a large download and needs an NVIDIA graphics card.")
 			: TEXT("Clock, which uses the graphics card. The first reading takes a while, and later it opens quickly.")), 18);
-		Add(Choice(1, TEXT("Basic reader"), TEXT("Audiveris. It works without the graphics card, but makes more mistakes.")), 9);
-		Add(Answer(TEXT("Open")), 20);
+		Add(Choice(1, TEXT("Basic reader"), HasReader(1) ? TEXT("Audiveris. It works without the graphics card, but makes more mistakes.")
+			: TEXT("Audiveris. Not installed yet. It works on any PC, but makes more mistakes.")), 9);
+		Add(Answer(HasReader(Pending.Reader) ? TEXT("Open") : TEXT("Get this reader")), 20);
 	}
 	else if (State == EState::Failed)
 	{
 		Add(Label(TEXT("The accurate reader could not read this PDF"), 23, Ivory), 0);
 		Add(Text(Reason), 9);
 		Add(Text(TEXT("You can open it with the basic reader (Audiveris) instead. It may get more notes wrong.")), 7);
-		Add(Answer(TEXT("Use the basic reader")), 20);
+		Add(Answer(HasReader(1) ? TEXT("Use the basic reader") : TEXT("Get the basic reader")), 20);
 	}
 	else if (State == EState::Working)
 	{

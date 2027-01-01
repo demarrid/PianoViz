@@ -8,6 +8,7 @@ import json, os, shutil, sys, tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import numpy as np
+from recordings import of
 
 RATE = 22050
 
@@ -15,15 +16,15 @@ RATE = 22050
 def cases():
     """name: (recording, [(from, to) or seconds of nothing], what is done to the sound, scores left out)"""
     return {
-        'middle of a piece, applause after it': ('op39no6rousseau', [5., (40, 130), 'applause'], '', ()),
-        'one etude out of a book, another pianist': ('s139no8pogolerich', [(60, 150)], '', ()),
-        'a leap over many variations': ('op35book2oppitz', [(100, 170), (300, 370)], '', ()),
-        'a passage played twice in a noisy room': ('v331volodos', [(30, 75), (30, 75)], 'noise', ()),
-        'a tape that runs slowly, so the piano is flat': ('op23no5wang', [(70, 160)], 'slow', ()),
-        'a long silence in the middle': ('op25no5him', [(20, 65), 9., (65, 110)], '', ()),
-        'only twenty five seconds': ('op10no1ashekenazy', [(50, 75)], '', ()),
-        'music that is not in the library': ('op39no6rousseau', [(40, 130)], '', ('op39no6',)),
-        'nothing but noise': ('op39no6rousseau', [30., 'applause'], 'noise', ()),
+        'middle of a piece, applause after it': (of('op39no6'), [5., (40, 130), 'applause'], '', ()),
+        'one etude out of a book, another pianist': (of('s139no8', -1), [(60, 150)], '', ()),
+        'a leap over many variations': (of('op35book2'), [(100, 170), (300, 370)], '', ()),
+        'a passage played twice in a noisy room': (of('v331'), [(30, 75), (30, 75)], 'noise', ()),
+        'a tape that runs slowly, so the piano is flat': (of('op23no5'), [(70, 160)], 'slow', ()),
+        'a long silence in the middle': (of('op25no5'), [(20, 65), 9., (65, 110)], '', ()),
+        'only twenty five seconds': (of('op10no1'), [(50, 75)], '', ()),
+        'music that is not in the library': (of('op39no6'), [(40, 130)], '', ('op39no6',)),
+        'nothing but noise': (of('op39no6'), [30., 'applause'], 'noise', ()),
     }
 
 

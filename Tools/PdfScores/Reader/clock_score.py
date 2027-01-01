@@ -460,26 +460,24 @@ def paged(step, n, total, part=0.):
 
 def render(pdf):
     """Page images of a PDF at the size the evidence was made for."""
-    import cv2, pymupdf
+    import pdfpages
     digest = hashlib.md5(pdf.read_bytes()).hexdigest()
     folder = ROOT/'Saved/Omr/clock/pdf'/digest
     folder.mkdir(parents=True, exist_ok=True)
     out = []
-    with pymupdf.open(pdf) as doc:
-        for i, p in enumerate(doc, 1):
+    with pdfpages.Pages(pdf) as doc:
+        for i in range(1, len(doc)+1):
             f = folder/f'{i:03}.png'
             paged(0, i-1, len(doc))
             if not f.exists():
-                z = 3508/max(p.rect.width, p.rect.height)
-                pix = p.get_pixmap(matrix=pymupdf.Matrix(z, z), colorspace=pymupdf.csGRAY)
-                cv2.imwrite(str(f), np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width])
+                pdfpages.keep(f, doc.grey(i-1))
             out.append(f)
     return out
 
 
 def collect(pngs):
     """Detections and symbol evidence for pages that have none yet."""
-    import cv2
+    import pdfpages
     todo = [p for p in pngs if not clockread.cached(p).exists()]
     if todo:
         tell(1, 0)
@@ -487,7 +485,7 @@ def collect(pngs):
         for i, p in enumerate(todo):
             paged(1, i, len(todo))
             engine.tell = lambda part: paged(1, i, len(todo), part)
-            evidence.save(clockread.cached(p), engine.page(cv2.imread(str(p), 0), None))
+            evidence.save(clockread.cached(p), engine.page(pdfpages.picture(p), None))
 
 
 def measure(pngs):

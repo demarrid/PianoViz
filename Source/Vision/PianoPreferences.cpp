@@ -3,6 +3,7 @@
 #include "JsonObjectConverter.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
+#include "VisionPaths.h"
 
 void FPianoPreferences::Validate()
 {
@@ -90,8 +91,7 @@ FPianoPreferences FPianoPreferences::Factory(int32 Index)
 
 FString FPianoStudio::Directory()
 {
-	return FPaths::ProjectSavedDir() / (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))
-		? TEXT("Tests/VisionStudio") : TEXT("Vision"));
+	return VisionPaths::Data(FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) ? TEXT("Tests/VisionStudio") : TEXT("Vision"));
 }
 
 bool FPianoStudio::Save() const

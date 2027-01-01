@@ -11,6 +11,7 @@
 #include "Rendering/DrawElements.h"
 #include "Serialization/MemoryReader.h"
 #include "Subsystems/NoteManagerSubsystem.h"
+#include "VisionPaths.h"
 
 // The Cycles bake stores two signed RGB difference images per pitch. The
 // projected bounds include key sides and the shadows cast on adjacent keys.
@@ -117,7 +118,7 @@ void USheetMusicWidget::UpdateScene(const UNoteManagerSubsystem& Notes)
 		Backdrop.SetResourceObject(nullptr);
 		static const TCHAR* Names[] = {TEXT(""), TEXT("StageGrand"), TEXT("HomeGrand"), TEXT("HomeUpright"), TEXT("GrandLibrary")};
 		if (Index <= 0 || Index >= int32(UE_ARRAY_COUNT(Names))) return;
-		const FString Path = FPaths::ProjectContentDir()/TEXT("RecitalScenes")/(FString(Names[Index])+TEXT(".pvrender"));
+		const FString Path = VisionPaths::Content(TEXT("RecitalScenes"))/(FString(Names[Index])+TEXT(".pvrender"));
 		const TWeakObjectPtr<USheetMusicWidget> Weak(this);
 		Async(EAsyncExecution::ThreadPool, [Weak,Index,Path]()
 		{
