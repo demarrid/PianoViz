@@ -17,6 +17,9 @@ def run(test):
 
 
 if __name__ == '__main__':
+    # The search of the accurate PDF reader is C++. A fresh copy of the repository has not built it yet.
+    subprocess.run([sys.executable, 'build_clock.py'], cwd=ROOT/'Tools/PdfScores/Reader', check=True)
+    (ROOT/'Saved/Omr/regression').mkdir(parents=True, exist_ok=True)
     failed = 0
     with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
         for test, code, said in pool.map(run, TESTS):
