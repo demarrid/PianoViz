@@ -2,7 +2,6 @@
 #include "System.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <fstream>
 #include <sstream>
 
@@ -153,8 +152,10 @@ int Extras::Get(const std::string& Id, const FPlaces& Places)
 			const int Code = Run(Place(W[0]), {"-I", "-m", "pip", "install", "--isolated", "--no-deps", "--only-binary=:all:", "--require-hashes", "--no-warn-script-location",
 				"--progress-bar", "raw", "--cache-dir", Text(Part / "cache"), "-r", Text(Lock)}, [&](const std::string& Line)
 			{
-				unsigned long long At = 0, Of = 0;
-				if (std::sscanf(Line.c_str(), "Progress %llu of %llu", &At, &Of) == 2)
+				uint64_t At = 0, Of = 0;
+				std::string First, Middle;
+				std::istringstream Read(Line);
+				if (Read >> First >> At >> Middle >> Of && First == "Progress" && Middle == "of")
 				{
 					Now = At;
 					Progress(Done + std::min(Size, Files + Now), "Downloading");

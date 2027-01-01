@@ -15,7 +15,15 @@ foreach ($folder in $installed, $player) { if (Test-Path -LiteralPath $folder) {
 $work = Join-Path ([IO.Path]::GetTempPath()) "vision-test-$PID"
 $feed = Join-Path $work 'feed'
 New-Item -ItemType Directory -Force -Path $feed | Out-Null
-function Assert($Good, [string]$What) { if (!$Good) { throw "FAILED: $What" }; Write-Host "ok  $What" }
+function Assert($Good, [string]$What) {
+    if ($Good) { Write-Host "ok  $What"; return }
+    # What was open, and what Velopack wrote, tell why.
+    Get-Process | Where-Object { $_.Path -like "$env:LOCALAPPDATA*" -or $_.Path -like "$env:TEMP*" } | ForEach-Object { Write-Host "open: $($_.Path) [$($_.MainWindowTitle)]" }
+    Get-ChildItem $installed -Recurse -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 60 | Out-Host }
+    Get-ChildItem $env:TEMP -Filter 'velopack*.log' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 60 | Out-Host }
+    Get-ChildItem $player -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "player: $($_.FullName)" }
+    throw "FAILED: $What"
+}
 function Ask([string[]]$Words) {
     # The launcher has no window of its own, so its lines are read from files, as the game reads them from a pipe.
     $process = Start-Process -FilePath "$installed\current\Vision.exe" -ArgumentList $Words -PassThru -RedirectStandardOutput "$work\said.txt" -RedirectStandardError "$work\err.txt"

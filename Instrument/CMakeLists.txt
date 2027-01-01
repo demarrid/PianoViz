@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(VisionAudio VERSION 1.0.0 LANGUAGES CXX C)
 set(CMAKE_CXX_STANDARD 17)
+# The runtime of Visual C++ goes inside, so that a player's PC needs nothing installed.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_subdirectory("${JUCE_ROOT}" juce)
 juce_add_plugin(Felt COMPANY_NAME Vision PLUGIN_MANUFACTURER_CODE Pviz PLUGIN_CODE Pvft
   FORMATS VST3 IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE PRODUCT_NAME "Felt")
