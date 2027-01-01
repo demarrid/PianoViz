@@ -198,7 +198,7 @@ void UMainMenuWidget::BuildUI()
 	Divider();
 	// File.
 	BtnImportScore = Tool(TEXT("\uE8E5"), TEXT("Open"), Vision::Hint(TEXT("Open a PDF, MIDI or MusicXML file"), Vision::EAction::Open));
-	BtnSections = Tool(TEXT("\uE8F1"), TEXT("Sheets"), Vision::Hint(TEXT("Sheets: mark off a piece or passage and open it again later"), Vision::EAction::Sheets));
+	BtnSections = Tool(TEXT("\uE8F1"), TEXT("Library"), Vision::Hint(TEXT("Score library: open saved scores and organize sections in folders"), Vision::EAction::Sheets));
 	BtnSave = Tool(TEXT("\uE74E"), TEXT("Save"), Vision::Hint(Vision::EAction::Save), 14.f);
 	Divider();
 	// Playback style.
@@ -1080,7 +1080,7 @@ void UMainMenuWidget::ShowSections(bool bShow, bool bUseLoaded)
 	SetOpen(Sections, bShow);
 	// Letters typed into a name must not play notes or start the piece.
 	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->bTyping = bShow;
-	if (bShow && !bWasShown && bUseLoaded) Sections->Edit(Loaded);
+	if (bShow && !bWasShown && bUseLoaded) Sections->Browse();
 	if (!bShow && bWasShown) FSlateApplication::Get().SetAllUserFocusToGameViewport();
 	LastMotion = FPlatformTime::Seconds();
 }
