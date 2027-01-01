@@ -28,6 +28,8 @@ A mistake is put down to the first thing that went wrong, as far as the page can
   beam or flag, dot, tuplet     right note, late or early after a value that was read wrong
   rest or voice       right notes with the right values, put at the wrong time
   bar lines           bars joined, split or not read at all
+  silent bar          no mistake: the reference strikes nothing in this bar, and bars are aligned by their notes, so it
+                      cannot be counted as exact however it is read
 
 A bar with one kind only is the gain to expect from curing that kind. Differences from a reference are not always the
 reader's fault: references follow other editions, and see CENSUS.md for those looked up on the page."""
@@ -42,7 +44,7 @@ from pathlib import Path
 import exact_bars
 
 KINDS = ('not a head', 'faint head', 'lost head', 'false head', 'false chord', 'tie invented', 'tie missed', 'grace', 'clef or staff',
-         'ledger', 'height', 'octave', 'accidental', 'meter', 'beam or flag', 'dot', 'tuplet', 'rest or voice', 'bar lines')
+         'ledger', 'height', 'octave', 'accidental', 'meter', 'beam or flag', 'dot', 'tuplet', 'rest or voice', 'bar lines', 'silent bar')
 LETTER = dict(C=0, D=1, E=2, F=3, G=4, A=5, B=6)
 WRITTEN = dict(breve=8, whole=4, half=2, quarter=1, eighth=Fraction(1, 2), **{'16th': Fraction(1, 4), '32nd': Fraction(1, 8), '64th': Fraction(1, 16),
                '128th': Fraction(1, 32)})
@@ -379,8 +381,14 @@ def examine(path):
                                  found=[dict(kind=k, ref=brief(r), read=brief(h)) for k, r, h in found]))
         for k in sorted(set(range(len(ref[0])))-seen):
             total['unaligned'] += 1
-            rows.append(dict(score=name, bar=f'{label}{k}', read=None, kinds={'bar lines': max(1, len(ref[0][k]))}, notes=len(ref[0][k]), heads=0, tight=0, same=0, found=[]))
+            rows.append(dict(score=name, bar=f'{label}{k}', read=None, kinds=unread(ref[0][k]), notes=len(ref[0][k]), heads=0, tight=0, same=0,
+                             found=[]))
     return name, dict(total), rows
+
+
+def unread(attacks):
+    """What to call a reference bar that no bar of the reading was aligned with."""
+    return {'bar lines': len(attacks)} if attacks else {'silent bar': 1}
 
 
 def brief(n):

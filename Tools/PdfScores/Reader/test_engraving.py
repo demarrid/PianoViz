@@ -2,7 +2,9 @@
 python test_engraving.py"""
 from types import SimpleNamespace as NS
 import unittest
-import beam_sums, clock, clockread, curves, heights, pitch, second_look
+import cv2
+import numpy as np
+import beam_sums, clock, clockread, curves, heights, layout, pitch, second_look
 import theory as T
 from clock import Q, Event
 
@@ -212,6 +214,58 @@ class Heights(unittest.TestCase):
         self.assertEqual(moved((100, 190, 130)), 8)               # both on its left
         self.assertEqual(moved((100, 130, 160), 2.7), 7)          # K. 265, Breitkopf 69
         self.assertEqual(moved((100, 130, 160), 3.5), 8)           # they do not agree
+
+
+class LedgerLines(unittest.TestCase):
+    """Heads above a staff whose ledger lines stand further apart than its own lines, as old plates have them."""
+    def counted(self, lines, y, short=False, side=1, beside=None):
+        m = np.full((420, 400), 255, np.uint8)
+        for k in range(5):
+            m[159+20*k:162+20*k] = 0                              # the staff, its outer line at y = 160
+        for n, k in enumerate(lines):
+            right = 206 if short and n == len(lines)-1 else 222
+            m[int(160-k)-1:int(160-k)+2, 178:right] = 0
+        cv2.ellipse(m, (200, int(160-y)), (12, 9), 0, 0, 360, 0, -1)
+        if beside is not None:
+            cv2.ellipse(m, (224, 160-beside), (12, 9), 0, 0, 360, 0, -1)
+        if side < 0:
+            m = np.roll(m[::-1], -19, 0)                          # row 419-v goes to row 400-v, the same staff upside down
+        s = NS(space=SP, at=lambda x: (200., SP), y=lambda x, pos: 200-pos*SP/2)
+        h = NS(x=200., y=160.-y if side > 0 else 240.+y, w=24., h=18., pos=0)
+        return heights.counted(layout.Ink(m), s, h, side)
+
+    def test_lines_are_counted_and_not_measured(self):
+        wide = (24, 48, 72, 96)                                   # the fourth stands where a fifth would
+        self.assertEqual(self.counted(wide, 96), 12)
+        self.assertEqual(self.counted(wide, 109), 13)
+        self.assertEqual(self.counted(wide, 109, side=-1), -13)
+        self.assertEqual(self.counted((20, 40, 60, 80), 80), 12)
+
+    def test_last_line_may_be_cut_short_on_one_side(self):
+        self.assertEqual(self.counted((24, 48, 72), 85, short=True), 11)
+
+    def test_a_line_that_cannot_be_seen_leaves_it_open(self):
+        self.assertIsNone(self.counted((24, 72, 96), 96))
+        self.assertIsNone(self.counted((), 60))
+        self.assertIsNone(self.counted((20, 40), 66))             # too far from the last line
+
+    def test_a_head_beside_it_is_no_line(self):
+        """A second on one stem: the other head hides one end of the line, and is none itself."""
+        self.assertEqual(self.counted((24,), 24, beside=12), 6)
+        self.assertIsNone(self.counted((24,), 24, short=True, beside=12))
+
+    def test_counting_gives_way_where_a_column_cannot_hold_it(self):
+        low, high = head(100, 7), head(101, 6)
+        for h, was in ((low, 7), (high, 5)):
+            h.sure, h.before = True, was
+        heights.doubt([low, high], page())
+        self.assertEqual((low.pos, high.pos, low.sure, high.sure), (7, 5, False, False))
+
+    def test_a_counted_head_is_not_moved_by_its_neighbours(self):
+        row = [head(100+30*k, 7) for k in range(5)]
+        row[2].pos, row[2].sure = 8, True
+        heights.level(row, page())
+        self.assertEqual([h.pos for h in row], [7, 7, 8, 7, 7])
 
 
 class Signs(unittest.TestCase):

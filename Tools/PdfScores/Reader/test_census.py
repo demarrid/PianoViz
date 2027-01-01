@@ -104,6 +104,10 @@ class Judge(unittest.TestCase):
 
 
 class Parts(unittest.TestCase):
+    def test_a_bar_without_notes_is_not_a_mistake_in_bar_lines(self):
+        self.assertEqual(census.unread([ref(0, 30)]), {'bar lines': 1})
+        self.assertEqual(census.unread([]), {'silent bar': 1})
+
     def test_held_out_scores_are_fixed_by_name(self):
         names = ['op25no5', 'op13no8', 's139_4', 's139_1']+[f'ol:{k}' for k in range(10, 22)]
         held = census.held_out(names)
