@@ -114,9 +114,10 @@ def spelled(path, corrected_cues=False):
 
 # ---------------------------------------------------------------- reading
 
-def prepared(reader, data, folder, copies):
-    global FOLDER
+def prepared(reader, data, folder, copies, options=None):
+    global FOLDER, OPTIONS
     FOLDER = folder
+    OPTIONS = options or {}
     exact_bars.prepare(reader, data, copies)
 
 
@@ -126,7 +127,7 @@ def read_one(name):
     pngs = R.sources(name)
     if not pngs or not all(R.cached(p).exists() for p in pngs):
         return name, False
-    bars, L, info = R.read(pngs, piano=name.startswith('ol:'))
+    bars, L, info = R.read(pngs, cost=OPTIONS, piano=name.startswith('ol:'))
     for p in info['pages']:
         p.dets = [d for d in p.dets if d['conf'] >= .03]
     R.evidence.save(FOLDER/(name.replace(':', '_')+'.pkl'), dict(name=name, pngs=[str(p) for p in pngs], bars=bars, L=list(L), info=info))
@@ -134,14 +135,15 @@ def read_one(name):
 
 
 def read_all(args):
-    setup = args.reader.resolve(), exact_bars.data_root(args.data), args.folder.resolve(), not args.no_copies
+    options = {key: True for key in args.experiment}
+    setup = args.reader.resolve(), exact_bars.data_root(args.data), args.folder.resolve(), not args.no_copies, options
     args.folder.mkdir(parents=True, exist_ok=True)
     prepared(*setup)
     names = args.only.split(',') if args.only else exact_bars.names()
     with ProcessPoolExecutor(args.workers, initializer=prepared, initargs=setup) as pool:
         for k, (name, ok) in enumerate(pool.map(read_one, sorted(names, key=lambda n: n.startswith('ol:'))), 1):
             print(k, name, '' if ok else 'has no stored pages', flush=True)
-    (args.folder/'run.json').write_text(json.dumps(dict(reader=str(setup[0]), data=str(setup[1]))))
+    (args.folder/'run.json').write_text(json.dumps(dict(reader=str(setup[0]), data=str(setup[1]), experiments=options)))
 
 
 # ---------------------------------------------------------------- one bar against its reference
@@ -541,6 +543,7 @@ def main():
     p.add_argument('--reader', type=Path, default=exact_bars.HERE)
     p.add_argument('--data')
     p.add_argument('--only')
+    p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves'))
     p.add_argument('--no-copies', action='store_true')
     p.set_defaults(run=read_all)
     p = sub.add_parser('report')
