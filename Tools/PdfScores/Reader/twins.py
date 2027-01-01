@@ -169,7 +169,7 @@ def saltire(n):
 def shapes(sp):
     """What a double sharp looks like at this size of staff, and what the fingerings 1 to 5 look like."""
     digits = [(chr(0xED10+d), 'Bravura.otf') for d in range(1, 6)]+[(str(d), 'SourceSerif4-Semibold.ttf') for d in range(1, 6)]
-    return ([saltire(max(8, round(k*sp))) for k in (.65, .75, .85, .95, 1.05, 1.15, 1.25)]
+    return ([saltire(max(8, round(k*sp))) for k in (.55, .65, .75, .85, .95, 1.05, 1.15, 1.25)]
             + [drawn('\ue263', 'Bravura.otf', max(8., k*sp)) for k in (.7, .85, 1., 1.15)],
             [drawn(c, f, k*sp) for c, f in digits for k in (1., 1.2, 1.4)])
 
@@ -178,7 +178,7 @@ def crossed(gray, box, sp):
     """How sure the ink in a box is a double sharp and not a fingering, above zero for a double sharp.
 
     It is nearer to one shape than to the other, and it is its own mirror image. Measured on 148 double sharps and 41
-    fingerings in Chopin op. 25 nos. 5 and 6, Mazeppa and K. 265: one double sharp and 37 fingerings fall below zero."""
+    fingerings in Chopin op. 25 nos. 5 and 6, Mazeppa and K. 265: 37 of the fingerings fall below zero and no sign does."""
     l, t, r, b = (int(round(v)) for v in box)
     q = gray[max(0, t):b+1, max(0, l):r+1].astype(np.float32)
     if min(q.shape) < 7:
