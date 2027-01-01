@@ -817,7 +817,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     announced(pages)
     for (p, tokens, _), png in zip(data, pngs):
         same_stem(p)
-        old_rests(p, lru_cache(1)(lambda png=png: cv2.imread(str(png), 0)))
+        old_rests(p, lru_cache(1)(lambda png=png: pdfpages.picture(png)))
         rests = defaultdict(list) if second else None
         ev = clock.events(p, tokens, rests)
         if tidy(p, ev):
@@ -895,7 +895,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     name_all(pages, *naming)
     borne, old = False, twins.worn(pages)
     for p, png in zip(pages, pngs):
-        more = twins.seconded(lru_cache(1)(lambda png=png: cv2.imread(str(png), 0)), p, old)
+        more = twins.seconded(lru_cache(1)(lambda png=png: pdfpages.picture(png)), p, old)
         p.dets = p.dets+more
         borne = borne or bool(more)
     if borne:
