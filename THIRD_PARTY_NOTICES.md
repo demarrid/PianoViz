@@ -18,6 +18,7 @@ Vision uses Unreal® Engine. Unreal® is a trademark or registered trademark of 
 | Bravura | Music symbols | [steinbergmedia/bravura](https://github.com/steinbergmedia/bravura) | SIL OFL 1.1, `Content/Fonts/Bravura-OFL.txt` |
 | Source Serif 4 | Bar numbers, music theory, PDF titles | [adobe-fonts/source-serif](https://github.com/adobe-fonts/source-serif) | SIL OFL 1.1, `Content/Fonts/SourceSerif4-LICENSE.md` |
 | Sorts Mill Goudy | Titles | Barry Schwartz, by way of [google/fonts](https://github.com/google/fonts/tree/main/ofl/sortsmillgoudy) | SIL OFL 1.1, `Content/Fonts/SortsMillGoudy-OFL.txt` |
+| Hanken Grotesk (regular and semibold) | Lacquer UI kit controls | [google/fonts, pinned f799419](https://github.com/google/fonts/tree/f7994199ffbeca6b96a96d252c381ff08938dc1b/ofl/hankengrotesk) | SIL OFL 1.1, `Content/Fonts/HankenGrotesk-OFL.txt` |
 | Jost* (two weights, with closer lines) | Controls | [indestructible-type/Jost](https://github.com/indestructible-type/Jost) | SIL OFL 1.1, `Content/Fonts/Jost-OFL.txt` |
 | Tinos (the Latin part) | Words in the music | [googlefonts/tinos](https://github.com/googlefonts/tinos) | SIL OFL 1.1, `Content/Fonts/Tinos-OFL.txt` |
 | Fluent UI System Icons (40 of them, as a font) | Icons | [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons) | MIT, `Content/Fonts/VisionIcons-LICENSE.txt` |

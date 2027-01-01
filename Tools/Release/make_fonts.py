@@ -2,6 +2,7 @@
 
 Every one may be given away with Vision, and its licence lies beside it:
 
+    HankenGrotesk-Regular.ttf, HankenGrotesk-SemiBold.ttf  Hanken Grotesk, SIL OFL 1.1
     Jost-Regular.ttf, Jost-SemiBold.ttf      two weights of Jost*, with closer lines, SIL Open Font License 1.1
     Tinos-Regular.ttf, -Italic.ttf, -Bold.ttf  the Latin part, for words printed in the music, SIL Open Font License 1.1
     SortsMillGoudy-Regular.ttf, -Italic.ttf  unchanged, SIL Open Font License 1.1
@@ -14,6 +15,7 @@ The results are in Git. Run this only to add an icon or to take a newer version:
 
 It needs fonttools, and these files in that folder:
 
+    github.com/google/fonts, ofl/hankengrotesk: HankenGrotesk[wght].ttf and OFL.txt as HankenGrotesk-OFL.txt
     github.com/google/fonts, ofl/jost:             Jost[wght].ttf, and OFL.txt as Jost-OFL.txt
     github.com/google/fonts, ofl/sortsmillgoudy:   SortsMillGoudy-Regular.ttf, SortsMillGoudy-Italic.ttf, and OFL.txt as SortsMillGoudy-OFL.txt
     github.com/google/fonts, ofl/tinos:         Tinos-Regular.ttf, Tinos-Italic.ttf, Tinos-Bold.ttf, and OFL.txt as Tinos-OFL.txt
@@ -109,10 +111,22 @@ def tinos(source, target):
     shutil.copyfile(source / 'Tinos-OFL.txt', target / 'Tinos-OFL.txt')
 
 
+def hanken(source, target):
+    """Static Hanken Grotesk faces for Slate; verify fixed-width digits."""
+    for name, weight in (('Regular', 400), ('SemiBold', 600)):
+        font = instantiateVariableFont(TTFont(source / 'HankenGrotesk[wght].ttf'), {'wght': weight}, updateFontNames=True)
+        cmap = font.getBestCmap()
+        widths = {font['hmtx'].metrics[cmap[ord(d)]][0] for d in '0123456789'}
+        if len(widths) != 1:
+            raise ValueError('Hanken Grotesk digits must have equal widths')
+        font.save(target / f'HankenGrotesk-{name}.ttf')
+    shutil.copyfile(source / 'HankenGrotesk-OFL.txt', target / 'HankenGrotesk-OFL.txt')
+
 if __name__ == '__main__':
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     folder = Path(sys.argv[1])
+    hanken(folder, FONTS)
     icons(folder, FONTS)
     jost(folder, FONTS)
     tinos(folder, FONTS)
