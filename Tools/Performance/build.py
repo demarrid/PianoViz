@@ -11,8 +11,8 @@ EXE = Path(os.environ.get('VISION_PERFORM', OUT/('perform.exe' if sys.platform =
 def build():
     OUT.mkdir(parents=True, exist_ok=True)
     src = ROOT/'Source/Vision'
-    files = [ROOT/'Tools/Performance/Perform.cpp']+[src/f'Performance/{n}.cpp' for n in ('Interpretation', 'InterpretationScore', 'InterpretationStyles', 'Strokes', 'ScoreMap', 'ScorePerformer', 'ScoreRoute')]
-    if EXE.exists() and EXE.stat().st_mtime > max(f.stat().st_mtime for f in files+list((src/'Performance').glob('*.h'))) and '-force' not in sys.argv:
+    files = [ROOT/'Tools/Performance/Perform.cpp']+[src/f'Performance/{n}.cpp' for n in ('Interpretation', 'InterpretationScore', 'InterpretationStyles', 'InterpretationHarmony', 'Strokes', 'ScoreMap', 'ScorePerformer', 'ScoreRoute')]+[src/f'Notation/{n}.cpp' for n in ('Harmony', 'Engraver')]
+    if EXE.exists() and EXE.stat().st_mtime > max(f.stat().st_mtime for f in files+list((src/'Performance').glob('*.h'))+list((src/'Notation').glob('*.h'))) and '-force' not in sys.argv:
         return 0
     if sys.platform != 'win32':
         with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(4) as pool:

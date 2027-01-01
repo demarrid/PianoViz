@@ -1,6 +1,7 @@
 // The interpreter without the game: features for training, renders for listening, and the regression tests.
 //   perform features SCORE MAP OUT
 //   perform play SCORE MAP OUT.txt [-seed=1] [-preset=natural] [-set=rubato:150] [-model=FILE] [-profile=FILE[:weight]] [-bars=a-b] [-clock=FILE]
+//     -why=FILE.csv tells for every note which chord, key and cadence it belongs to and what that did to it
 //     -mode=straight|previous plays in the two other ways, -notes=FILE writes the unfolded score, -same=FILE the unisons that sound once
 // SCORE is a text file. Beats are quarter notes from the start:
 //   b beat length meter beat-type fifths [start] [end]           a bar, with its repeat signs
@@ -99,7 +100,7 @@ int main(int Argc, char** Argv)
 	FModel Model;
 	std::vector<FPick> Picks;
 	FStyle Style;
-	std::string Clock, Notes, Same, Mode;
+	std::string Clock, Notes, Same, Mode, Why;
 	uint32_t Seed = 1;
 	double BPM = 0;
 	int From = 0, To = int(Score.Bars.size()) - 1;
@@ -114,6 +115,7 @@ int main(int Argc, char** Argv)
 		if (Is("-clock=")) Clock = V;
 		if (Is("-notes=")) Notes = V;
 		if (Is("-same=")) Same = V;
+		if (Is("-why=")) Why = V;
 		if (Is("-mode=")) Mode = V;
 		if (Is("-preset=")) { const auto* P = FindPreset(V); if (!P) { std::cerr << "Unknown preset\n"; return 3; } Style = P->Style; }
 		if (Is("-set=")) { const int K = FindKnob(V.substr(0, V.find(':'))); if (K < 0) { std::cerr << "Unknown control " << V << "\n"; return 3; } Style.V[K] = float(std::atof(V.substr(V.find(':') + 1).c_str())); }
@@ -197,6 +199,7 @@ int main(int Argc, char** Argv)
 		for (const auto& E : Made.Events) { std::snprintf(Row, sizeof Row, "%.6f %d %d %d %d\n", E.Time, E.Status, E.Data1, E.Data2, E.Note); Out << Row; }
 #ifndef VISION_BEFORE
 		if (!Same.empty()) { std::ofstream S(Same); for (const auto& P : Made.Same) S << P.first << ' ' << P.second << '\n'; for (int N : Made.Plain) S << "plain " << N << '\n'; }
+		if (!Why.empty()) std::ofstream(Why) << Explain(*Read, Made);
 #endif
 		if (!Clock.empty()) { std::ofstream C(Clock); for (const auto& P : Made.Clock) { std::snprintf(Row, sizeof Row, "%.6f %.6f\n", P.Beat, P.Time); C << Row; } }
 		std::cout << Made.Events.size() << " events, " << Made.Clock.back().Time << " s, " << Made.Pedals << " pedals, " << Made.Rolls << " rolled, reference " << Made.ReferenceShare << ", read " << Ms(T0, T1) << " ms, play " << Ms(T1, T2) << " ms\n";

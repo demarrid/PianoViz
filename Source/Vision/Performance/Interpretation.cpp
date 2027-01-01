@@ -420,6 +420,16 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			Curve[i] += Free(EventAt[i], Structure) * Free(EventAt[i], Rubato) * .035 * (X * X - .34);
 		}
 	}
+	// Broader towards a cadence, and back to the pulse once it has arrived.
+	const auto& Plan = *A.Harmony;
+	const auto Hear = [&](int e, EKnob K) { return Free(e, HarmonicPhrasing) * Part(e, K); };
+	std::vector<double> Slowed(Count, 0);
+	for (const auto& B : Plan.Broad)
+		for (int i = Cell(B.Start); i < Cell(B.End); ++i)
+		{
+			const double X = ((i + .5) / Steps - B.Start) / std::max(Hair, B.End - B.Start), V = Hear(EventAt[i], CadenceEmphasis) * B.Most * X * X;
+			Curve[i] += V; Slowed[EventAt[i]] += V;
+		}
 	for (int i = 0; i < Grid; ++i)
 	{
 		const int e = EventAt[i];
@@ -495,6 +505,7 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			Extra[Last] += (Part(e, Pause) - 1) * std::min(Rest, 2.5) * .8;
 		}
 	}
+	for (int e = 1; e < Count; ++e) if (Plan.Delay[e] > 0) Extra[std::max(0, Cell(Events[e].Beat) - 1)] += Plan.Delay[e] * Hear(e, CadenceEmphasis);
 	std::vector<FGraceGroup> Small;
 	{
 		std::vector<FGraceNote> Graces;
@@ -643,6 +654,15 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			{
 				const double Theirs = Middle + (RefLoud[e] + (RefKnown[i] > 0 ? RefWeight[i] : Weight[i])) / 13.4;
 				Level += (Theirs * (S[Range] / 100) + Middle * (1 - S[Range] / 100) - Level) * Ref;
+			}
+			if (const float H = Free(e, HarmonicPhrasing); H > 0)
+			{
+				// Eight steps of velocity at most, and less where a recording is being followed.
+				const double Tension_ = Plan.Pull[e] * Hear(e, TensionShape), Cadence_ = Plan.Gesture[e] * Hear(e, CadenceEmphasis), Voice_ = Plan.Lean[i] * Hear(e, HarmonicVoicing);
+				const double Sum = Tension_ + Cadence_ + Voice_, More = Clip(Sum, -.6, .6) * (1 - std::min(1.f, Ref));
+				const double Share_ = std::abs(Sum) > 1e-9 ? More / Sum * 13.4 : 0;
+				Level += More;
+				Out.Reasons.push_back({N.Id, e, float(Tension_ * Share_), float(Cadence_ * Share_), float(Voice_ * Share_), float(Level), float(At(E.Beat)), float(Slowed[e] / std::max(1., E.Gap * Steps))});
 			}
 			Plays[i].Level = float(Level);
 			Heard[e] = std::max(Heard[e], Level);
@@ -978,13 +998,15 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			int Low = 999;
 			for (int i = Events[e].First; i < Events[e].First + Events[e].Count; ++i) if (Notes[i].bBass) Low = Notes[i].Pitch;
 			const double Since = Events[e].Beat - Events[First].Beat, Limit = .82 - .7 * Knob(e, Harmony) / 100;
+			// Where the chords are clear they decide instead of the sum of the notes. A figure that goes round in one chord is one sound.
+			const double Clear = std::min(1., double(Hear(e, HarmonicPedal) * Plan.Sure[e])), Change = Events[e].Change * (1 - Clear) + Plan.Foot[e] * Clear;
 			const auto Written_ = std::lower_bound(Asked.begin(), Asked.end(), Events[e].Beat - .13);
 			const bool bWritten = Written_ != Asked.end() && *Written_ < Events[e].Beat + .13 && Knob(e, Markings) > 20;
-			const bool bNew = Low != 999 && Bass != 999 && Low != Bass && Events[e].Change > Limit;
-			const bool bTurn = Events[e].Change > Limit + .18;
+			const bool bNew = Low != 999 && Bass != 999 && Low != Bass && Change > Limit;
+			const bool bTurn = Change > Limit + .18;
 			const double Seconds = At(Events[e].Beat) - At(Events[First].Beat);
 			if (e && (Events[e].Piece != Events[e-1].Piece || Events[e-1].bSilentAfter || (Seconds > .2 && (bWritten || ((bNew || bTurn) && Seconds > .3)))
-				|| (Bar != LastBar && Since > .4 && (Events[e].Change > Limit * .6 || Seconds > 3.5)) || Seconds > 7)) { Finish(First, e); First = e; Bass = 999; }
+				|| (Bar != LastBar && Since > .4 && (Change > Limit * .6 || Seconds > 3.5)) || Seconds > 7)) { Finish(First, e); First = e; Bass = 999; }
 			if (Low != 999 && Bass == 999) Bass = Low;
 			LastBar = Bar;
 		}

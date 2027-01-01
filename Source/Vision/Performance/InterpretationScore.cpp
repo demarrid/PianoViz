@@ -447,6 +447,7 @@ static void Finish(FAnalysis& A)
 	Harmonies(A);
 	FindPhrases(A);
 	Describe(A);
+	A.Harmony = PlanHarmony(A);
 }
 
 /** From the page to the order in which it is played, with repeats and tremolos between chords written out. */

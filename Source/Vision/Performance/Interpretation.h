@@ -20,6 +20,7 @@ enum EKnob : int
 	Legato, Shortness, NoteLength, Overlap, Release, PhraseGap, RepeatGap, OrnamentSpeed, OrnamentLevel, GraceTime, Appoggiatura,
 	PedalDepth, PedalLength, PedalTiming, PedalClear, HalfPedal, Harmony, Blur, SoftPedal,
 	Learned, Reference, Markings, Structure, Freedom, Consistency, Variation,
+	HarmonicPhrasing, CadenceEmphasis, TensionShape, HarmonicVoicing, HarmonicPedal,
 	Brightness, Hammer, Resonance, Sympathy, Damper, Noise, Width, Ambience, Reverb, Distance,
 	KnobCount
 };
@@ -129,6 +130,7 @@ struct FAnalysis
 	bool bPlayed = false;
 	std::vector<std::pair<int, int>> Same;       // unisons between voices: the silent note and the one that sounds for it
 	std::shared_ptr<const struct FLevels> Levels;
+	std::shared_ptr<const struct FHarmonicPlan> Harmony; // see InterpretationHarmony.cpp
 	std::shared_ptr<struct FForesight> Foresight; // the model's predictions, kept between changes of the settings
 	double Seconds(double Beat) const;
 	int BarAt(double Beat) const;                 // as played: a repeated bar counts again
@@ -151,6 +153,9 @@ struct FRegion
 	double BPM = 0;                              // 0 leaves the written tempo
 };
 
+/** Why a note sounds as it does, as far as the harmony has a say in it. Steps of velocity, and the share by which the time is wider. */
+struct FReason { int Note = -1, Event = 0; float Tension = 0, Cadence = 0, Voice = 0, Level = 0, Time = 0, Slow = 0; };
+
 struct FPerformance
 {
 	std::vector<Performer::FEvent> Events;
@@ -158,10 +163,14 @@ struct FPerformance
 	int Pedals = 0, Rolls = 0;
 	std::vector<std::pair<int, int>> Same;       // unisons: a note that is not struck, and the one that sounds for it
 	std::vector<int> Plain;                      // ornamented notes with no room for their ornament
+	std::vector<FReason> Reasons;                // one a note, only where the harmony is asked for
 	float ReferenceShare = 0;                    // how much of the music a chosen recording covers
 };
 
 FPerformance Perform(const FAnalysis& Score, const std::vector<FRegion>& Regions, const FModel* Model, uint32_t Seed);
+
+/** One line a note, with a heading: bar, visit, key, chord, cadence, certainty, and what each of them did to the note. */
+std::string Explain(const FAnalysis& Score, const FPerformance& Performance);
 
 /** Predictions of the model, one row per event (slow, level, ring) and note (level, offset, ring). For tests and training. */
 void Predict(const FAnalysis& Score, const FModel& Model, const std::array<float, Traits>& Trait, std::vector<float>& Events, std::vector<float>& Notes);
