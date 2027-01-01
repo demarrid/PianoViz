@@ -13,7 +13,8 @@ class URecitalSettings : public UWidget
 
 public:
 	TWeakObjectPtr<UMainMenuWidget> Menu;
-	int32 Page = 0;
+	/** 0 piano roll, 1 sheet music, 2 playback, 3 cinematic, 4 presets, 5 keyboard, 6 light, 7 hands and takes, 8 shortcuts. Opens on Playback. */
+	int32 Page = 2;
 	void Refresh();
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
