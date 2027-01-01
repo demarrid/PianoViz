@@ -50,7 +50,7 @@ static TSharedRef<SWidget> Switch(FTest Read, FAction Click)
 
 /** Display multiplies the value for the readout. Decimals shows 1 or 2 places. Format, when given, writes the readout itself, such as a note name. */
 static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Step, float Display, FString Unit, FAction Changed,
-	int32 Decimals = 0, TFunction<FString(float)> Format = {})
+	int32 Decimals = 0, TFunction<FString(float)> Format = {}, TFunction<FString(float)> Tip = {})
 {
 	static const FSliderStyle Style = []()
 	{
@@ -78,9 +78,10 @@ static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Ste
 		]
 		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
-			SNew(SBox).WidthOverride(90).HAlign(HAlign_Right)
+			SNew(SBox).WidthOverride(110).HAlign(HAlign_Right)
 			[
 				SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Brass)
+				.ToolTipText_Lambda([&Value, Tip]() { return Tip ? FText::FromString(Tip(Value)) : FText::GetEmpty(); })
 				.Text_Lambda([&Value, Display, Unit, Decimals, Format]()
 				{
 					if (Format) return FText::FromString(Format(Value));
@@ -91,6 +92,17 @@ static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Ste
 				})
 			]
 		];
+}
+}
+
+namespace Recital
+{
+/** "C4" for MIDI note 60. */
+static FString NoteName(int32 Note)
+{
+	static const TCHAR* Names[] = {TEXT("C"),TEXT("C#"),TEXT("D"),TEXT("D#"),TEXT("E"),TEXT("F"),TEXT("F#"),TEXT("G"),TEXT("G#"),TEXT("A"),TEXT("A#"),TEXT("B")};
+	Note = FMath::Clamp(Note, 0, 127);
+	return FString::Printf(TEXT("%s%d"), Names[Note % 12], Note / 12 - 1);
 }
 }
 
@@ -139,7 +151,8 @@ void URecitalSettings::Refresh()
 	auto Nav = SNew(SVerticalBox);
 	Nav->AddSlot().AutoHeight().Padding(13,0,0,4)[TextLabel(TEXT("VISION"),12,Brass,true,180)];
 	Nav->AddSlot().AutoHeight().Padding(12,0,0,24)[Label(TEXT("Settings"),31,Ivory)];
-	for (int32 Index : {4,0,5,6,1,2,7,3,8})
+	// Most used first. The numbers stay the same, so -ProbeSettings=N and OpenPage still name the same pages.
+	for (int32 Index : {2,1,0,5,4,6,3,7,8})
 	{
 		const bool Here = Index==Page;
 		auto Tab = Button(Pages[Index], [this,Index](){ Page=Index; PendingDelete=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
@@ -234,7 +247,8 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Faded note strength"), Slider(Look.FadedInk,.08f,.7f,.02f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Full glow on very loud attacks"), Look.bFullGlow);
 		Row(TEXT("Full glow strength"), Slider(Look.FullGlow,.2f,2,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Full glow from velocity"), Slider(Look.FullGlowFrom,40,126,1,1,TEXT(""),Apply));
+		Row(TEXT("Full glow from loudness"), Slider(Look.FullGlowFrom,40,126,1,1,TEXT(" of 127"),Apply,0,{},
+			[](float V) { return FString::Printf(TEXT("Attacks at MIDI velocity %d or louder light the whole page"), FMath::RoundToInt32(V)); }));
 		Hint(TEXT("Louder attacks glow wider and brighter. Full glow lights the staves, signs and title together. Lower its velocity if the piece never gets there."));
 	};
 
@@ -345,7 +359,7 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Bloom"),Slider(Look.Bloom,0,1.5f,.01f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Strike sparks"), Look.bSparks);
 		Row(TEXT("Spark brightness"),Slider(Look.SparkLevel,.1f,2,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Spark fade"),Slider(Look.SparkTail,.1f,2,.05f,1000,TEXT(" ms"),Apply));
+		Row(TEXT("Spark fade"),Slider(Look.SparkTail,.1f,2,.05f,1,TEXT(" s"),Apply,2));
 		Toggle(TEXT("Reflected light"), Look.bBounce);
 		Row(TEXT("Animated controls"), Switch([NM](){return NM->Studio.bMotion;},[NM](){NM->Studio.bMotion=!NM->Studio.bMotion; NM->QueueSave();}));
 		for (TActorIterator<APianoManager> It(GetWorld()); It; ++It)
@@ -426,7 +440,7 @@ void URecitalSettings::Refresh()
 			[HUD](){return HUD->MediaMix;}, [HUD](int32 I){HUD->MediaMix = I;}));
 		Row(TEXT("Background brightness"), Slider(Look.VideoLight,.05f,.9f,.05f,100,TEXT("%"),Apply));
 		Row(TEXT("Media offset"), Slider(HUD->VideoOffset,-2,2,.01f,1000,TEXT(" ms"),{}));
-		Row(TEXT("Hide controls after"),Slider(Look.HideDelay,1,10,.5f,1000,TEXT(" ms"),Apply));
+		Row(TEXT("Hide controls after"),Slider(Look.HideDelay,1,10,.5f,1,TEXT(" s"),Apply,1));
 		Score();
 	}
 	else if (Page==4)
@@ -444,11 +458,17 @@ void URecitalSettings::Refresh()
 		Labels(TEXT("Ribbon labels"),Look.RollLabels);
 		Row(TEXT("Keyboard framing"),Choices({TEXT("88 keys"),TEXT("Fit piece"),TEXT("Centre")},
 			[&Look](){return Look.Zoom;},[&Look,Apply](int32 I){Look.Zoom=I; Apply();}));
-		Row(TEXT("Hand split   /   MIDI note"),Slider(Look.Split,21,108,1,1,TEXT(""),Apply));
+		Row(TEXT("Hand split"),Slider(Look.Split,21,108,1,1,TEXT(""),Apply,0,
+			[](float V) { return TEXT("at ") + NoteName(FMath::RoundToInt32(V)); },
+			[](float V) { return FString::Printf(TEXT("MIDI note %d. Lower notes are the left hand."), FMath::RoundToInt32(V)); }));
 		Toggle(TEXT("Sustain indicator"),Look.bPedal);
 		Toggle(TEXT("Play with computer keys"),Look.bKeys);
-		Row(TEXT("Typing octave     Z  /  X"),Slider(Look.Octave,1,6,1,1,TEXT(""),Apply));
-		Row(TEXT("Typing velocity"),Slider(Look.TypingTouch,1,127,1,1,TEXT(""),Apply));
+		Row(*FString::Printf(TEXT("Computer piano starts at (%s, %s)"), *Vision::KeyText(Vision::EAction::OctaveDown), *Vision::KeyText(Vision::EAction::OctaveUp)),
+			Slider(Look.Octave,1,6,1,1,TEXT(""),Apply,0,
+			[](float V) { return NoteName(12 * (1 + FMath::RoundToInt32(V))); },
+			[](float V) { return FString::Printf(TEXT("A plays MIDI note %d"), 12 * (1 + FMath::RoundToInt32(V))); }));
+		Row(TEXT("Computer piano loudness"),Slider(Look.TypingTouch,1,127,1,1,TEXT(" of 127"),Apply,0,{},
+			[](float V) { return FString::Printf(TEXT("Every computer key plays at MIDI velocity %d"), FMath::RoundToInt32(V)); }));
 		Hint(TEXT("Hand split applies when the file has no hand assignments. Sky view always uses the full keyboard."));
 	}
 	else if (Page==7)
