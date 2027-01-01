@@ -77,6 +77,7 @@ struct FChord
 	int GraceOrder = 0;
 	int Type = 2, Dots = 0, Actual = 1, Normal = 1;
 	int Forced = 0;                       // stem direction when voices share the staff
+	double Above = 0;                     // how much higher it lies than what the other voices play meanwhile
 	bool bUp = true, bBeamed = false;
 	int Group = -1;                       // notes of a bar under one beam share a number
 	int RollNumber = 0;
@@ -251,6 +252,9 @@ class FEngraver
 		int Number = 3, Type = 0;
 		bool bInner = false;              // inside a wider tuplet
 		bool bEven = false;               // equal notes that one beam holds together, and nothing else
+		bool bShort = false;              // equal notes with flags or beams
+		bool bClear = false;              // the beams show where it begins and ends
+		bool bWhole = true;               // from one plain division to the next
 		bool bShown = true;
 	};
 	std::vector<std::vector<FTuplet>> Tuplets;                   // of every bar
@@ -477,18 +481,24 @@ private:
 		}
 	}
 
-	/** Where the beams of a page go against its own habit, as after a slip of the reader, the habit wins. Two neighbours
-	 *  inside one beat belong together, and the same rhythm in the same meter is grouped the same way, unless the stems
-	 *  turn, the staff changes or a new slur begins there, or the page usually breaks the beam at that place. */
+	/** Where the beams of a page go against its own habit, as after a slip of the reader, the habit wins. The same rhythm in
+	 *  the same meter is grouped the way it is grouped most often, and neighbours inside one beat belong together. A break
+	 *  with a reason in the music stays: the stems turn, the staff or the clef changes, or a slur ends or begins there. */
 	void MendBeams()
 	{
-		struct FJoint { FChord *A, *B; std::string Rhythm, Place; bool bInside, bHalf, bMay, bJoined; };
+		struct FJoint { FChord *A, *B; std::string Place; bool bInside, bMay, bJoined; };
+		struct FRun { std::string Rhythm, Look; std::vector<FJoint> Joints; };
 		struct FVote { int Joined = 0, Apart = 0; };
-		std::vector<FJoint> Joints;
-		std::map<std::string, FVote> Rhythms, Habits;
+		std::vector<FRun> Runs;
+		std::map<std::string, std::map<std::string, int>> Looks;
+		std::map<std::string, FVote> Habits;
 		std::set<int> Opens, Closes;
 		for (const Performer::FSheetSlur& Slur : Score.SheetSlurs) { Opens.insert(Slur.First); Closes.insert(Slur.Last); }
 		const auto Any = [](const FChord& C, const std::set<int>& Of) { return std::any_of(C.Heads.begin(), C.Heads.end(), [&](int Head) { return Of.count(Head) > 0; }); };
+		const auto Turns = [this](const FChord& C)
+		{
+			return std::any_of(Score.SheetClefs.begin(), Score.SheetClefs.end(), [&](const Performer::FSheetClef& Clef) { return Clef.Staff == C.Staff && std::abs(Clef.Beat - C.Beat) < Eps; });
+		};
 		const auto Name = [](const FChord& C) { return std::to_string(C.Type) + "." + std::to_string(C.Dots) + "." + std::to_string(C.Actual) + "." + std::to_string(C.Normal) + " "; };
 		for (size_t b = 0; b < Plans.size(); ++b)
 		{
@@ -501,56 +511,87 @@ private:
 			for (FChord& First : Plans[b].Chords)
 			{
 				if (!IsShort(First) || Used.count(&First)) continue;
-				std::vector<FChord*> Run = {&First};
+				std::vector<FChord*> Notes = {&First};
 				Used.insert(&First);
 				for (bool bMore = true; bMore;)
 				{
-					bMore = false;
 					FChord* Next = nullptr;
 					for (FChord& C : Plans[b].Chords)
-						if (C.Staff == First.Staff && C.Voice == First.Voice && IsShort(C) && !Used.count(&C) && Follows(*Run.back(), C)
-							&& (!Next || (C.Beam >= 0 && C.Beam == Run.back()->Beam))) Next = &C;
-					if (Next) { Run.push_back(Next); Used.insert(Next); bMore = true; }
+						if (C.Staff == First.Staff && C.Voice == First.Voice && IsShort(C) && !Used.count(&C) && Follows(*Notes.back(), C)
+							&& (!Next || (C.Beam >= 0 && C.Beam == Notes.back()->Beam))) Next = &C;
+					bMore = Next != nullptr;
+					if (Next) { Notes.push_back(Next); Used.insert(Next); }
 				}
-				if (Run.size() < 2) continue;
+				if (Notes.size() < 2) continue;
 				char Buffer[32];
 				std::snprintf(Buffer, sizeof(Buffer), "%.3f ", First.Beat - Bar.Beat + Skipped);
-				std::string Rhythm = Meter + Buffer;
-				for (const FChord* C : Run) Rhythm += Name(*C);
-				for (size_t i = 0; i + 1 < Run.size(); ++i)
+				FRun Run;
+				Run.Rhythm = Meter + Buffer;
+				for (const FChord* C : Notes) Run.Rhythm += Name(*C);
+				bool bFree = true;
+				for (size_t i = 0; i + 1 < Notes.size(); ++i)
 				{
-					FChord &A = *Run[i], &B = *Run[i + 1];
+					FChord &A = *Notes[i], &B = *Notes[i + 1];
 					const double In = (B.Beat - Bar.Beat + Skipped) / Unit, Off = In - std::floor(In + .004);
+					// Thirty-seconds and shorter are often parted at the half beat.
+					const bool bHalf = std::abs(Off - .5) < .004 && std::min(A.Type, B.Type) >= 5;
 					std::snprintf(Buffer, sizeof(Buffer), "%.3f ", Off);
-					FJoint J{&A, &B, Rhythm + "@" + std::to_string(i), Meter + Buffer + Name(A) + Name(B), Off > .004, std::abs(Off - .5) < .004 && std::min(A.Type, B.Type) >= 5, true, A.Beam >= 0 && A.Beam == B.Beam};
+					FJoint J{&A, &B, Meter + Buffer + Name(A) + Name(B), Off > .004 && !bHalf, true, A.Beam >= 0 && A.Beam == B.Beam};
 					const bool bCross = (A.Beam >= 0 && Staves[A.Beam] == 3) || (B.Beam >= 0 && Staves[B.Beam] == 3);
-					J.bMay = !bCross && (J.bJoined || (A.Stem * B.Stem >= 0 && !(Any(A, Closes) && Any(B, Opens))));
-					if (J.bMay)
-						for (FVote* Vote : {&Rhythms[J.Rhythm], &Habits[J.Place]}) ++(J.bJoined ? Vote->Joined : Vote->Apart);
-					Joints.push_back(J);
+					J.bMay = !bCross && (J.bJoined || (A.Stem * B.Stem >= 0 && !Any(A, Closes) && !Any(B, Opens) && !Turns(B)));
+					if (J.bMay) ++(J.bJoined ? Habits[J.Place].Joined : Habits[J.Place].Apart);
+					bFree &= J.bMay;
+					Run.Look += J.bJoined ? '1' : '0';
+					Run.Joints.push_back(J);
 				}
+				if (bFree) ++Looks[Run.Rhythm][Run.Look];
+				Runs.push_back(Run);
 			}
 		}
-		// Decide every joint, then number the beams anew.
+
+		const auto Fits = [&](const FRun& Run, const std::string& Look)
+		{
+			int Sum = 0;
+			for (size_t i = 0; i < Look.size(); ++i) { const FVote& Usual = Habits[Run.Joints[i].Place]; Sum += Look[i] == '1' ? Usual.Joined - Usual.Apart : Usual.Apart - Usual.Joined; }
+			return Sum;
+		};
+		// Decide every run as a whole, then number the beams anew.
 		int Next = 0;
 		for (const FBarPlan& Plan : Plans) for (const FChord& C : Plan.Chords) Next = std::max(Next, C.Beam + 1);
 		std::map<const FChord*, std::pair<FChord*, bool>> Wanted;      // to the chord before
-		for (const FJoint& J : Joints)
+		for (const FRun& Run : Runs)
 		{
-			if (!J.bMay) continue;
-			const FVote Same = Rhythms[J.Rhythm], Usual = Habits[J.Place];
-			bool bJoin = J.bJoined;
-			if (Same.Joined + Same.Apart > 2 && Same.Joined != Same.Apart) bJoin = Same.Joined > Same.Apart;
-			else if (J.bInside && !J.bHalf) bJoin = bJoin || Usual.Joined >= Usual.Apart || Usual.Apart < 2;
-			else if (Same.Joined && Same.Apart) bJoin = Usual.Joined > Usual.Apart;
-			if (bJoin && J.bInside && !J.bHalf && J.bJoined)
+			std::string Look = Run.Look;
+			const auto& Seen = Looks[Run.Rhythm];
+			const auto Times = [&](const std::string& Of) { const auto It = Seen.find(Of); return It == Seen.end() ? 0 : It->second; };
+			for (const auto& Other : Seen)
 			{
-				// Every stroke that both notes have runs on inside a beat.
-				const int Both = std::min(J.A->Type, J.B->Type) - 2;
-				const double Part = std::abs(J.B->Beat - J.A->Beat);
-				if (Both == 2 && Part < .26) { J.A->BeamRight = std::max(J.A->BeamRight, Both); J.B->BeamLeft = std::max(J.B->BeamLeft, Both); }
+				bool bMay = Other.second > Times(Look) || (Other.second == Times(Look) && Fits(Run, Other.first) > Fits(Run, Look));
+				for (size_t i = 0; i < Look.size() && bMay; ++i) bMay = Other.first[i] == Run.Look[i] || Run.Joints[i].bMay;
+				if (bMay) Look = Other.first;
 			}
-			if (bJoin != J.bJoined) Wanted[J.B] = {J.A, bJoin};
+			const bool bOften = Times(Look) > 2;
+			bool bTorn = false;
+			for (size_t i = 0; i < Look.size(); ++i)
+			{
+				const FJoint& J = Run.Joints[i];
+				const FVote& Usual = Habits[J.Place];
+				if (Look[i] == '1' || !J.bInside || !J.bMay || bOften || (Usual.Apart > 1 && Usual.Apart > Usual.Joined)) continue;
+				Look[i] = '1';
+				bTorn = true;
+			}
+			for (size_t i = 0; i < Look.size(); ++i)
+			{
+				const FJoint& J = Run.Joints[i];
+				if (bTorn && !J.bInside && J.bMay) { const FVote& Usual = Habits[J.Place]; if (Usual.Joined != Usual.Apart) Look[i] = Usual.Joined > Usual.Apart ? '1' : '0'; }
+				const bool bJoin = Look[i] == '1';
+				if (bJoin && J.bJoined && J.bInside && J.A->Type == 4 && J.B->Type == 4 && J.B->Beat - J.A->Beat < .26)
+				{
+					// Both strokes of sixteenths run on inside a beat.
+					J.A->BeamRight = std::max(J.A->BeamRight, 2); J.B->BeamLeft = std::max(J.B->BeamLeft, 2);
+				}
+				if (bJoin != J.bJoined) Wanted[J.B] = {J.A, bJoin};
+			}
 		}
 		for (FBarPlan& Plan : Plans)
 		{
@@ -594,9 +635,12 @@ private:
 		const FChord& First = *Line.front();
 		if (First.Type != 3 && First.Type != 4) return;
 		// A rest exported to a different voice can leave partial brackets in
-		// the remaining line. Only override those on a single octave-marked beam.
+		// the remaining line. Only override octave-marked beams that hold six.
 		const bool bSplitRest = First.bRest && First.Voice != Line[1]->Voice && Line[1]->Beam >= 0 &&
-			std::all_of(Line.begin() + 1, Line.end(), [&](const FChord* C) { return C->Beam == Line[1]->Beam && C->Voice == Line[1]->Voice; }) &&
+			std::all_of(Line.begin() + 1, Line.end(), [&](const FChord* C)
+			{
+				return C->Voice == Line[1]->Voice && C->Beam == Line[(std::find(Line.begin(), Line.end(), C) - Line.begin()) / 6 * 6 + 1]->Beam;
+			}) &&
 			std::any_of(Line.begin() + 1, Line.end(), [this](const FChord* C) { return !C->Heads.empty() && Notes[C->Heads.front()].Shift != 0; });
 		const double Step = Nominal(First.Type, 0) * 2 / 3;
 		for (size_t i = 0; i < Line.size(); ++i)
@@ -648,7 +692,18 @@ private:
 					return Other.Staff == Staff && Other.Voice != Chord.Voice && !Other.bGrace && !Other.bRest
 						&& Other.Beat < Chord.Beat + Chord.Length - Eps && Other.Beat + Other.Length > Chord.Beat + Eps;
 				});
-				if (bShared) Chord.Forced = Chord.Voice == Top ? 1 : -1;
+				if (!bShared) continue;
+				Chord.Forced = Chord.Voice == Top ? 1 : -1;
+				if (bPage || Chord.bRest) continue;
+				// Voices that cross change places for as long as they do.
+				double Sum = 0, Mine = 0;
+				int Count = 0;
+				for (const FChord& Other : Plan.Chords)
+					if (Other.Staff == Staff && Other.Voice != Chord.Voice && !Other.bGrace && !Other.bRest && Other.Beat < Chord.Beat + Chord.Length - Eps && Other.Beat + Other.Length > Chord.Beat + Eps)
+						for (int Head : Other.Heads) { Sum += Notes[Head].Pitch; ++Count; }
+				for (int Head : Chord.Heads) Mine += Notes[Head].Pitch;
+				Chord.Above = Mine / Chord.Heads.size() - Sum / Count;
+				if (std::abs(Chord.Above) > .5) Chord.Forced = Chord.Above > 0 ? 1 : -1;
 			}
 		}
 
@@ -842,7 +897,8 @@ private:
 		for (std::vector<FChord*>& Group : Groups(Plan, Bar))
 		{
 			int Forced = 0, High = 0, Low = 0;
-			for (FChord* Chord : Group) Chord->Group = Number;
+			double Above = 0;
+			for (FChord* Chord : Group) { Chord->Group = Number; Above += Chord->Above; }
 			++Number;
 			for (FChord* Chord : Group)
 			{
@@ -851,8 +907,10 @@ private:
 				High = std::max(High, Chord->Offsets.back());
 				Low = std::min(Low, Chord->Offsets.front());
 			}
+			if (!bPage && Forced && std::abs(Above) > .5) Forced = Above > 0 ? 1 : -1;
 			for (FChord* Chord : Group)
 			{
+				if (!bPage && Forced) Chord->Forced = Forced;
 				if (!Chord->Stem) Chord->bUp = Forced ? Forced > 0 : Chord->bGrace || -Low > High;
 				Chord->bBeamed = true;
 			}
@@ -892,7 +950,7 @@ private:
 				if (!Group.empty())
 				{
 					const FChord* Last = Group.back();
-					const double Span = Chord->bSix ? 6 * Chord->Length : Unit;
+					const double Span = Chord->bSix ? 6 * Chord->Length : Chord->Actual == 9 && Chord->Normal == 4 ? 3 * Nominal(Chord->Type, 0) * 4 / 9 : Unit;
 					const auto Slot = [&](double Beat) { return std::floor((Beat - Bar.Beat + Eps) / Span); };
 					if (!bShort || std::abs(Last->Beat + Last->Length - Chord->Beat) > .03 || Slot(Last->Beat) != Slot(Chord->Beat)) Close();
 				}
@@ -1406,9 +1464,23 @@ private:
 		const int First = Chord.Heads.empty() ? -1 : Chord.Heads[0];
 		if (Chord.bRest)
 		{
-			const float Moved = Chord.Place < 90 ? Chord.Place : Chord.Forced * 2.f, Y = Chord.Middle - Moved;
+			const float Moved = Chord.Place < 90 ? Chord.Place : Chord.Forced * 2.f;
+			float Y = Chord.Middle - Moved;
 			static const uint32_t Rests[7] = {0xE4E3, 0xE4E4, 0xE4E5, 0xE4E6, 0xE4E7, 0xE4E8, 0xE4E9};
 			const FBounds B = BoundsOf(Rests[Chord.Type]);
+			// Another voice's beam pushes it out of the way, a whole space at a time.
+			for (int Pass = 0; Pass < 5; ++Pass)
+			{
+				float Way = 0;
+				for (const FItem& I : S.Items)
+				{
+					if (I.Kind != FItem::Beam || I.X > Chord.X + B.Right || I.X2 < Chord.X || I.X2 <= I.X) continue;
+					const float At = I.Y + (I.Y2 - I.Y) * (Chord.X + B.Right / 2 - I.X) / (I.X2 - I.X);
+					if (At + I.Size / 2 > Y - B.Up && At - I.Size / 2 < Y + B.Down) Way = Chord.Forced ? -float(Chord.Forced) : At > Y ? -1.f : 1.f;
+				}
+				if (Way == 0) break;
+				Y += Way;
+			}
 			Chord.Top = Y - B.Up; Chord.Bottom = Y + B.Down;
 			Put(S, Rests[Chord.Type], Chord.X, Chord.Type == 0 ? Y - 1 : Y, First);
 			for (int d = 0; d < Chord.Dots; ++d) Put(S, 0xE1E7, Chord.X + HeadWidth + .3f + d * .55f, Y - .5f, First);
@@ -1714,7 +1786,9 @@ private:
 				float Wide = 0;
 				for (const auto& Glyph : M.Glyphs) Wide += Glyph.second;
 				if (M.Glyphs.empty()) Wide = WordsWidth(Sign.Text, 2);
-				M.X0 = X - std::min(Wide / 2, 1.3f); M.X1 = M.X0 + Wide; M.Up = 1.15f; M.Down = 1.05f;
+				M.X0 = X - std::min(Wide / 2, 1.3f);
+				if (Sign.Bar > First) M.X0 = std::max(M.X0, BarX[Sign.Bar - First] + .75f);      // not across the bar line
+				M.X1 = M.X0 + Wide; M.Up = 1.15f; M.Down = 1.05f;
 				break;
 			}
 			case FSheetSign::Grow: case FSheetSign::Fade:
@@ -1775,8 +1849,8 @@ private:
 			for (size_t k = i; k < End; ++k)
 			{
 				const FMark& M = Marks[k];
-				const float Air = M.Sign->Kind == FSheetSign::Words ? .5f : .35f;
-				Y = M.bAbove ? std::min(Y, Sky[M.Staff].Highest(M.X0, M.X1) - Air - M.Down) : std::max(Y, Sky[M.Staff].Lowest(M.X0, M.X1) + Air + M.Up);
+				const float Air = M.Sign->Kind == FSheetSign::Words ? .5f : .35f, From = M.X0 - (M.Glyphs.empty() ? 0 : .6f);      // the foot of an f
+				Y = M.bAbove ? std::min(Y, Sky[M.Staff].Highest(From, M.X1) - Air - M.Down) : std::max(Y, Sky[M.Staff].Lowest(From, M.X1) + Air + M.Up);
 			}
 			for (size_t k = i; k < End; ++k)
 			{
@@ -1963,7 +2037,7 @@ private:
 			}
 			Parts = Left;
 		}
-		Out.insert(Out.end(), Parts.begin(), Parts.end());
+		for (FTuplet& T : Parts) { T.bWhole = false; Out.push_back(T); }
 
 		// Two threes under one beam are a six.
 		const auto Alike = [](const FTuplet& T)
@@ -1997,9 +2071,16 @@ private:
 		for (FTuplet& T : Out)
 		{
 			const int Group = BeamOf(T);
+			T.bShort = Alike(T) && T.Type >= 3 && T.Set.size() == size_t(T.Number);
 			T.bEven = Group >= 0 && Alike(T) && T.Set.size() == size_t(T.Number)
 				&& std::count_if(Plan.Chords.begin(), Plan.Chords.end(), [&](const FChord& C) { return !C.bGrace && C.Group == Group; })
 					== std::count_if(T.Set.begin(), T.Set.end(), [](const FChord* C) { return !C->bRest; });
+			// Its own strokes set it apart from longer notes under the same beam.
+			T.bClear = Group >= 0 && Alike(T) && T.Set.size() == size_t(T.Number) && !T.Set[0]->bRest
+				&& std::none_of(Plan.Chords.begin(), Plan.Chords.end(), [&](const FChord& C)
+				{
+					return !C.bGrace && C.Group == Group && C.Type >= T.Type && (Follows(C, *T.Set.front()) || Follows(*T.Set.back(), C));
+				});
 		}
 		// One number for voices that count the same beat of a staff. The one that needs no bracket speaks for the others.
 		for (FTuplet& T : Out)
@@ -2010,14 +2091,15 @@ private:
 				const double More = (Other.End - Other.Start) - (T.End - T.Start);
 				if (T.Number != Other.Number && !(T.Number == 3 && Other.Number == 6)) continue;
 				if (More < .004 && (T.bEven != Other.bEven ? T.bEven : &T < &Other)) continue;
-				if (More > .004 && !(T.Number == 3 && Other.Number == 6)) continue;
+				if (More > .004 && T.bWhole && !(T.Number == 3 && Other.Number == 6)) continue;
+				if (More < .004 && !Other.bWhole && T.bWhole) continue;
 				T.bShown = false;
 				break;
 			}
 		return Out;
 	}
 
-	/** Which numbers a line of music needs. Equal notes under a beam are understood once they have been counted, until other
+	/** Which numbers a line of music needs. Equal short notes are understood once they have been counted, until other
 	 *  short notes come between. Mixed values and rests keep their bracket. */
 	void DrawTuplets(FSystem& S, int First, int Last)
 	{
@@ -2042,7 +2124,7 @@ private:
 				const FTuplet& T = *M.Tuplet;
 				if (!T.bShown) continue;
 				const bool bHidden = (T.Set[0]->Tuplet & FSheetNote::TupletHidden) != 0;
-				if (T.bEven)
+				if (T.bShort)
 				{
 					// A count of another kind has to be told apart again.
 					for (auto It = Known.begin(); It != Known.end();)
@@ -2102,7 +2184,7 @@ private:
 				Bottom = std::max(Bottom, C->bUp ? YOf(*C, C->Offsets.front()) + .6f : C->StemEnd);
 			}
 			if (Top > 1e5f) continue;
-			const bool bBracket = !T->bEven || T->Set[0]->bRest;
+			const bool bBracket = !T->bClear;
 			const float X0 = T->Set.front()->X, X1 = T->Set.back()->X + HeadWidth, Centre = (X0 + X1) / 2;
 			const float Half = bBracket ? std::max((X1 - X0) / 2, 1.3f) : T->Number >= 10 ? 1.3f : .75f;
 			const bool bAbove = bCross || Up >= 0;
@@ -2122,7 +2204,21 @@ private:
 					if (Free(Centre - Half, Centre + Half, bOver ? Y - 1.4f : Y, bOver ? Y : Y + 1.4f)) break;
 				return Y;
 			};
-			const float Over = Look(true), Under = bCross ? 1e6f : Look(false);
+			float Over = Look(true), Middle = Centre;
+			const float Under = bCross ? 1e6f : Look(false);
+			if (bCross && !bBracket)
+			{
+				// A beam between the staves keeps its number beside it, in the nearest gap between the stems.
+				float Best = 4;
+				for (float Aside = -3; Aside <= 3; Aside += .25f)
+					for (float Way : {-1.f, 1.f})
+						for (float Gap = .3f; Gap < 2; Gap += .2f)
+						{
+							const float X = Centre + Aside, Edge = T->Set.front()->StemEnd + Way * Gap + (Way > 0 ? 1.4f : 0);
+							if (Gap + std::abs(Aside) >= Best || !Free(X - Half, X + Half, Edge - 1.4f, Edge)) continue;
+							Best = Gap + std::abs(Aside); Over = Edge; Middle = X;
+						}
+			}
 			const float Near = bAbove ? Top - Over : Under - Bottom, Far = bAbove ? Under - Bottom : Over < 1e5f ? Top - Over : 1e6f;
 			const bool bOver = Near > Far + 2.5f ? !bAbove : bAbove;
 			const float Y = bOver ? Over : Under + 1.4f;
@@ -2130,17 +2226,17 @@ private:
 			const size_t Before = S.Items.size();
 			On = T->Set[0]->Staff;
 			for (const FChord* C : T->Set) if (bOver && C->Staff == 0) On = 0;
-			if (T->Number >= 10) Put(S, 0xE880 + T->Number / 10, Centre - 1.f, Y, Note, .9f);
-			Put(S, 0xE880 + T->Number % 10, Centre - (T->Number >= 10 ? 0 : .5f), Y, Note, .9f);
+			if (T->Number >= 10) Put(S, 0xE880 + T->Number / 10, Middle - 1.f, Y, Note, .9f);
+			Put(S, 0xE880 + T->Number % 10, Middle - (T->Number >= 10 ? 0 : .5f), Y, Note, .9f);
 			if (bBracket)
 			{
 				const float Line = Y - .6f, Hook = bOver ? .6f : -.6f;
-				if (Centre - .9f > X0) { Stroke(S, X0, Line, Centre - .9f, Line, .12f, Note); Stroke(S, Centre + .9f, Line, X1, Line, .12f, Note); }
+				if (Middle - .9f > X0) { Stroke(S, X0, Line, Middle - .9f, Line, .12f, Note); Stroke(S, Middle + .9f, Line, X1, Line, .12f, Note); }
 				Stroke(S, X0, Line, X0, Line + Hook, .12f, Note);
 				Stroke(S, X1, Line, X1, Line + Hook, .12f, Note);
 			}
 			On = -1;
-			if (S.Items.size() > Before) Ink.push_back({Centre - Half, Y - 1.4f, Centre + Half, Y});
+			if (S.Items.size() > Before) Ink.push_back({Middle - Half, Y - 1.4f, Middle + Half, Y});
 		}
 	}
 
@@ -2291,6 +2387,15 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 	for (int Staff = 0; Staff < 2; ++Staff)
 	{
 		std::map<long long, std::vector<FGroup>> Moments;
+		std::vector<double> Onsets;
+		for (const FPlayed& Note : Played) if (Note.Staff == Staff) Onsets.push_back(Snap(Note.Beat).first);
+		std::sort(Onsets.begin(), Onsets.end());
+		// Two lengths are two voices where the music goes on under the longer one.
+		const auto Parted = [&](double A, double B)
+		{
+			const auto Next = std::lower_bound(Onsets.begin(), Onsets.end(), std::min(A, B) - .02);
+			return Next != Onsets.end() && *Next < std::max(A, B) - .2;
+		};
 		for (const FPlayed& Note : Played)
 		{
 			if (Note.Staff != Staff) continue;
@@ -2301,7 +2406,7 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 			auto& Here = Moments[std::llround(On.first * 960)];
 			// One chord unless a note is held clearly longer than the rest.
 			FGroup* Same = nullptr;
-			for (FGroup& Group : Here) if (std::abs(Group.End - Stop) < 1) { Same = &Group; break; }
+			for (FGroup& Group : Here) if (std::abs(Group.End - Stop) < 1 && !Parted(Group.End, Stop)) { Same = &Group; break; }
 			if (!Same && Here.size() > 1) Same = &Here.back();
 			if (!Same) { Here.push_back({On.first, Stop, 0, {}}); Same = &Here.back(); }
 			Same->Notes.push_back(&Note);
@@ -2310,12 +2415,29 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 
 		// Two voices at most. A third line shortens what it interrupts.
 		std::vector<FGroup> Lines[2];
+		const auto Height = [](const FGroup& Group) { double Sum = 0; for (const FPlayed* Note : Group.Notes) Sum += Note->Pitch; return Sum / Group.Notes.size(); };
+		// A line goes on where it stopped and near its last notes, so that a held note does not take over the run beside it.
+		const auto Strain = [&](const FGroup& Group, int v)
+		{
+			if (Lines[v].empty()) return .2 + .01 * v;
+			const FGroup& Last = Lines[v].back();
+			if (Last.End >= Group.Beat + .5 || Last.Beat > Group.Beat - 1e-4) return 1e3;
+			return std::abs(Last.End - Group.Beat) * (Last.End > Group.Beat ? 4 : 1) + std::abs(Height(Last) - Height(Group)) * .02;
+		};
 		for (auto& Moment : Moments)
-			for (FGroup& Group : Moment.second)
+		{
+			auto& Here = Moment.second;
+			if (Here.size() == 2)
+			{
+				const double Kept = Strain(Here[0], 0) + Strain(Here[1], 1), Turned = Strain(Here[0], 1) + Strain(Here[1], 0);
+				const bool bNew = Lines[0].empty() || Lines[1].empty() || std::abs(Kept - Turned) < .02;
+				if (bNew ? Height(Here[0]) < Height(Here[1]) : Turned < Kept) std::swap(Here[0], Here[1]);
+			}
+			for (FGroup& Group : Here)
 			{
 				int Voice = -1;
-				for (int v = 0; v < 2 && Voice < 0; ++v)
-					if (Lines[v].empty() || (Lines[v].back().End < Group.Beat + .5 && Lines[v].back().Beat < Group.Beat - 1e-4)) Voice = v;
+				if (Here.size() == 2 && Strain(Group, int(&Group - Here.data())) < 1e3) Voice = int(&Group - Here.data());
+				else if (std::min(Strain(Group, 0), Strain(Group, 1)) < 1e3) Voice = Strain(Group, 1) < Strain(Group, 0) ? 1 : 0;
 				if (Voice < 0) Voice = Lines[0].back().Beat < Group.Beat - 1e-4 && Lines[0].back().End <= Lines[1].back().End ? 0 : 1;
 				if (!Lines[Voice].empty() && Lines[Voice].back().Beat > Group.Beat - 1e-4)
 				{
@@ -2326,6 +2448,16 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 				if (!Lines[Voice].empty()) Lines[Voice].back().End = std::min(Lines[Voice].back().End, Group.Beat);
 				Lines[Voice].push_back(Group);
 			}
+		}
+		// The second voice alone is the first.
+		for (size_t i = 0; i < Lines[1].size();)
+		{
+			const FGroup Group = Lines[1][i];
+			const auto At = std::lower_bound(Lines[0].begin(), Lines[0].end(), Group.Beat, [](const FGroup& A, double Beat) { return A.Beat < Beat; });
+			if ((At != Lines[0].end() && At->Beat < Group.End - 1e-3) || (At != Lines[0].begin() && (At - 1)->End > Group.Beat + 1e-3)) { ++i; continue; }
+			Lines[0].insert(At, Group);
+			Lines[1].erase(Lines[1].begin() + i);
+		}
 
 		// Bars where a second voice has something of its own.
 		for (int v = 0; v < 2; ++v)

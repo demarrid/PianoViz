@@ -101,7 +101,7 @@ def collisions(system):
             pair = {kind, other}
             wanted = pair & MARKS and len(pair) > 1 and not pair <= {'number', 'bracket'} or kind == other and kind in ('number', 'words', 'octave', 'dynamic', 'text') \
                 or 'beam' in pair and pair & SOLID or kind == other == 'bracket' and item['note'] != second['note']
-            if kind == other == 'octave' and abs(item['y']-second['y']) < 1:
+            if kind == other and kind in ('octave', 'dynamic') and abs(item['y']-second['y']) < 1:            # its own parts
                 continue
             if wanted and touch(boxes, more):
                 found.append((*sorted((kind, other)), item, second))
