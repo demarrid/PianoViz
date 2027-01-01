@@ -35,6 +35,51 @@ geometry check for this composition independently improved from 173 to
 existing geometry; only the post-geometry reader changed. This is not a
 composition-separated blind test of the new rules.
 
+The paired diagnostics independently reproduced the baseline and the
+three wins. Their aggregate counters are identical for the other 111
+scores, with no change to any remaining failure row.
+
+| Metric (counts) | Baseline | Candidate | Delta |
+|---|---:|---:|---:|
+| Pitch matches | 119,847 | 119,849 | +2 |
+| Strict onset matches | 113,127 | 113,133 | +6 |
+| Tolerant onset matches | 114,724 | 114,730 | +6 |
+| Duration-qualified matches | 109,737 | 109,745 | +8 |
+| Correct chord groups | 46,036 | 46,039 | +3 |
+| Exact bars | 5,732 | 5,735 | +3 |
+| Voice pairs agreeing / all compared | 1,054,657 / 1,160,167 | 1,054,772 / 1,160,335 | +115 / +168 |
+
+The newly matched attacks change the denominator for voice-pair agreement
+(90.9056% to 90.9024%); the attack-level exact-bar metric is not a proof
+of improved voice assignment.
+
+The base branch advanced to `4f5fce2` while this work was underway, including
+a new pages25 geometry version. The two commits apply cleanly on top.
+A separate targeted run using the newer geometry reproduced the three
+wins (173 to 176 of 220 bars, zero lost). The full-corpus measurement
+above is pinned to f8ab707/pages24; a full paired pages25 run remains
+necessary before promoting the combined branch.
+
+### Baseline census: remaining work
+
+The 1,776 non-exact reference bars at f8ab707 split into:
+
+| Metric-level failure | Reference bars |
+|---|---:|
+| Incorrect/missing/extra pitches in 1:1 alignment | 1,364 |
+| Pitch matches but onset does not | 289 |
+| Unmapped reference bars | 84 |
+| Split or merged alignment | 39 |
+
+Note-level labels emitted by bench: missing 1,519; extra 960; accidental
+542; octave 343; step 248; third 171; clef 102. These are plausible
+symptoms, not established detector failure modes. The highest remaining
+non-exact bar counts include S.139 no.4 (125/206), Op.13 (122/594),
+S.139 no.11 (87/156), S.139 no.9 (80/117), S.139 no.10 (63/182),
+and Un sospiro (62/76). Prioritize the concentrated pitch/coverage
+problems, then the timing-only group. Audit actual print and trace each
+case to its first failing processing stage before changing rules.
+
 ## Diagnostic workflow
 
 ```powershell
