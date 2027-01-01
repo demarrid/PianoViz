@@ -1,8 +1,11 @@
 #include "UI/RecitalSettings.h"
 #include "Subsystems/NoteManagerSubsystem.h"
+#include "UI/MainMenuWidget.h"
 #include "UI/RecitalWidgets.h"
+#include "UI/VisionActions.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/SLeafWidget.h"
 #include "Rendering/DrawElements.h"
 
@@ -83,7 +86,13 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 	using namespace Recital;
 	auto Body = SNew(SVerticalBox);
 	auto& Look = NM->Look;
-	auto Select = [NM](const FPianoPreferences& P){ NM->Look=P; NM->ApplyPreferences(); };
+	UMainMenuWidget* HUD = Menu.Get();
+	// A card, a row and the keys 1 to 6 all apply a preset the same way, with a message and Undo.
+	auto Select = [NM,HUD](const FPianoPreferences& P, const FString& Name)
+	{
+		if (HUD) HUD->ApplyPreset(P, Name);
+		else { NM->Look=P; NM->ApplyPreferences(); }
+	};
 	auto Matches = [&Look](const FPianoPreferences& P){ return FPianoPreferences::StaticStruct()->CompareScriptStruct(&P,&Look,0); };
 	for (int32 Row=0; Row<2; ++Row)
 	{
@@ -93,7 +102,8 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 			const int32 I=Row*3+Col;
 			const auto P=FPianoPreferences::Factory(I);
 			const auto Chosen = [Matches,P](){ return Matches(P); };
-			auto Card = Button(TEXT(""),[Select,P](){ Select(P); },Chosen);
+			auto Card = Button(TEXT(""),[Select,P,I](){ Select(P, FPianoPreferences::FactoryName(I)); },Chosen);
+			Card->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Apply"), Vision::EAction(int32(Vision::EAction::Preset1) + I))));
 			Card->SetContentPadding(FMargin(9));
 			Card->SetHAlign(HAlign_Fill);
 			Card->SetContent(SNew(SVerticalBox)
@@ -106,6 +116,19 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 			Cards->AddSlot().FillWidth(1).Padding(Col ? 10 : 0,0,0,0)[Card];
 		}
 		Body->AddSlot().AutoHeight().Padding(0,0,0,11)[Cards];
+	}
+	// Undo changes: back to the preset applied last, once the look has moved away from it.
+	if (HUD && !HUD->AppliedPresetName.IsEmpty())
+	{
+		const FPianoPreferences Applied = HUD->AppliedPreset;
+		const FString Name = HUD->AppliedPresetName;
+		auto Back = Button(TEXT("Undo changes"), [Select, Applied, Name](){ Select(Applied, Name); });
+		Back->SetEnabled(TAttribute<bool>::CreateLambda([Matches, Applied](){ return !Matches(Applied); }));
+		Back->SetToolTipText(FText::FromString(FString::Printf(TEXT("Go back to %s as it was applied"), *Name)));
+		Body->AddSlot().AutoHeight().Padding(0,0,0,6)[SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Mist)
+				.Text_Lambda([Matches, Applied, Name](){ return FText::FromString(Matches(Applied) ? FString::Printf(TEXT("%s is applied"), *Name) : FString::Printf(TEXT("Changed since you applied %s"), *Name)); })]
+			+SHorizontalBox::Slot().AutoWidth()[Back]];
 	}
 	Body->AddSlot().AutoHeight().Padding(0,10,0,10)[Label(TEXT("My presets"),21,Ivory)];
 	static const FEditableTextBoxStyle Style = []()
@@ -120,15 +143,16 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 		S.SetPadding(FMargin(13,9));
 		return S;
 	}();
-	auto Save = Button(TEXT("Save preset"),[this,NM](){ SavePreset(NM); },{},true);
+	auto Save = Button(TEXT("Save as"),[this,NM](){ SavePreset(NM); },{},true);
 	Save->SetEnabled(TAttribute<bool>::CreateLambda([this](){ return !Draft.TrimStartAndEnd().IsEmpty() && Draft.Len()<=36; }));
 	Save->SetContent(SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Ink)
 		.Text_Lambda([this,NM]()
 		{
 			const FString Name = Draft.TrimStartAndEnd();
 			const bool Found = NM->Studio.Presets.ContainsByPredicate([&Name](const FPianoPreset& Item){return Item.Name.Equals(Name,ESearchCase::IgnoreCase);});
-			return FText::FromString(Found ? TEXT("Update preset") : TEXT("Save preset"));
+			return FText::FromString(Found ? TEXT("Save as (replace)") : TEXT("Save as"));
 		}));
+	Save->SetToolTipText(FText::FromString(TEXT("Keep the present look under this name. A preset with the same name is replaced.")));
 	Body->AddSlot().AutoHeight().Padding(0,0,0,12)
 		[SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1).Padding(0,0,10,0)
@@ -139,24 +163,49 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 	for (int32 I=0; I<NM->Studio.Presets.Num(); ++I)
 	{
 		const auto Entry = NM->Studio.Presets[I];
-		auto Load = Button(Entry.Name,[Select,Entry](){ Select(Entry.Settings); },[Matches,Entry](){ return Matches(Entry.Settings); });
-		Load->SetHAlign(HAlign_Left);
-		auto Edit = Button(TEXT("Update"),[this,Entry](){Draft=Entry.Name; PendingDelete=-1; Refresh();});
-		Edit->SetToolTipText(FText::FromString(TEXT("Fill in this name to replace the saved settings with the current ones.")));
-		Body->AddSlot().AutoHeight().Padding(0,0,0,6)[SNew(SHorizontalBox)
-			+SHorizontalBox::Slot().FillWidth(1)[Load]
-			+SHorizontalBox::Slot().AutoWidth().Padding(8,0)[Edit]
-			+SHorizontalBox::Slot().AutoWidth()[Button(PendingDelete==I ? TEXT("Confirm delete") : TEXT("Delete"),[this,NM,I]()
-			{
-				if (PendingDelete==I && NM->Studio.Presets.IsValidIndex(I))
+		TSharedRef<SWidget> Name = SNullWidget::NullWidget;
+		if (Renaming == I)
+		{
+			// Enter keeps the new name, Escape or leaving the field keeps the old one.
+			Name = SNew(SEditableTextBox).Style(&Style).Font(Recital::UI(13)).Text(FText::FromString(NewName))
+				.OnTextChanged_Lambda([this](const FText& Value){ NewName = Value.ToString(); })
+				.OnTextCommitted_Lambda([this,NM,I](const FText& Value, ETextCommit::Type How)
 				{
-					NM->Studio.Presets.RemoveAt(I);
-					NM->SaveStudio();
-					PendingDelete=-1;
-				}
-				else PendingDelete=I;
-				Refresh();
-			})]];
+					const FString Wanted = Value.ToString().TrimStartAndEnd();
+					const bool bTaken = NM->Studio.Presets.ContainsByPredicate([&Wanted](const FPianoPreset& Item){ return Item.Name.Equals(Wanted, ESearchCase::IgnoreCase); });
+					if (How == ETextCommit::OnEnter && !Wanted.IsEmpty() && Wanted.Len() <= 36 && !bTaken && NM->Studio.Presets.IsValidIndex(I))
+					{
+						NM->Studio.Presets[I].Name = Wanted;
+						NM->SaveStudio();
+					}
+					Renaming = -1;
+					Refresh();
+				});
+		}
+		else
+		{
+			auto Load = Button(Entry.Name,[Select,Entry](){ Select(Entry.Settings, Entry.Name); },[Matches,Entry](){ return Matches(Entry.Settings); });
+			Load->SetHAlign(HAlign_Left);
+			Load->SetToolTipText(FText::FromString(TEXT("Apply")));
+			Name = Load;
+		}
+		Body->AddSlot().AutoHeight().Padding(0,0,0,6)[SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().FillWidth(1).Padding(0,0,8,0)[Name]
+			+SHorizontalBox::Slot().AutoWidth()[SavedActions(
+				[Select,Entry](){ Select(Entry.Settings, Entry.Name); },
+				[this,I,Entry](){ Renaming = I; NewName = Entry.Name; PendingDelete = -1; Refresh(); },
+				[this,NM,I]()
+				{
+					if (PendingDelete==I && NM->Studio.Presets.IsValidIndex(I))
+					{
+						NM->Studio.Presets.RemoveAt(I);
+						NM->SaveStudio();
+						PendingDelete=-1;
+					}
+					else PendingDelete=I;
+					Refresh();
+				},
+				[this,I](){ return PendingDelete == I; })]];
 	}
 	Body->AddSlot().AutoHeight().Padding(0,6)[TextLabel(TEXT("Presets include appearance, labels, dynamics and count-in. Your files and devices stay in place."),11,Mist)];
 	return Body;
