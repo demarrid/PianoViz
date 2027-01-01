@@ -207,9 +207,38 @@ Import equals reading in every bar that has a new note: S.137 1,685, op. 13 596,
 
 The game draws the pages for the first command with `-game -RenderOffscreen -ProbeScore=PDF -ProbeSheet=FOLDER -SheetWidth=130 -SheetSpace=16 -SheetSystems=0-5 -SheetTimes=0,20,60`.
 
+## Engraving rules added on 1 January 2027
+
+These are in the working reader. `clock-release.txt` has not been changed for them.
+
+- Ledger lines as thick as a third of a space count if they have two clear edges and no thin line is found.
+- Heads in one column are at least a third apart. A second is printed side by side with the lower head on the left, except between two voices.
+- A ledger head that alone sits a step away from what its neighbours show is moved to their step.
+- A head between the staves belongs to the staff of the chord on its stem. A faint solid head on a proven beamed stem is restored.
+- A curve that ends nearer to a note struck in between is a slur, not a tie. A fingering shaped unlike a sharp is not one.
+
+Exact bars against the archived references, before and after all changes of this round including `beam_sums.py`:
+
+| Set | Before | After |
+|---|---:|---:|
+| OLiMPiC development songs | 4,255 | 4,377 |
+| S.139 studies | 446 | 469 |
+| Other piano works, evaluation only | 784 | 802 |
+| All 7,508 bars | 5,485 | 5,648 |
+
+173 bars were won and 10 lost. Lost: op. 25 no. 5 0.119, and songs 5079378 12.1, 6474359 6.1, 5001716 19.0 and 2.1, 5986599 0.0, 5935864 23.2, 4985973 2.3, 8.0 and 8.2.
+
+### Second pass over Porro
+
+- Naturals that cancel a key are told from flats by their strokes: a natural has two of 2.1 spaces or more, a flat one. This applies only if the detector's confidence is below .9 and the box is no wider than the naturals alone. Of 2,470 flat signatures in the references and K. 265, four change, all plain naturals on the scans.
+- Old plates print the quarter rest as a short bar on a thin stroke. A flat, doubtful quarter head inside the staff with a short stem or none is read as that rest.
+- `beam_sums.py` gained the checks listed in `THEORY.md`.
+
+With only these rules switched off, the working reader has 5,662 exact bars of 7,508. With them it has 5,687: 25 won, none lost. The rest of the change from 5,648 comes from `beam_groups.py` and the work around it, not from this pass.
+
 ## Meter-guided second look
 
-The default Clock path now revisits strained bars before naming pitches or linking ties. It never consults an edition, reference notes, a piece identifier or a bar number. The page cache is `Saved/Omr/clock/pages20`. The original geometry in `pages19` and the frozen reader in `frozen-b` are still available.
+The default Clock path now revisits strained bars before naming pitches or linking ties. It never consults an edition, reference notes, a piece identifier or a bar number. The page cache is `Saved/Omr/clock/pages21` (`pages20` before 1 January 2027). The original geometry in `pages19` and the frozen reader in `frozen-b` are still available.
 
 ### How the decision works
 

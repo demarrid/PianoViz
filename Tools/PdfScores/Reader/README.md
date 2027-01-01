@@ -62,3 +62,5 @@ The project already has the C++ bridge in SheetMusicParser.cpp and PianoPerformC
 [Pulse timing model, optional pickup inference, measured results and reproduction](PULSE.md)
 
 [Joint structure experiment, paired PDF and MIDI checks, and playback diagnostics](JOINT.md)
+
+[Music theory: the analysis shown with the sheet, and the prior it gives the Clock reader](THEORY.md)

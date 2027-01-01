@@ -97,17 +97,21 @@ def draw(system, space, top=None, bottom=None, left=0):
                 d.rectangle((a, y-1, min(a+.55*s, x2), y+1), fill=0)
                 a += s
         elif k == 5:
-            d.text((x, y), str(i['code']), font=font(1.4*s, 'arial.ttf'), fill=90, anchor='lt')
+            d.text((x, y), str(i['code']), font=font(1.22*s, 'Content/Fonts/SourceSerif4-Regular.ttf'), fill=90, anchor='lt')
         elif k == 7:
-            a = min(y, y2)
-            pts = []
-            while a <= max(y, y2):
-                import math
-                pts.append((x+.22*s*math.sin(a/s*math.pi*2), a))
-                a += .08*s
-            d.line(pts, fill=0, width=max(1, int(.17*s)))
+            count = max(1, round((y2-y)/(.98*s)))
+            h = (y2-y)/count
+            for j in range(count):
+                for w in (-.09,0,.09):
+                    pts = []
+                    for n in range(17):
+                        t = n/16
+                        u = 3*t*(1-t)
+                        pts.append((x+s*(-.14+u*((.84+w)*(1-t)+(-.41+w)*t)),
+                                    y+h*(j+u*(.34*(1-t)+.58*t)+t**3)))
+                    d.line(pts, fill=0, width=max(1, round(.115*s)), joint='curve')
         elif k == 8:
-            d.text((x, y), i['text'], font=font(i['size']*s, ('times.ttf', 'timesi.ttf', 'timesbd.ttf')[i['style']]), fill=0, anchor='ls')
+            d.text((x, y), i['text'], font=font(i['size']*s, ('times.ttf', 'timesi.ttf', 'timesbd.ttf', 'Content/Fonts/SourceSerif4-Regular.ttf', 'Content/Fonts/SourceSerif4-Semibold.ttf')[i['style']]), fill=0, anchor='ls')
     return im.resize((im.width//big, im.height//big), Image.LANCZOS)
 
 

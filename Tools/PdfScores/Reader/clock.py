@@ -15,7 +15,7 @@ from pitch import nearest, unique
 Q = 1441440                                         # divides 128ths and tuplets of 3, 5, 6, 7, 9, 10, 11 and 13
 VALUE = dict(breve=8*Q, whole=4*Q, half=2*Q, quarter=Q, eighth=Q//2,
              **{'16th': Q//4, '32nd': Q//8, '64th': Q//16, '128th': Q//32})
-RATIO = {'none': (1, 1), '3/2': (2, 3), '2/3': (3, 2), '5/4': (4, 5), '6/4': (2, 3), '4/3': (3, 4), '7/4': (4, 7)}
+RATIO = {'none': (1, 1), '3/2': (2, 3), '2/3': (3, 2), '5/4': (4, 5), '6/4': (2, 3), '4/3': (3, 4), '7/4': (4, 7), '9/4': (4, 9)}
 TUPLETS = ['none', '3/2', '2/3', '5/4', '6/4', '4/3', '7/4', 'other']
 
 COST = dict(value=1.4, tuplet=0.468, onset=0.57, space=1.3, gap=4.94, enter=8.193, dangle=1.5, over=5.88, cross=1.2,
@@ -277,10 +277,18 @@ def stems(hs, sp):
         mine = [h for h in hs if h.line is k]
         for white in (False, True):                               # two voices can share a stroke, one of them in half notes
             g = [h for h in mine if hollow(h) == white]
-            if g:
-                groups.append(sorted(g, key=lambda h: h.x))
+            g.sort(key=lambda h: h.x)
+            # Two quick notes wider apart than a second's two heads: the stroke is the stem of one of them only.
+            # Nor is a pair a second when the higher head stands on the left: engraving always puts the lower one there.
+            if len(g) == 2 and (g[1].x-g[0].x > 1.35*sp or g[1].x-g[0].x > .8*sp and g[0].pos > g[1].pos) and all(h.kind in ('16th', '32nd', '64th', '128th') for h in g):
+                own = g[0] if k.way > 0 else g[1]
+                other = g[1] if own is g[0] else g[0]
+                other.line = None                                 # placed below with the other loose heads
+                groups.append([own])
+            elif g:
+                groups.append(g)
     for h in sorted((h for h in hs if not getattr(h, 'line', None)), key=lambda h: h.x):
-        for g in reversed(groups):
+        for g in () if getattr(h, 'apart', False) else reversed(groups):
             a = min(g, key=lambda o: abs(o.x-h.x))
             if h.x-a.x > 1.6*sp:
                 continue
@@ -288,7 +296,11 @@ def stems(hs, sp):
             alike = hollow(a) == hollow(h)
             near = min(g, key=lambda o: abs(o.pos-h.pos))
             level = abs(h.x-np.median([o.x for o in g])) < .55*sp
-            second = abs(near.pos-h.pos) == 1 and abs(near.x-h.x) < 1.5*sp
+            # Short notes under a beam stand so close that the next one can look like a displaced second.
+            quick = bool(a.line and a.line.beam >= 0 and {a.kind, h.kind} <= {'16th', '32nd', '64th', '128th'})
+            second = abs(near.pos-h.pos) == 1 and abs(near.x-h.x) < (1.3 if quick else 1.5)*sp
+            if quick and second and not level and (h.x < near.x) != (h.pos < near.pos):
+                second = False                                    # the lower head of a second stands on the left
             if same and alike and (level or second) and not any(o.pos == h.pos and abs(o.x-h.x) > .5*sp for o in g):
                 g.append(h)
                 break
@@ -456,7 +468,9 @@ def library():
     if LIBRARY is None:
         import ctypes
         from pathlib import Path
-        LIBRARY = ctypes.CDLL(str(Path(__file__).resolve().parents[3]/'Saved/Omr/clock/bin/clocksearch.dll')).clock_decode
+        import sys
+        name = 'clocksearch.dll' if sys.platform == 'win32' else 'libclocksearch.so'
+        LIBRARY = ctypes.CDLL(str(Path(__file__).resolve().parents[3]/'Saved/Omr/clock/bin'/name)).clock_decode
         LIBRARY.restype = ctypes.c_double
         i, d, l, f = (np.ctypeslib.ndpointer(t, flags='C') for t in (np.int32, np.float64, np.int64, np.float32))
         LIBRARY.argtypes = [ctypes.c_int, d, i, i, i, i, d, i, l, i, d, d, f, i, l, ctypes.c_int64, ctypes.c_double, d,

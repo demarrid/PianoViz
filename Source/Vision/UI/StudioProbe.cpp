@@ -151,13 +151,13 @@ void UMainMenuWidget::ProbeSheet(const FString& Folder)
 		GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this, [this, Folder]() { ProbeSheet(Folder); }), .5f, false);
 		return;
 	}
-	const TCHAR* Line = FCommandLine::Get();
+	const TCHAR* CommandArgs = FCommandLine::Get();
 	float Width = 130.f, Space = 20.f;
-	FParse::Value(Line, TEXT("SheetWidth="), Width);
-	FParse::Value(Line, TEXT("SheetSpace="), Space);
+	FParse::Value(CommandArgs, TEXT("SheetWidth="), Width);
+	FParse::Value(CommandArgs, TEXT("SheetSpace="), Space);
 	FString Range, From = TEXT("0"), To = TEXT("9999"), Times;
-	if (FParse::Value(Line, TEXT("SheetSystems="), Range) && !Range.Split(TEXT("-"), &From, &To)) From = To = Range;
-	FParse::Value(Line, TEXT("SheetTimes="), Times, false);
+	if (FParse::Value(CommandArgs, TEXT("SheetSystems="), Range) && !Range.Split(TEXT("-"), &From, &To)) From = To = Range;
+	FParse::Value(CommandArgs, TEXT("SheetTimes="), Times, false);
 
 	FWidgetRenderer Renderer(true, true);
 	auto* Sheet = CreateWidget<USheetMusicWidget>(GetOwningPlayer());

@@ -116,7 +116,7 @@ def candidates(held, arcs, spaces, right_edges, rule=RULE):
                 options += [(ca, a, stubs.get(id(z), rule['blind']), z, 1) for ca, a in left for z in by.get(system+1, [])
                             if z.head.x < min([q.head.x for q in by[system+1]])+3*sp]
             for ca, a, cz, z, over in options:
-                if not joins(a, z) or figure(a, z):
+                if not joins(a, z) or figure(a, z) or not over and skips(a, z, here, r):
                     continue
                 if not over and z.small is not None and a.head.x < z.small and l > (a.head.x+z.small)/2:
                     continue                                         # a slur from the grace notes to their note
@@ -151,6 +151,43 @@ def arrivals(by, arcs, spaces, rule):
     return out
 
 
+def repeated_curves(held, rows, arcs, spaces, edges):
+    """A short arc across a barline recurs at the same place in a run.
+    Require one occurrence with two independent stubs at a line break.
+    Both readings need their own curve and consecutive, equal-pitch heads.
+    """
+    lines = {}
+    for h in held:
+        lines.setdefault((h.bar, h.event.staff), []).append(h)
+    groups = {}
+    for k, (f, c, a, z) in enumerate(rows):
+        if (a.bar+1 != z.bar or a.event.staff != z.event.staff or a.head.midi != z.head.midi
+                or abs(a.end-z.at) > .001 or f[0] < .9 or f[1] > 6 or not f[7]
+                or f[11] or f[12] or f[13] or max(f[19:21]) > 1.2):
+            continue
+        before = sorted(lines[a.bar, a.event.staff], key=lambda h: h.at)
+        after = sorted(lines[z.bar, z.event.staff], key=lambda h: h.at)
+        if len(before) < 3 or len(after) < 3 or before[-1] is not a or after[0] is not z:
+            continue
+        run = before[-3:]+after[:3]
+        if any(abs(h.end-j.at) > .001 for h, j in zip(run, run[1:])):
+            continue
+        key = tuple((h.head.midi, round(h.end-h.at, 5)) for h in run)
+        split = a.system != z.system
+        if split:
+            sp = spaces[z.system]
+            if abs(arcs[c][2][2]-edges[a.system]) > spaces[a.system]:
+                continue
+            if not any(s == z.system and conf >= .9 and ends and ends[2] == arcs[c][4][2]
+                       and l < z.head.x-.8*sp and r-l < 6*sp and abs(r-z.head.x) < sp
+                       and 0 < (z.head.y-ends[1])*ends[2] < 1.6*sp
+                       for _, s, (l, _, r, _), conf, ends in arcs):
+                continue
+        groups.setdefault(key, []).append((k, a.bar, split))
+    return {k for g in groups.values() if len({bar for _, bar, _ in g}) > 1
+            and any(split for _, _, split in g) for k, _, _ in g}
+
+
 def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
     """[(first, second, confidence)]. Each curve holds one pair, each head is held once on either side.
     The curves that were used are added to taken."""
@@ -158,6 +195,8 @@ def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
     if not rows:
         return []
     p = belief([f for f, *_ in rows])
+    for k in repeated_curves(held, rows, arcs, spaces, right_edges):
+        p[k] = max(p[k], rule['belief'])
     used, start, stop, out = set(), set(), set(), []
     for k in np.argsort(-p):
         _, c, a, z = rows[k]
@@ -185,6 +224,9 @@ def whole(held, ties, start, stop, share):
         open_z = {z.head.step: z for z in of[j] if id(z) not in stop}
         rest = [(a, open_z[a.head.step]) for a in of[i] if id(a) not in start and a.head.step in open_z]
         rest = [(a, z) for a, z in rest if joins(a, z)]
+        # Small heads show what is held. A full-sized one among them is struck.
+        small = max(z.head.w*z.head.h for _, z in seen)
+        rest = [(a, z) for a, z in rest if z.head.w*z.head.h < 1.3*small]
         if rest and len(seen) >= share*(len(seen)+len(rest)):
             out += [(a, z, .5) for a, z in rest]
     return out
@@ -234,6 +276,13 @@ def joins(a, z):
 def figure(a, z):
     """Two ends of one beamed run with other notes between them. A curve over it is a slur."""
     return a.bar == z.bar and bool(a.event.beams & z.event.beams) and z.at-a.end > .05
+
+
+def skips(a, z, here, right):
+    """The curve ends nearer to a note that the same voice strikes before the second. It is a slur to that note."""
+    return a.bar == z.bar and z.at-a.end > .05 and any(
+        o.event.staff == a.event.staff and o.event.stem == a.event.stem and a.end-.01 <= o.at < z.at-.01
+        and abs(o.head.x-right) < abs(z.head.x-right) for o in here)
 
 
 def carry(a, z):

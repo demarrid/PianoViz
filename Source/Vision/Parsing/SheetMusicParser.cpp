@@ -1874,7 +1874,10 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 										if (!Printed.MarksAbove) Printed.MarksAbove = Sign->GetAttribute(TEXT("type")) == TEXT("inverted") ? -1 : 1;
 									}
 									else if (Tag == TEXT("arpeggiate"))
+									{
 										ChordArpeggio = Performer::Arpeggio | (Sign->GetAttribute(TEXT("direction")) == TEXT("down") ? Performer::ArpeggioDown : 0);
+										Printed.RollNumber = FMath::Max(1, FCString::Atoi(*Sign->GetAttribute(TEXT("number"))));
+									}
 									else if (Tag == TEXT("articulations"))
 									{
 										for (const FXmlNode* Touch : Sign->GetChildrenNodes())

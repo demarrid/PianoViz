@@ -24,6 +24,9 @@ private:
 	TSharedPtr<class SBox> Frame;
 	UPROPERTY(Transient) TArray<FSlateBrush> Previews;
 	FString Draft;
+	FString PdfStatus;
+	bool bExporting = false, bLetter = false, bPdfNumbers = true;
+	void ExportSheetPDF(class UNoteManagerSubsystem* NM, bool bAnnotated);
 	int32 PendingDelete = -1;
 	bool bRestore = false;
 	/** The page last built, so that only a new one moves in. */

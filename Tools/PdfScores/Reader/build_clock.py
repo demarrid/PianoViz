@@ -7,6 +7,9 @@ OUT = HERE.parents[2]/'Saved/Omr/clock/bin'
 
 def build():
     OUT.mkdir(parents=True, exist_ok=True)
+    if sys.platform != 'win32':                       # the same search for checks on Linux or macOS
+        lib = OUT/'libclocksearch.so'
+        return subprocess.run(['g++', '-std=c++17', '-O2', '-shared', '-fPIC', str(HERE/'clocksearch.cpp'), '-o', str(lib)]).returncode
     vswhere = 'C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe'
     vs = subprocess.check_output([vswhere, '-latest', '-products', '*', '-property', 'installationPath'], text=True).strip()
     dll = OUT/'clocksearch.dll'

@@ -4,6 +4,7 @@
 #include "Performance/Interpreter.h"
 #include "Parsing/SheetMusicParser.h"
 #include "Notation/Engraver.h"
+#include "Notation/Harmony.h"
 #include "Notation/ScoreText.h"
 
 namespace
@@ -126,7 +127,11 @@ int32 UPianoPerformCommandlet::Main(const FString& Params)
 		FParse::Value(*Params, TEXT("Width="), Width);
 		Engraver::FSetting Setting;
 		Setting.bSourceLines = FParse::Param(*Params, TEXT("SourceLines"));
-		Text += UTF8_TO_TCHAR(ScoreText::Items(Engraver::Layout(Score.Written, Width, Setting)).c_str());
+		auto Systems = Engraver::Layout(Score.Written, Width, Setting);
+		// -Analysis writes the music theory in, as the game shows it with H.
+		if (FParse::Param(*Params, TEXT("Analysis")))
+			Harmony::Annotate(Systems, Harmony::Analyse(Score.Written.Sheet, Score.Written.Bars), Harmony::Numerals | Harmony::Symbols | Harmony::Rhythm);
+		Text += UTF8_TO_TCHAR(ScoreText::Items(Systems).c_str());
 		FFileHelper::SaveStringToFile(Text, *SheetPath);
 	}
 	if (!Score.Warning.IsEmpty()) UE_LOG(LogTemp, Warning, TEXT("%s"), *Score.Warning);
