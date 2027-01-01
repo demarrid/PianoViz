@@ -44,6 +44,12 @@ struct FSheetPageLayout
 	{
 		return Top + .5f * (Height - Count * RowHeight - (Count - 1) * Gap) + Row * (RowHeight + Gap);
 	}
+
+	int32 RowAt(float Y, int32 Count) const
+	{
+		if (Count <= 0 || Y < RowTop(0, Count) || Y > RowTop(Count - 1, Count) + RowHeight) return INDEX_NONE;
+		return Count == 2 && Y > RowTop(0, Count) + RowHeight + Gap * .5f ? 1 : 0;
+	}
 };
 }
 
@@ -300,8 +306,10 @@ int32 USheetMusicWidget::NativePaint(
 		}
 		LayerId = DrawSystem(*Notes, Systems[First+Row], AllottedGeometry, Out, LayerId, Offset, Inset, RowHeight, Turned * Alpha);
 	}
-	if (HoverX >= 0.f && HoverX <= Size.X)
-		FSlateDrawElement::MakeBox(Out, ++LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(2.f, Size.Y - 10.f), FSlateLayoutTransform(FVector2f(HoverX - 1.f, 5.f))),
+	const int32 HoverRow = Layout.RowAt(HoverY, Count);
+	if (HoverX >= 0.f && HoverX <= Size.X && HoverRow != INDEX_NONE)
+		FSlateDrawElement::MakeBox(Out, ++LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(2.f, RowHeight - 10.f),
+			FSlateLayoutTransform(FVector2f(HoverX - 1.f, Layout.RowTop(HoverRow, Count) + 5.f))),
 			FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, Recital::Brass.CopyWithNewOpacity(.35f * Alpha));
 	return LayerId;
 }
@@ -558,9 +566,10 @@ FReply USheetMusicWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, con
 	const auto Size = Geometry.GetLocalSize();
 	const FSheetPageLayout Layout(*Notes, FVector2f(Size));
 	int32 Index = PageIndex(*Notes, Layout.Rows);
-	if (Index < 0 || Point.Y < Layout.Top) return FReply::Unhandled();
-	const int32 Count = FMath::Min(Layout.Rows, int32(Systems.size()) - Index);
-	if (Count == 2 && Point.Y > Layout.RowTop(0, Count) + Layout.RowHeight + .5f * Layout.Gap) ++Index;
+	if (Index < 0) return FReply::Unhandled();
+	const int32 Count = FMath::Min(Layout.Rows, int32(Systems.size()) - Index), Row = Layout.RowAt(Point.Y, Count);
+	if (Row == INDEX_NONE) return FReply::Unhandled();
+	Index += Row;
 	const float X = (Point.X - Margin - Layout.Inset) / Space;
 	Notes->SeekSheet(Systems[Index].BeatAt(X));
 	if (!bSeekExplained)
@@ -574,12 +583,15 @@ FReply USheetMusicWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, con
 FReply USheetMusicWidget::NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
 {
 	const UNoteManagerSubsystem* Notes = GetNoteManager();
-	HoverX = Notes && !Notes->InRenderedScene() && !Systems.empty() ? Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()).X : -1.f;
+	const auto Point = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
+	const bool Show = Notes && !Notes->InRenderedScene() && !Systems.empty();
+	HoverX = Show ? Point.X : -1.f;
+	HoverY = Show ? Point.Y : -1.f;
 	return Super::NativeOnMouseMove(Geometry, Event);
 }
 
 void USheetMusicWidget::NativeOnMouseLeave(const FPointerEvent& Event)
 {
-	HoverX = -1.f;
+	HoverX = HoverY = -1.f;
 	Super::NativeOnMouseLeave(Event);
 }

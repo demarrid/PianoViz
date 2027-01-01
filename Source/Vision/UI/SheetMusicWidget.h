@@ -86,7 +86,7 @@ private:
 	/** Pixels between two staff lines. */
 	mutable float Space = 10.f;
 	/** The mouse over the sheet, or below zero. */
-	float HoverX = -1.f;
+	float HoverX = -1.f, HoverY = -1.f;
 	/** The tooltip that says a click seeks stays until the first click. */
 	bool bSeekExplained = false;
 };
