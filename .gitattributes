@@ -1,4 +1,8 @@
 *.uasset binary
 *.umap binary
 *.otf binary
+*.ttf binary
+*.png binary
+*.ico binary
+*.pvrender binary
 *.mid binary
