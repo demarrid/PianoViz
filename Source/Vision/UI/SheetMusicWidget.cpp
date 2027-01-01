@@ -17,7 +17,7 @@ namespace
 {
 constexpr float Margin = 14.f;
 const FLinearColor Paper(.86f, .835f, .775f);
-const FLinearColor Ink(.012f, .012f, .018f);
+const FLinearColor PrintInk(.012f, .012f, .018f);
 
 FLinearColor SoundingInk(int32 Hand)
 {
@@ -264,16 +264,16 @@ int32 USheetMusicWidget::NativePaint(
 	return LayerId;
 }
 
-int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const Engraver::FSystem& Line,
+int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const Engraver::FSystem& Row,
 	const FGeometry& AllottedGeometry, FSlateWindowElementList& Out, int32 LayerId, float Offset, float Inset, float RowHeight, float Alpha) const
 {
 	const auto* Notes = &Manager;
-	const auto* System = &Line;
+	const auto* System = &Row;
 	const FVector2f Size = AllottedGeometry.GetLocalSize();
 	const double Position = Notes->GetPosition(), Beat = Notes->GetSheetPlace(Position).Beat;
 	const bool bPrint = Print.System >= 0;
 	const bool Dark = !bPrint && (Notes->bCinema || Notes->Look.bDarkSheet);
-	const float Top = TopOf(Line, RowHeight);
+	const float Top = TopOf(Row, RowHeight);
 	static const FSlateColorBrush Solid(FLinearColor::White);
 	const int32 Glows = ++LayerId, Lines = ++LayerId, Heads = ++LayerId, Front = ++LayerId;
 	const auto Place = [this, Inset, Offset, Top](float X, float Y) { return FVector2f(Inset + Margin + X * Space, Offset + Top + Y * Space); };
@@ -348,7 +348,7 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		// including an opening chord at time zero.
 		const bool bAhead = bNote && (Notes->IsWaiting() ? Age < -.045f : Position <= 0. || Age < 0.f);
 		if (bHidden && bAhead) continue;
-		FLinearColor Color = bPrint ? FLinearColor::Black : Dark ? Recital::Ivory : Ink;
+		FLinearColor Color = bPrint ? FLinearColor::Black : Dark ? Recital::Ivory : PrintInk;
 		if (Dark && !bNote && Item.Kind == Engraver::FItem::Line) Color.A = .48f;
 		const double Off = bNote ? Notes->GetSheetOff(Item.Note) : 0.;
 		const float Kept = bKeep && bNote && !bAhead ? FMath::Max(Notes->GetSheetKept(Item.Note), Age < 0.f ? 1.f : 0.f) : 0.f;
@@ -505,7 +505,7 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 	{
 		// In the score view the line belongs to its own row. In the strip it takes the whole height.
 		const float X = Place(System->XAt(Beat), 0.f).X;
-		const float From = Notes->bCinema ? Place(0.f, Line.Treble - 5.f).Y : 5.f, To = Notes->bCinema ? Place(0.f, Line.Bass + 5.f).Y : Size.Y - 5.f;
+		const float From = Notes->bCinema ? Place(0.f, Row.Treble - 5.f).Y : 5.f, To = Notes->bCinema ? Place(0.f, Row.Bass + 5.f).Y : Size.Y - 5.f;
 		const FLinearColor Tint = Dark ? Recital::Brass : FLinearColor(.02f, .42f, .33f);
 		Light(FVector2f(X, (From + To) * .5f), FVector2f(Space * 1.5f, (To - From) * .5f), Dark ? Tint : FLinearColor(.10f, .55f, .45f), (Dark ? .38f : .3f) + .4f * Surge, true);
 		Box(FVector2f(X - 1.f, From), FVector2f(2.f, To - From), Front, Tint.CopyWithNewOpacity(.92f * Alpha));
