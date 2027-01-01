@@ -22,6 +22,10 @@ Grace notes belong to the next main note of their own voice. The time they have 
 
 A scanned page does not tell a stroke through the stem from a small note without one. Its grace notes are therefore always short.
 
+Eight or more small notes in a row are a passage, not an ornament. They are played inside their own bar: after the last note of their hand, or from the start of the bar if there is none, and up to their main note or the bar line. Two such bars follow each other. Expressive lets the bar wait if the row would otherwise be faster than 48 ms a note. Straight keeps its beats and starts the row closer to the note before.
+
+Where small notes of both staves are printed in turn, they are one row that passes from hand to hand. Where they stand above each other, both hands play together.
+
 **Grace notes** moves short ones from before the beat onto it. Straight gives each an eighth of a quarter note, or half of the note before shared between them if that is less.
 
 ## Signs

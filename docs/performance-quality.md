@@ -16,7 +16,7 @@ With both at their start the sound is the same to the last sample (18 passages o
 
 ## Notes that did not sound
 
-Counted on 296 short made-up passages with grace notes, ornaments and fast repeats, as passages that lose something:
+Counted on 296 short made-up passages (305 by now) with grace notes, ornaments and fast repeats, as passages that lose something:
 
 | | Before | After |
 | --- | --- | --- |
@@ -24,9 +24,22 @@ Counted on 296 short made-up passages with grace notes, ornaments and fast repea
 | Straight | 37 | 0 |
 | Other instruments | 122 | 0 |
 
-They were lost in planning: two strikes of a key closer than 28 ms became one, and ornaments on short notes became plain notes. The reader, the host and the instrument lost none. [How written notes become strokes](playing-notes.md) has the rules, `test_strokes.py` holds them. `check_attacks.py` subtracts each strike from the sound: the faintest of 67 passages is there with 0.61 of what it gives alone.
+In these passages they were lost in planning: two strikes of a key closer than 28 ms became one, and ornaments on short notes became plain notes. The host and the instrument lost none. [How written notes become strokes](playing-notes.md) has the rules, `test_strokes.py` holds them. `check_attacks.py` subtracts each strike from the sound: the faintest of 67 passages is there with 0.61 of what it gives alone.
 
-Not checked: the Turkish March arrangement (`v331`) in which this was noticed. It is not in the repository.
+### The piece in which it was noticed
+
+The Turkish March arrangement (`v331`, 168 bars, 4,011 printed notes, 260 of them small) is not in the repository. Its PDF holds the symbols themselves, so the page could be counted exactly and compared with the reading and the strikes.
+
+| | Before | After |
+| --- | --- | --- |
+| Small notes read as small, of 260 | 74 | 258 |
+| Bar 165: notes struck, of 97 | 46 | 96 |
+| Bar 166: notes struck, of 78 | 72 | 77 |
+| Notes that the reader found and the player left out, whole piece | 0 to 3, by way of playing | 0 |
+
+Strikes are those of Expressive. Most were lost between the reader and the player. The reader took small notes for full ones, had no room for them in the bar and put them on one moment, where notes on the same key become one strike. With the small notes read rightly, the old player would have left out 10 to 14 and played the two hands of bars 165 and 166 at the same time instead of in turn. Both are mended, and the runs in bars 125, 126, 165 and 166 now sound in the printed order. In the sound itself the faintest strike of these bars has 0.82 of what it gives alone.
+
+Still missing in the reading: eight notes in the whole piece, most of them very low octaves with many ledger lines. Checked at 120 to the quarter on Linux, with the steps of the game's importer redone in Python. The importer itself has not run.
 
 ## The piano
 

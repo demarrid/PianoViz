@@ -4,9 +4,11 @@ The default PDF reader of the game since 30 December 2026, by the player's decis
 
 ## Game release and verification
 
-The current release is `round-trip-2`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
+The current release is `round-trip-3`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
 
 The normal PDF path and reader card call `USheetMusicParser::HasClockReading`. A saved score needs `count.txt` and a matching `release.txt`. On the next Clock open an old or unmarked reading is prepared again. The publisher writes a complete replacement in a temporary directory, preserves the previous folder under `Saved/Omr/clock/previous-readings` and restores it if the final rename fails. An explicit `-ClockScore` diagnostic still reads the specified cache directly.
+
+`round-trip-3` (January 2027) knows small notes by their size. The detector takes many notes of a long small-note passage for full ones, and the clock then stacks them on one moment because the bar is full. `small_heads` compares the measured heads of the whole piece. Only where they fall into two clear sizes, and only for three or more small heads in a bar, does it call them small. `long_runs` keeps the printed length of a bar that such a passage fills. In one modern engraving with 260 small notes (`v331`) the reading went from 74 of them to 258, and everything else stayed the same. It has not been tried on the benchmark pages or in the built game.
 
 `round-trip-2` was built into the game on 31 December 2026 at 20:15 ("Result: Succeeded"). It adds the signs of old editions, see below. Notes are read as before.
 
@@ -452,7 +454,7 @@ About 3.4 seconds a page on one CPU core after detection: S.137 (116 pages) took
 
 ## Known limits
 
-- Cadenzas and small-note bars that do not fill the meter.
+- Cadenzas in full-size notes that do not fill the meter. Passages in small notes are read since `round-trip-3`, but a scan whose heads come in every size keeps the detector's word.
 - Beams whose tuplet is unmarked, when one note under them is misread (S.144 no. 3 bars 14-20, S.541 no. 3 bar 43).
 - Single "8" marks, and "8" under bass notes.
 - At that stage repeats and jumps were not played. Since `round-trip-1` they are.

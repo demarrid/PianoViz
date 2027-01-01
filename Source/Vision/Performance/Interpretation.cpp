@@ -507,10 +507,20 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 	}
 	for (int e = 1; e < Count; ++e) if (Plan.Delay[e] > 0) Extra[std::max(0, Cell(Events[e].Beat) - 1)] += Plan.Delay[e] * Hear(e, CadenceEmphasis);
 	std::vector<FGraceGroup> Small;
+	std::vector<double> Runs;                      // where each long row of small notes begins, or -1
 	{
 		std::vector<FGraceNote> Graces;
-		for (const auto& G : A.Graces) Graces.push_back({G.Part, G.Voice, G.Hand, G.GraceOrder, A.bPlayed ? 0 : A.Text.Score.Notes[G.Id].Bar, G.Beat});
+		for (const auto& G : A.Graces) Graces.push_back({G.Part, G.Voice, G.Hand, G.GraceOrder, A.bPlayed ? 0 : A.Text.Score.Notes[G.Id].Bar, G.Beat, G.bGraceShared});
 		Small = GroupGraces(Graces);
+		// A long row is played in the time of its own bar. Where that is too short for fingers, the bar waits for it.
+		for (const auto& G : Small)
+		{
+			Runs.push_back(A.bPlayed ? -1 : RunStart(A.Text.Score, Small, G));
+			if (Runs.back() < 0) continue;
+			const int From = Cell(Runs.back()), To = std::max(From + 1, Cell(G.Beat));
+			const double Least = .048 / (Knob(EventAt[From], OrnamentSpeed) / 100), Short = G.Many() * Least - (A.Seconds(G.Beat) - A.Seconds(Runs.back()));
+			if (Short > 0) for (int i = From; i < To; ++i) Extra[i] += Short / (To - From);
+		}
 		// Time that the score puts in for small notes stands just before their beat.
 		for (const auto& G : Small) for (const auto& Place : G.Places)
 			if (const float Beats = A.bPlayed ? 0 : A.Text.Score.Notes[A.Graces[Place[0]].Id].MakeTime; Beats > 0 && G.Beat > Hair)
@@ -811,12 +821,19 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			if (Room.Lean <= Room.Usual) Room.Lean = 0;
 		}
 		FGraceTiming T = FitGraces(Room, G.Many());
+		const double Run = Room.Previous < 0 && Room.Following < 0 ? Runs[&G - Small.data()] : -1;
+		if (Run >= 0)
+		{
+			T.Each = std::min(1.6 * Room.Usual, (Moment - At(Run)) / G.Many());
+			T.First = Moment - T.Each * G.Many() - Base;
+			T.Main = 0;
+		}
 		// The note before may come late by expression, or wait for small notes of its own.
 		if (!Last.empty())
 		{
 			double Later = 0;
 			for (int i : Last) Later = std::max(Later, Plays[i].On);
-			HoldBack(T, Later + .25 * Room.Before - Base, Room.After, G.Many());
+			if (Run < 0) HoldBack(T, Later + .25 * Room.Before - Base, Room.After, G.Many());
 			if (Later + .02 < Base + T.First) for (int i : Last) Plays[i].Off = std::max(Plays[i].On + .02, std::min(Plays[i].Off, Base + T.First + .03));
 		}
 		Doors.push_back({G.Part, Lead.Voice, G.Beat, Base + T.First});

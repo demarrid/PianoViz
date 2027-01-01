@@ -1329,6 +1329,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 
 	TArray<TInBar<Performer::FNote>> Notes;
 	TArray<uint8> Ties;                       // 1 starts, 2 stops
+	TArray<double> PrintedAt;                 // per note, its place across the page, or -1
 	TArray<TInBar<Performer::FSheetNote>> Sheet;
 	TArray<int32> SheetChord;                 // like ChordOf
 	TArray<FIntVector> Unprinted;              // rests the file hides: part, bar, staff
@@ -2009,6 +2010,8 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 							const int32 Added = Notes.Add({Note, MeasureIndex});
 							if (!bIsChord) { FirstOfChord = Added; FirstOnSheet = Sheet.Num(); }
 							Ties.Add(Tie);
+							const FString& Across = Child->GetAttribute(TEXT("default-x"));
+							PrintedAt.Add(Across.IsEmpty() ? -1. : FCString::Atod(*Across));
 							ChordOf.Add(ChordIndex);
 							Printed.Pitch = MidiNote;
 							Printed.Step = FMath::Max(0, FString(TEXT("CDEFGAB")).Find(Step.TrimStartAndEnd().ToUpper()));
@@ -2122,11 +2125,14 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 	for (auto& Note : Notes) Note.Item.Beat += BarStart[Note.Bar];
 	{
 		// Small notes count from their main note backward, each voice for itself.
+		// Where one row passes from hand to hand, both staves are counted together.
 		std::vector<Performer::FNote> Small;
-		for (const auto& Note : Notes) if (Note.Item.Marks & Performer::Grace) Small.push_back(Note.Item);
+		std::vector<double> Across;
+		for (int32 i = 0; i < Notes.Num(); ++i) if (Notes[i].Item.Marks & Performer::Grace) { Small.push_back(Notes[i].Item); Across.push_back(PrintedAt[i]); }
+		Performer::ShareGraces(Small, Across);
 		Performer::NumberGraces(Small);
 		size_t Next = 0;
-		for (auto& Note : Notes) if (Note.Item.Marks & Performer::Grace) Note.Item.GraceOrder = Small[Next++].GraceOrder;
+		for (auto& Note : Notes) if (Note.Item.Marks & Performer::Grace) { Note.Item.GraceOrder = Small[Next].GraceOrder; Note.Item.bGraceShared = Small[Next++].bGraceShared; }
 	}
 	Place(Dynamics, Written.Dynamics);
 	Place(Pedals, Written.Pedals);

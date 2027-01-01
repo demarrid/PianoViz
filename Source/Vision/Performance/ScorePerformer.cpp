@@ -68,7 +68,7 @@ public:
 		// Preserve the opening grace notes after applying the real tempo map.
 		double Lead = 0;
 		for (const auto& Note : Score.Notes)
-			if (Note.Marks & Grace) Lead = std::max(Lead, .072 * std::max(1, Note.GraceOrder) - (*this)(Note.Beat));
+			if (Note.Marks & Grace && (Note.GraceOrder < LongRun || Note.Beat < Eps)) Lead = std::max(Lead, .072 * std::max(1, Note.GraceOrder) - (*this)(Note.Beat));
 		if (Lead > 0) for (auto& Time : At) Time += Lead;
 	}
 	double operator()(double Beat) const
@@ -278,18 +278,19 @@ static std::vector<FNote> Measured(const std::vector<FNote>& Notes, const std::v
 }
 
 /** Places small notes on the beats of the page: an eighth of a quarter note each, or less where the note before is too short for that. */
-static void PlaceGraces(std::vector<FNote>& Notes, const std::function<double(double)>& Time)
+static void PlaceGraces(std::vector<FNote>& Notes, const FScore& Score, const std::function<double(double)>& Time)
 {
 	std::vector<FGraceNote> Small;
 	std::vector<int> Index;
 	for (int i = 0; i < int(Notes.size()); ++i)
-		if (Notes[i].Marks & Grace) { Small.push_back({Notes[i].Part, Notes[i].Voice, Notes[i].Hand >= 0 ? Notes[i].Hand : int(Notes[i].Staff > 0), Notes[i].GraceOrder, Notes[i].Bar, Notes[i].Beat}); Index.push_back(i); }
+		if (Notes[i].Marks & Grace) { Small.push_back({Notes[i].Part, Notes[i].Voice, Notes[i].Hand >= 0 ? Notes[i].Hand : int(Notes[i].Staff > 0), Notes[i].GraceOrder, Notes[i].Bar, Notes[i].Beat, Notes[i].bGraceShared}); Index.push_back(i); }
 	if (Small.empty()) return;
 	std::vector<int> Order;
 	for (int i = 0; i < int(Notes.size()); ++i) if (!(Notes[i].Marks & Grace)) Order.push_back(i);
 	std::stable_sort(Order.begin(), Order.end(), [&](int A, int B) { return Notes[A].Beat < Notes[B].Beat; });
 	const std::vector<FNote> Page = Notes;
-	for (const auto& G : GroupGraces(Small))
+	const auto Groups = GroupGraces(Small);
+	for (const auto& G : Groups)
 	{
 		const FNote& First = Page[Index[G.Places[0][0]]];
 		const auto Mine = [&](const FNote& N, bool bVoice) { return N.Part == G.Part && (bVoice ? N.Voice == First.Voice && N.Staff == First.Staff : N.Staff == First.Staff); };
@@ -314,7 +315,11 @@ static void PlaceGraces(std::vector<FNote>& Notes, const std::function<double(do
 			if (N.MakeTime > 0) Room.Previous = std::max(0., Room.Previous) + N.MakeTime;
 		}
 		FGraceTiming T;
+		double Run = -1;
+		for (const bool bTight : {false, true})
+			if (const double Start = RunStart(Score, Groups, G, bTight); Run < 0 && Start >= 0 && (Time(G.Beat) - Time(Start)) / G.Many() >= (bTight ? .012 : FastestStroke)) Run = Start;
 		if (Room.Previous >= 0 || Room.Following >= 0) T = FitGraces(Room, G.Many());
+		else if (Run >= 0) { T.Each = std::min(.125, (G.Beat - Run) / G.Many()); T.First = -T.Each * G.Many(); }
 		else
 		{
 			T.Each = std::min(.125, .5 * Room.Before / G.Many()); T.First = -T.Each * G.Many();
@@ -357,7 +362,7 @@ std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock
 	std::vector<FNote> Notes = Score.Notes;
 	std::vector<double> Printed;
 	for (const auto& N : Notes) Printed.push_back(N.Beat);
-	PlaceGraces(Notes, Time);
+	PlaceGraces(Notes, Score, Time);
 	double Lead = 0;
 	for (const auto& N : Notes) if (N.Marks & Grace) Lead = std::max(Lead, -Time(N.Beat));
 	for (auto& P : Clock) P.Time += Lead;
@@ -719,8 +724,9 @@ std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::v
 	{
 		std::vector<FGraceNote> Small;
 		std::vector<size_t> Index;
-		for (size_t i = 0; i < Notes.size(); ++i) if (Notes[i].Marks & Grace) { Small.push_back({Notes[i].Part, Notes[i].Voice, Notes[i].Staff, Notes[i].GraceOrder, Notes[i].Bar, Notes[i].Beat}); Index.push_back(i); }
-		for (const auto& G : GroupGraces(Small))
+		for (size_t i = 0; i < Notes.size(); ++i) if (Notes[i].Marks & Grace) { Small.push_back({Notes[i].Part, Notes[i].Voice, Notes[i].Staff, Notes[i].GraceOrder, Notes[i].Bar, Notes[i].Beat, Notes[i].bGraceShared}); Index.push_back(i); }
+		const auto Groups = GroupGraces(Small);
+		for (const auto& G : Groups)
 		{
 			const FNote& First = Notes[Index[G.Places[0][0]]];
 			int Last = -1;
@@ -752,7 +758,14 @@ std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::v
 				if (N.MakeTime > 0) Room.Previous = std::max(0., Room.Previous) + N.MakeTime * Clock.Length(G.Beat, 1);
 			}
 			FGraceTiming T = FitGraces(Room, G.Many());
-			if (Last >= 0) HoldBack(T, Plays[Last].On + .25 * Room.Before - Base, Room.After, G.Many());
+			bool bRun = false;
+			if (Room.Previous < 0 && Room.Following < 0) for (const bool bTight : {false, true})
+				if (const double Start = RunStart(Score, Groups, G, bTight); !bRun && Start >= 0 && Clock.Length(Start, G.Beat - Start) / G.Many() >= (bTight ? .012 : FastestStroke))
+				{
+					T.Each = std::min(.115, Clock.Length(Start, G.Beat - Start) / G.Many());
+					T.First = Now - T.Each * G.Many() - Base; T.Main = 0; bRun = true;
+				}
+			if (Last >= 0 && !bRun) HoldBack(T, Plays[Last].On + .25 * Room.Before - Base, Room.After, G.Many());
 			Doors.push_back({G.Part, First.Staff, First.Voice, G.Beat, Base + T.First});
 			for (int k = 0; k < G.Many(); ++k) for (const int g : G.Places[k])
 			{

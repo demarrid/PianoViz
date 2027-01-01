@@ -100,6 +100,7 @@ constexpr int EventFeatures = 48, NoteFeatures = 28;
 struct FNoteInfo
 {
 	int Id = -1, Event = 0, Pitch = 60, Hand = 0, Voice = 1, Part = 0, Slur = -1, GraceOrder = 0, Tremolo = 0;
+	bool bGraceShared = false;
 	uint32_t Marks = 0;
 	double Beat = 0, Length = 1;
 	float Velocity = -1;                       // already performed, from a MIDI file

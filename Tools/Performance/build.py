@@ -19,7 +19,11 @@ def build():
             cxx = os.environ.get('CXX', 'c++')
             objects = [Path(tmp)/f'{f.stem}.o' for f in files]
             made = list(pool.map(lambda q: subprocess.run([cxx, '-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', f'-I{src}', '-c', str(q[0]), '-o', str(q[1])], capture_output=True, text=True), zip(files, objects)))
-            made.append(subprocess.run([cxx, *map(str, objects), '-o', str(EXE)], capture_output=True, text=True)) if not any(r.returncode for r in made) else None
+            if not any(r.returncode for r in made):
+                fresh = EXE.with_name(f'{EXE.name}.{os.getpid()}')                 # another test may be running or building the same program
+                made.append(subprocess.run([cxx, *map(str, objects), '-o', str(fresh)], capture_output=True, text=True))
+                if not made[-1].returncode:
+                    fresh.replace(EXE)
             for r in made:
                 print(r.stdout[-6000:]+r.stderr[-6000:], end='')
             return max(r.returncode for r in made)

@@ -38,6 +38,23 @@ class Score:
         return '\n'.join(self.rows)+'\n'
 
 
+def cadenza(bpm, many=30):
+    """Two bars in a row with nothing but small notes after their first chord, and nothing for them to lead to inside the bar."""
+    line = [60+(7*k) % 29 for k in range(many)]
+    s = Score(bpm, 4, 2.).note(0, .5, 48, 1, 5).note(0, .5, 55, 1, 5)
+    s.graces(2, line).graces(4, line[::-1])
+    return s.run(4, .5, [72, 74, 76, 77]), line
+
+
+def crossing(bpm, apart=.5, many=12):
+    """A row of small notes for both hands, left and right in turn. The importer gets their places on the page. With apart near 0 they stand above each other."""
+    s = Score(bpm, 4, 2.).note(0, 1, 84).note(0, 1, 36, 1, 5)
+    for staff, voice in ((1, 5), (0, 1)):                 # a file tells one staff after the other
+        for k in range(many):
+            s.note(2, .125, (50 if staff else 70)+(5*k) % 13, staff, voice, k+1+(many if staff == 0 else 0), x=100+40*(k+(0 if staff else apart)), bar=0)
+    return s.run(2, .5, [72, 74, 76, 77]).run(2, .5, [48, 50, 52, 53], staff=1, voice=5)
+
+
 def passages():
     """name: score"""
     out = {}
@@ -84,6 +101,10 @@ def passages():
         d = ms/500
         out[f'one key twice, {ms} ms apart'] = Score(120).note(0, d, 64).note(d, 1, 64)
         out[f'one key from two voices, {ms} ms apart'] = Score(120).note(0, 1, 64, voice=2).note(d, 1, 64)
+    for bpm in (60, 120, 200):
+        out[f'bars full of small notes at {bpm}'] = cadenza(bpm)[0]
+        out[f'small notes from hand to hand at {bpm}'] = crossing(bpm)
+        out[f'small notes in both hands together at {bpm}'] = crossing(bpm, .02)
     s = Score(100).run(0, .125, [72, 74, 76, 77, 79, 81, 83, 84]*2)
     s.rows += ['t 0.5 180', 't 1.3 60', 'r 0.5 1.5 0.6']
     out['fast notes through changes of tempo'] = s.graces(1, [76]).graces(1.5, [77, 76])
@@ -325,6 +346,39 @@ class Strokes(unittest.TestCase):
             self.assertLess(small, -.05); self.assertAlmostEqual(main, 0, 2)
         small, main = main_after(0, '-set=appoggiatura:0')
         self.assertLess(small, -.05); self.assertAlmostEqual(main, 0, 2)
+
+    def onsets(self, score, mode, name):
+        take = perform(self.exe, score, mode, self.folder.name, name)
+        on = {n: t for t, s, _, _, n in take['events'] if s & 0xf0 == 0x90}
+        return take, [on.get(k) for k in range(len(take['notes']))]
+
+    def test_long_rows(self):
+        """A bar full of small notes is played inside that bar, one after the other, and the next bar's row waits for it."""
+        for mode in MODES:
+            for bpm in (60, 120, 160):
+                with self.subTest(mode=mode, bpm=bpm):
+                    score, line = cadenza(bpm)
+                    take, on = self.onsets(score, mode, f'row{bpm}')
+                    small = [(n['beat'], -n['order'], on[n['id']]) for n in take['notes'] if n['marks'] & GRACE]
+                    times = [t for *_, t in sorted(small)]
+                    self.assertTrue(all(b-a > .015 for a, b in zip(times, times[1:])), times)
+                    self.assertGreaterEqual(times[0], on[0]-.01)
+                    self.assertLess(times[-1], min(on[n['id']] for n in take['notes'] if n['beat'] > 3.9 and not n['marks'] & GRACE))
+                    if mode == 'expressive':                # fingers can play it
+                        self.assertGreater((times[-1]-times[0])/(len(times)-1), .04)
+
+    def test_row_of_two_hands(self):
+        """Printed in turn they sound in turn. Printed above each other they sound together."""
+        for mode in MODES:
+            for apart in (.5, .2, .02):
+                with self.subTest(mode=mode, apart=apart):
+                    take, on = self.onsets(crossing(120, apart), mode, f'two{int(100*apart)}')
+                    left, right = ([on[n['id']] for n in take['notes'] if n['marks'] & GRACE and n['staff'] == s] for s in (1, 0))
+                    if apart > .1:
+                        times = [t for pair in zip(left, right) for t in pair]
+                        self.assertTrue(all(b-a > .01 for a, b in zip(times, times[1:])), times)
+                    else:
+                        self.assertTrue(all(abs(a-b) < .05 for a, b in zip(left, right)), list(zip(left, right)))
 
     def test_same_again(self):
         a, b, c = (perform(self.exe, busy(1), 'expressive', self.folder.name, f'again{k}', f'-seed={s}') for k, s in enumerate((5, 5, 6)))

@@ -508,7 +508,7 @@ FAnalysisPtr Analyse(const FScore& Score, const ScoreMap::FMap* Map, int FirstBa
 		if (N.Pitch < 0 || N.Pitch > 127 || N.Length <= 0 || N.Beat < 0) continue;
 		FNoteInfo Note;
 		Note.Id = i; Note.Pitch = N.Pitch; Note.Hand = N.Hand >= 0 ? N.Hand : N.Staff > 0; Note.Voice = N.Voice; Note.Part = N.Part; Note.Slur = N.Slur;
-		Note.GraceOrder = N.GraceOrder; Note.Tremolo = N.Tremolo; Note.Marks = N.Marks; Note.Beat = N.Beat; Note.Length = N.Length;
+		Note.GraceOrder = N.GraceOrder; Note.bGraceShared = N.bGraceShared; Note.Tremolo = N.Tremolo; Note.Marks = N.Marks; Note.Beat = N.Beat; Note.Length = N.Length;
 		if (N.Marks & Grace) { A.Graces.push_back(Note); continue; }
 		// One key cannot be struck twice at once: unisons between voices become one note.
 		const auto [It, bNew] = Same.try_emplace({N.Part * 128 + N.Pitch, std::llround(N.Beat * 480)}, int(A.Notes.size()));

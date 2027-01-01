@@ -26,10 +26,11 @@ struct FGraceGroup
 {
 	int Part = 0, Voice = 1, Hand = 0;
 	double Beat = 0;
+	bool bShared = false;                      // one row for both hands
 	std::vector<std::vector<int>> Places;      // indices into the notes given to GroupGraces
 	int Many() const { return int(Places.size()); }
 };
-struct FGraceNote { int Part, Voice, Hand, Order, Bar; double Beat; };
+struct FGraceNote { int Part, Voice, Hand, Order, Bar; double Beat; bool bShared = false; };
 std::vector<FGraceGroup> GroupGraces(const std::vector<FGraceNote>& Graces);
 
 /** What is known about the place where small notes stand. Seconds, or beats in Straight. */
@@ -52,11 +53,25 @@ FGraceTiming FitGraces(const FGraceRoom& Room, int Many);
 /** Moves small notes behind Least, where the note before them has really sounded, and lets the main note wait a little longer if they need it. */
 void HoldBack(FGraceTiming& Timing, double Least, double After, int Many);
 
+/** This many small notes in a row are a passage of their own, not an ornament of the next note. */
+constexpr int LongRun = 8;
+/**
+ * The beat where a long row of small notes begins, or -1 for a short one. It stays inside its bar, after the last note of its
+ * hand and after a row before it. bTight lets it begin while that note is still held.
+ */
+double RunStart(const FScore& Score, const std::vector<FGraceGroup>& All, const FGraceGroup& Run, bool bTight = false);
+
 /** The length of a long appoggiatura in beats, or 0 if these notes are not one. */
 double LongAppoggiatura(const FNote& Small, const FNote& Main);
 
 /** Numbers small notes from the main note backward. Notes stand in the order of the source, and GraceOrder counts up from 1 there, chords sharing a number. */
 void NumberGraces(std::vector<FNote>& Notes);
+/**
+ * Finds rows of small notes that pass from hand to hand, and numbers them through both staves. X is where each note is printed, or
+ * less than 0 where that is unknown. Small notes of two hands that stand above each other are two rows and stay as they are.
+ * Call it before NumberGraces.
+ */
+void ShareGraces(std::vector<FNote>& Notes, const std::vector<double>& X);
 
 struct FSign { double On, Off; int Pitch; int Index, Count; };      // strokes of an ornament. Index 0 is the attack of the note
 /**

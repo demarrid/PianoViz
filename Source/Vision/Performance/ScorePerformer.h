@@ -25,6 +25,7 @@ struct FNote
 	int Slur = -1;         // notes under one slur share an id
 	int Tremolo = 0;       // strokes through the stem
 	int GraceOrder = 0;    // 1 is closest to the main note
+	bool bGraceShared = false; // the hands share one row of small notes, and GraceOrder counts through both
 	int Hand = -1;         // 0 right, 1 left, -1 when the source does not say
 	int Id = -1;           // place in FScore::Notes, filled in by Perform
 	int Shake = 0;         // 1 and 2 are the two chords of a tremolo between chords. Tremolo counts its strokes

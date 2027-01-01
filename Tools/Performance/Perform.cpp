@@ -5,7 +5,8 @@
 //     -mode=straight|previous plays in the two other ways, -notes=FILE writes the unfolded score, -same=FILE the unisons that sound once
 // SCORE is a text file. Beats are quarter notes from the start:
 //   b beat length meter beat-type fifths [start] [end]           a bar, with its repeat signs
-//   n beat length pitch staff voice grace-order [key=value ...]   keys: part hand marks slur trem slash value before after make
+//   n beat length pitch staff voice grace-order [key=value ...]   keys: part hand marks slur trem slash value before after make shared bar x
+//     With x=, the place across the page, grace-order counts up as in a file and the numbers are worked out as the importer does
 //   t beat bpm / d beat staff level / h start end grow / p beat down / r start end ratio
 #include <algorithm>
 #include <chrono>
@@ -16,6 +17,9 @@
 #include <sstream>
 
 #include "Performance/Interpretation.h"
+#ifndef VISION_BEFORE
+#include "Performance/Strokes.h"
+#endif
 
 using namespace Interpretation;
 using Performer::FScore;
@@ -31,6 +35,9 @@ static bool Load(const std::string& Path, FScore& Score)
 	std::ifstream In(Path);
 	std::string Line;
 	int Parts = 1;
+#ifndef VISION_BEFORE
+	std::vector<double> Across;
+#endif
 	while (std::getline(In, Line))
 	{
 		std::istringstream W(Line);
@@ -55,6 +62,9 @@ static bool Load(const std::string& Path, FScore& Score)
 				const std::string Key = Item.substr(0, Item.find('='));
 				const double V = std::atof(Item.substr(Item.find('=') + 1).c_str());
 				if (Key == "part") N.Part = int(V);
+#ifndef VISION_BEFORE
+				if (Key == "bar") N.Bar = int(V);
+#endif
 				if (Key == "hand") N.Hand = int(V);
 				if (Key == "marks") N.Marks = uint32_t(V);
 				if (Key == "slur") N.Slur = int(V);
@@ -65,6 +75,8 @@ static bool Load(const std::string& Path, FScore& Score)
 				if (Key == "before") N.StealBefore = float(V);
 				if (Key == "after") N.StealAfter = float(V);
 				if (Key == "make") N.MakeTime = float(V);
+				if (Key == "shared") N.bGraceShared = V != 0;
+				if (Key == "x") { Across.resize(Score.Notes.size() + 1, -1); Across.back() = V; }
 #endif
 				Parts = std::max(Parts, N.Part + 1);
 			}
@@ -72,6 +84,16 @@ static bool Load(const std::string& Path, FScore& Score)
 			N.Id = int(Score.Notes.size()); Score.Notes.push_back(N);
 		}
 	}
+#ifndef VISION_BEFORE
+	if (!Across.empty())
+	{
+		Across.resize(Score.Notes.size(), -1);
+		for (auto& N : Score.Notes)        // the bar that a small note is printed in is known to the importer
+			if (N.Bar < 0) for (int i = 0; i < int(Score.Bars.size()); ++i) if (Score.Bars[i].Beat < N.Beat + 1e-6) N.Bar = i;
+		Performer::ShareGraces(Score.Notes, Across);
+		Performer::NumberGraces(Score.Notes);
+	}
+#endif
 	Score.Programs.assign(Parts, 0);
 	return !Score.Notes.empty() && !Score.Bars.empty();
 }
