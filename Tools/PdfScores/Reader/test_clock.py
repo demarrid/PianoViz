@@ -21,6 +21,35 @@ class MeterVote(unittest.TestCase):
 
 
 
+class SmallNotes(unittest.TestCase):
+    """Small notes are known by their size, also where the detector took them for full ones."""
+    @staticmethod
+    def page(sizes, bars=(0., 1000., 2000.)):
+        heads = [pitch.Head(x, 240., 20*w, 20*h, 1., 'quarter', (), grace=grace, system=0, staff=0, bar=bar) for x, bar, w, h, grace in sizes]
+        for h in heads:
+            h.core = 1.
+        return NS(heads=heads, systems=[NS(bars=list(bars), staves=[NS(space=20.)])])
+
+    def test_two_sizes(self):
+        full = [(50*k, 0, 1.25, 1.04, False) for k in range(10)]
+        small = [(1010+30*k, 1, .78, .66, k % 5 == 0) for k in range(20)]
+        p = self.page(full+small)
+        self.assertEqual(clockread.small_heads([p]), 16)
+        self.assertEqual([h.grace for h in p.heads], [False]*10+[True]*20)
+        self.assertEqual(clockread.long_runs([p]), [False, True])
+
+    def test_left_alone(self):
+        full = [(50*k, 0, 1.25, 1.04, False) for k in range(10)]
+        for more in ([(1010, 1, .78, .66, False), (1040, 1, .78, .66, False)],                   # two are no row
+                     [(1010+30*k, 1, .8+.03*k, .66+.03*k, False) for k in range(10)],            # a bad scan has every size
+                     [(1010+30*k, 1, 1.2, .95, False) for k in range(10)]):
+            p = self.page(full+more)
+            self.assertEqual(clockread.small_heads([p]), 0)
+            self.assertFalse(any(h.grace for h in p.heads))
+        p = self.page([(50*k, 0, .78, .66, False) for k in range(10)])                           # nothing to compare with
+        self.assertEqual(clockread.small_heads([p]), 0)
+
+
 def note(x, value, staff=0, stem=1, tuplet=PLAIN, group=(), pitch=60, **k):
     h = NS(midi=pitch, step=35, alter=0, shift=0, staff=staff, kind='quarter', grace=False, x=x, y=240., w=25., h=20., conf=1.)
     return Event(x, staff, [h], {round(value*Q): 1.}, dict(tuplet), stem=stem, beams=frozenset(group), **k)

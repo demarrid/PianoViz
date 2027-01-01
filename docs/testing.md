@@ -19,6 +19,10 @@ Use the output directory printed by `verify.py`. It checks for failed pages, inv
 
 `score.py` accepts one or more reference movements in order. It aligns bars by pitch content, then measures pitch and onset F1 within each aligned bar. Each onset matches at most once, within one step on a 16-step-per-quarter grid. Simultaneous unisons count once. Grace notes and tied continuations are excluded from the reference. Unmatched notes count against the score. This measures written pitch and beat placement. It does not assess duration, expression, tempo or audio quality.
 
+## Checking that every note is played
+
+`python Tools/Performance/test_strokes.py` follows every written note of some hundred made-up passages to the keys that go down, in every mode and preset. It needs a C++ compiler and nothing else. `python Tools/Performance/check_attacks.py` looks for each strike in the sound. `python Tools/Performance/test_piano.py` checks touch, pedals and crowded passages of the piano with a made-up bank. `python Tools/Performance/test_harmony.py` checks what [harmony](playing-harmony.md) does to a performance, and `python Tools/PdfScores/Reader/test_cadences.py` where phrases close. [How good the piano and its playing are](performance-quality.md) keeps the results. [How written notes become strokes](playing-notes.md) has the rules they check.
+
 ## Checking the drawn sheet
 
 `python Tools/PdfScores/Reader/test_clutter.py` lays out passages after K. 265 and Mazeppa with the game's own engraver, without the game. It fails if a tuplet number, bracket, beam, sign or word lies over something else, if one group is numbered twice, or if bars with the same rhythm are beamed or numbered differently. The passages are in `notation_cases.py`. They were written by hand to carry the figures of the pieces, and are not copied from an edition.

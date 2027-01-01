@@ -553,6 +553,44 @@ def styled(pages):
                             max([SURE, c[5], *[o[5] for o in mine]])))
 
 
+RUN = 8
+
+
+def long_runs(pages):
+    """For each bar, whether it holds a whole passage of small notes."""
+    return [len({round(h.x/(.6*sy.staves[0].space)) for h in p.heads if h.grace and (h.system, h.bar) == (i, j)}) >= RUN
+            for p in pages for i, sy in enumerate(p.systems) for j in range(len(sy.bars)-1)]
+
+
+def small_heads(pages):
+    """Call a note small by its size where the detector took it for a full one.
+
+    A full head fills the space between two lines, a small one about two thirds of it. In a long row of small notes the
+    detector has nothing full-sized to compare with. Used only where the heads of the whole piece fall into two clear
+    sizes, and for a note in the company of other small ones."""
+    solid = [(h, h.h/p.systems[h.system].staves[h.staff].space, h.w/p.systems[h.system].staves[h.staff].space)
+             for p in pages for h in p.heads if not clock.hollow(h)]
+    if not solid:
+        return 0
+    tiny = [(h, t, w) for h, t, w in solid if t < .76 and w < .95]
+    full = [t for _, t, w in solid if t >= .88 and w >= 1]
+    if len(tiny) < 3 or len(full) < 3 or len(solid)-len(tiny)-len(full) > .05*len(tiny) or np.median(full) < 1.3*np.median([t for _, t, _ in tiny]):
+        return 0
+    changed = 0
+    ours = {id(h) for h, _, _ in tiny}
+    for p in pages:
+        row = defaultdict(list)
+        for h in p.heads:
+            if id(h) in ours:
+                row[h.system, h.bar].append(h)
+        for group in row.values():
+            if len(group) >= 3:
+                for h in group:
+                    changed += not h.grace
+                    h.grace = True
+    return changed
+
+
 def grace_tail(page):
     """Reconsider a small detected head that continues two grace notes by step.
     Use its measured staff position. The neighbours only test its plausibility.
@@ -618,6 +656,8 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         restore_screened(p, gray)
         cancelled(p, gray)
         crosses(p, gray)
+    if C.pop('sizes', True):
+        small_heads(pages)
     for p, tokens, _ in data:
         same_stem(p)
         old_rests(p)
@@ -659,7 +699,10 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
             tell(.45+.35*len(cost)/len(items))
     if not known:
         L = list(L)
+        runs = long_runs(pages)
         for n, (e, sp) in enumerate(items):
+            if runs[n]:
+                continue                                  # the small notes fill what the others leave open
             short = partial([x for x in e if not x.skipped], round(L[n]*clock.Q))
             if short and cost[n] > SHORT:
                 c = settle(e, short, sp, C)

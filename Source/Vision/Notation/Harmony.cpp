@@ -175,14 +175,15 @@ void Salience(const std::vector<const FTone*>& Tones, double A, double B, double
 
 struct FLabel { double Score = 0; int Root = -1, Quality = 0; bool bValid = false; };
 
-FLabel Label(const double* W, int Bass, const FKey& Key)
+/** Skip: a root that is not considered, to find the next best reading. */
+FLabel Label(const double* W, int Bass, const FKey& Key, int Skip = -1)
 {
 	double Total = 0;
 	for (int p = 0; p < 12; ++p) Total += W[p];
 	FLabel Best;
 	if (Total <= Eps) return Best;
 	for (int Root = 0; Root < 12; ++Root)
-		for (int Q = 0; Q < QualityCount; ++Q)
+		for (int Q = 0; Q < QualityCount && Root != Skip; ++Q)
 		{
 			bool bMissing = false;
 			for (int I : Qualities[Q].Need) if (I && W[Mod12(Root + I)] < .08 * Total) bMissing = true;
@@ -201,7 +202,7 @@ FLabel Label(const double* W, int Bass, const FKey& Key)
 			if (Diatonic(Root, Q, Key)) S += .1 * Total;
 			if (!Best.bValid || S > Best.Score) Best = {S, Root, Q, true};
 		}
-	if (!Best.bValid)
+	if (!Best.bValid && Skip < 0)
 	{
 		// An open fifth or a single line.
 		int Root = Bass;
@@ -570,7 +571,7 @@ std::vector<std::pair<int, int>> Hemiolas(const std::vector<FTone>& Tones, const
 
 // -------------------------------------------------------------------------------------------------- analysis
 
-std::vector<FChord> Chords(const std::vector<FTone>& Tones, const std::vector<FMeasure>& M, const std::vector<FKey>& Local)
+std::vector<FChord> Chords(const std::vector<FTone>& Tones, const std::vector<FMeasure>& M, const std::vector<FKey>& Local, bool bFine)
 {
 	std::map<int, std::vector<const FTone*>> ByBar;
 	for (const FTone& T : Tones) ByBar[T.Bar].push_back(&T);
@@ -579,9 +580,11 @@ std::vector<FChord> Chords(const std::vector<FTone>& Tones, const std::vector<FM
 	std::vector<FChord> Seq;
 	for (int i = 0; i < int(M.size()); ++i)
 	{
+		// In compound time a cadence often fits into one beat. Where that matters the beat is cut in three, at the usual price of a change.
 		const double Beat = BeatOf(M[i]);
+		const int Parts = bFine && std::abs(Beat - 1.5) < Eps ? 3 : 1, Most = Span * Parts;
 		std::vector<double> Cuts;
-		for (double X = M[i].Start; X < M[i].Start + M[i].Length - Eps; X += Beat) Cuts.push_back(X);
+		for (int k = 0; M[i].Start + k * Beat / Parts < M[i].Start + M[i].Length - Eps; ++k) Cuts.push_back(M[i].Start + k * Beat / Parts);
 		Cuts.push_back(M[i].Start + M[i].Length);
 		std::vector<const FTone*> Near = ByBar[i];
 		for (const FTone* T : ByBar[i - 1]) if (T->End() > M[i].Start + Eps) Near.push_back(T);
@@ -593,13 +596,13 @@ std::vector<FChord> Chords(const std::vector<FTone>& Tones, const std::vector<FM
 		struct FCell { FLabel L; int Bass; std::array<double, 12> W; };
 		std::map<std::pair<int, int>, FCell> Cache;
 		for (int j = 1; j <= N; ++j)
-			for (int k = std::max(0, j - Span); k < j; ++k)
+			for (int k = std::max(0, j - Most); k < j; ++k)
 			{
 				FCell Cell;
 				Salience(Near, Cuts[k], Cuts[j], Cell.W.data(), Cell.Bass);
 				Cell.L = Label(Cell.W.data(), Cell.Bass, Local[i]);
 				const double Score = Cell.L.bValid ? Cell.L.Score : 0;
-				const double Cost = Best[k] - Score + Change * Beat + (k % 2 ? Offbeat * Beat : 0);
+				const double Cost = Best[k] - Score + Change * Beat + (k % Parts ? .12 * Beat : k / Parts % 2 ? Offbeat * Beat : 0);
 				if (Cost < Best[j]) { Best[j] = Cost; Back[j] = k; Cache[{k, j}] = Cell; }
 			}
 		std::vector<std::pair<int, int>> Spans;
@@ -686,7 +689,242 @@ std::vector<FChord> Chords(const std::vector<FTone>& Tones, const std::vector<FM
 	}
 	return Out;
 }
+
+// ------------------------------------------------------------------------------------ certainty, tension, closes
+
+double Clamp01(double X) { return std::min(1., std::max(0., X)); }
+
+/** How much better the key fits the bars around than any other key does. */
+std::vector<float> KeyCertainty(const std::vector<FTone>& Tones, const std::vector<FMeasure>& M, const std::vector<FKey>& Local)
+{
+	const int N = int(M.size());
+	std::vector<std::array<double, 12>> Pcs(N);
+	for (auto& P : Pcs) P.fill(0);
+	for (const FTone& T : Tones) if (T.Bar >= 0 && T.Bar < N) Pcs[T.Bar][Mod12(T.Pitch)] += T.Dur * (T.Staff == 1 ? 1.5 : 1.);
+	std::vector<float> Out(N, 0);
+	for (int i = 0; i < N; ++i)
+	{
+		double W[12] = {}, Own = 0, Rival = -1;
+		for (int j = std::max(0, i - 2); j <= std::min(N - 1, i + 2); ++j) for (int p = 0; p < 12; ++p) W[p] += Pcs[j][p];
+		for (const FKey& K : AllKeys())
+		{
+			double P[12];
+			for (int p = 0; p < 12; ++p) P[p] = (K.bMinor ? MinorProfile : MajorProfile)[Mod12(p - K.Tonic)];
+			const double C = Correlation(W, P);
+			if (K == Local[i]) Own = C; else Rival = std::max(Rival, C - (Related(K, Local[i]) == 1 ? .1 : 0));      // neighbours share most of their notes
+		}
+		Out[i] = float(Clamp01(.75 + 2 * (Own - Rival)) * Clamp01((Own - .45) / .35));
+	}
+	return Out;
 }
+
+double TensionOf(const FChord& C, const FKey& Home)
+{
+	const int D = Mod12(C.Root - C.Key.Tonic);
+	const bool bTarget = C.Roman.find('/') != std::string::npos;
+	double T = .4;
+	if (C.bCadential64) T = .6;
+	else if (bTarget) T = .7;
+	else if (C.Function == "predominant" && !Diatonic(C.Root, C.Quality, C.Key)) T = .7;      // augmented sixths and the Neapolitan
+	else if (D == 0) T = C.Inversion == 0 ? 0 : C.Inversion == 1 ? .15 : .35;
+	else if (D == 7) T = C.Quality == Dom7 ? .75 : .62;
+	else if (D == 11) T = .75;
+	else if (!Diatonic(C.Root, C.Quality, C.Key)) T = .55;
+	else if (D == 5 || D == 2) T = .42;
+	else if (D == 9 || D == 8 || D == 4 || D == 3) T = .25;
+	if (D == 7 && C.Inversion) T += .05;
+	T += .04 * std::min<size_t>(2, C.Extensions.size());
+	T += .08 * Related(Home, C.Key);
+	return Clamp01(T);
+}
+
+void Certainty(std::vector<FChord>& Seq, const std::vector<FTone>& Tones, const std::vector<FMeasure>& M, const std::vector<FKey>& Local, const std::vector<std::pair<int, int>>& Spans)
+{
+	std::map<int, std::vector<const FTone*>> ByBar;
+	for (const FTone& T : Tones) ByBar[T.Bar].push_back(&T);
+	std::vector<FKey> Home(M.size());
+	for (const auto& [A, B] : Spans)
+	{
+		// The key that most bars of the section are in, the earliest of them if it is a tie.
+		int Most = 0; FKey Best = Local[A];
+		for (int i = A; i < B; ++i) { const int N = int(std::count(Local.begin() + A, Local.begin() + B, Local[i])); if (N > Most) { Most = N; Best = Local[i]; } }
+		for (int i = A; i < B; ++i) Home[i] = Best;
+	}
+	for (FChord& C : Seq)
+	{
+		if (C.Root < 0) continue;
+		std::vector<const FTone*> Near;
+		for (int i = C.Bar - 1; i < int(M.size()) && (i <= C.Bar || M[i].Start < C.Beat + C.Length - Eps); ++i) for (const FTone* T : ByBar[i]) Near.push_back(T);
+		double W[12], Total = 0, Inside = 0;
+		int Bass = -1;
+		Salience(Near, C.Beat, C.Beat + C.Length, W, Bass);
+		for (double V : W) Total += V;
+		if (Total <= Eps) continue;
+		for (int I : Qualities[C.Quality].Tones) Inside += W[Mod12(C.Root + I)];
+		const double Own = (Inside - 1.1 * (Total - Inside)) / Total + (Diatonic(C.Root, C.Quality, C.Key) ? .1 : 0) + (C.Bass == C.Root ? .15 : .04);
+		const FLabel Other = Label(W, Bass, C.Key, C.Root);
+		const double Rival = Other.bValid ? Other.Score / Total : -1;
+		C.Sure = float(Clamp01(.25 + .65 * Own) * Clamp01(.5 + (Own - Rival)));
+		C.Tension = float(TensionOf(C, Home[C.Bar]));
+	}
+}
+
+std::vector<FClose> ClosesOf(const std::vector<FChord>& Seq, const std::vector<FTone>& Tones, const std::vector<FMeasure>& M, const std::vector<std::pair<int, int>>& Spans, const std::vector<FKey>& Local, const std::vector<float>& KeySure)
+{
+	// The upper line: the highest note of the upper staff at every moment something begins there.
+	const bool bUpper = std::any_of(Tones.begin(), Tones.end(), [](const FTone& T) { return T.Staff == 0; });
+	std::map<long long, const FTone*> Top;
+	std::set<long long> Attacks;
+	for (const FTone& T : Tones)
+	{
+		const long long At = std::llround(T.On * Grid);
+		Attacks.insert(At);
+		if (bUpper && T.Staff != 0) continue;
+		auto& Slot = Top[At];
+		if (!Slot || T.Pitch > Slot->Pitch) Slot = &T;
+	}
+	struct FLine { const FTone* Tone; double Wait; };
+	std::vector<FLine> Line;
+	for (auto It = Top.begin(); It != Top.end(); ++It) { const auto Next = std::next(It); Line.push_back({It->second, Next == Top.end() ? It->second->Dur : Next->second->On - It->second->On}); }
+	// A phrase that begins like the section did has one before it that closed.
+	std::vector<std::vector<std::pair<long long, int>>> Opening(M.size());
+	for (const FLine& L : Line) Opening[L.Tone->Bar].push_back({std::llround((L.Tone->On - M[L.Tone->Bar].Start) * Grid), L.Tone->Pitch});
+	std::vector<int> SectionOf(M.size(), 0);
+	for (int s = 0; s < int(Spans.size()); ++s) for (int i = Spans[s].first; i < Spans[s].second; ++i) SectionOf[i] = s;
+	std::vector<FClose> Found;
+	for (int i = 0; i < int(Seq.size()); ++i)
+	{
+		const FChord& C = Seq[i];
+		if (C.Root < 0) continue;
+		int j = i - 1;
+		while (j >= 0 && (Seq[j].Root < 0 || (Seq[j].Root == C.Root && Seq[j].Quality == C.Quality))) --j;
+		if (j < 0) continue;
+		const FChord& P = Seq[j];
+		const int T = C.Key.Tonic, D = Mod12(C.Root - T), Pd = Mod12(P.Root - T);
+		const double Beat = BeatOf(M[C.Bar]);
+		if (C.Beat - (P.Beat + P.Length) > 2 * Beat) continue;
+		const bool bFive = Pd == 7 && (P.Quality == Maj || P.Quality == Dom7), bSeven = Pd == 11 && (P.Quality == Dim || P.Quality == HDim7 || P.Quality == Dim7);
+		FClose X;
+		double S;
+		if (D == 0 && (C.Quality == Maj || C.Quality == Min) && (bFive || bSeven) && C.Inversion < 2)
+		{
+			if (C.Inversion) { X.Kind = FClose::Evaded; S = .1; }
+			else if (bFive && P.Inversion == 0 && (C.Top < 0 || C.Top == T)) { X.Kind = FClose::Perfect; S = .3; }
+			else { X.Kind = FClose::Imperfect; S = .2; }
+		}
+		else if (D == 0 && Pd == 5 && C.Inversion == 0 && P.Inversion == 0 && (C.Quality == Maj || C.Quality == Min)) { X.Kind = FClose::Plagal; S = .1; }
+		else if (bFive && P.Inversion == 0 && ((D == 9 && !C.Key.bMinor && C.Quality == Min) || (D == 8 && C.Key.bMinor && C.Quality == Maj))) { X.Kind = FClose::Deceptive; S = .25; }
+		else if (D == 7 && C.Inversion == 0 && !bSeven && (C.Quality == Maj || C.Quality == Dom7) && C.Roman.find('/') == std::string::npos) { X.Kind = FClose::Half; S = C.Quality == Maj ? .05 : 0; }
+		else continue;
+		// What the notes do at the arrival.
+		const FMeasure& Bar = M[C.Bar];
+		const double End = std::min(C.Beat + std::max(C.Length, Beat), C.Beat + Bar.Length);
+		const auto First = std::lower_bound(Line.begin(), Line.end(), C.Beat - Eps, [](const FLine& L, double B) { return L.Tone->On < B; });
+		std::vector<double> Waits;
+		for (auto L = First; L != Line.begin() && std::prev(L)->Tone->On > C.Beat - 4 * Bar.Length; ) { --L; Waits.push_back(L->Wait); }
+		for (auto L = First; L != Line.end() && L->Tone->On < C.Beat + 4 * Bar.Length; ++L) Waits.push_back(L->Wait);
+		std::sort(Waits.begin(), Waits.end());
+		const double Usual = Waits.empty() ? 1. : std::max(.05, Waits[Waits.size() / 2]);
+		double Rest = First == Line.end() ? Beat : 0, Long = 0;
+		for (auto L = First; L != Line.end() && L->Tone->On < End - Eps; ++L)
+		{
+			Rest = std::max(Rest, L->Wait - L->Tone->Dur);
+			Long = std::max(Long, L->Wait / Usual);
+		}
+		if (First != Line.end() && First->Tone->On > C.Beat + Eps && First != Line.begin() && std::prev(First)->Tone->End() < C.Beat + Eps) Rest = std::max(Rest, First->Tone->On - C.Beat);
+		S += .3 * Clamp01(Rest / Beat) + (Long > 1.01 ? .3 * Clamp01(std::log2(Long) / 1.5) : Rest < .25 * Beat ? -.15 : 0);
+		const auto Attack = Attacks.upper_bound(std::llround(C.Beat * Grid));
+		if (Attack == Attacks.end() || double(*Attack) / Grid - C.Beat > 1.5 * Beat) S += .1;
+		const auto& Span = Spans[SectionOf[C.Bar]];
+		const bool bPickup = M[Span.first].HasMeter() && M[Span.first].Length < 4. * M[Span.first].Num / M[Span.first].Den - Eps;
+		const int Counted = C.Bar - Span.first - (bPickup ? 1 : 0) + 1;
+		const bool bLastBar = C.Bar == Span.second - 1 || (C.Bar == Span.second - 2 && C.Beat + C.Length > M[Span.second - 1].Start + Eps);
+		if (std::abs(C.Beat - Bar.Start) < Eps) S += .12;
+		const bool bCloses = C.Beat + C.Length > Bar.Start + Bar.Length - Eps;          // nothing else follows in its bar
+		if (bCloses && Counted > 0 && Counted % 4 == 0) S += .1;
+		if (bLastBar) S += .35;
+		const int Begins = Span.first + (bPickup ? 1 : 0);
+		const auto Again = [&](int b) { return b > Begins && b < Span.second && Opening[Begins].size() > 2 && Opening[b] == Opening[Begins]; };
+		if (bCloses && Again(C.Bar + 1)) S += Long <= 1.01 && Rest < .25 * Beat ? .65 : .5;       // then it may run on without a breath
+		if (Again(C.Bar)) S -= .4;                                                       // it opens the next phrase
+		X.Dominant = X.Prepare = X.Kind == FClose::Half ? i : j;
+		int k = X.Dominant - 1;
+		if (k >= 0 && Seq[k].bCadential64) { X.Dominant = X.Prepare = k; --k; S += .12; }
+		if (k >= 0 && Seq[k].Root >= 0 && Seq[k].Key == C.Key && Seq[k].Function == "predominant") { X.Prepare = k; if (X.Dominant == j || X.Kind == FClose::Half) S += .12; }
+		X.Beat = C.Beat; X.Chord = i;
+		float InKey = KeySure[C.Bar];
+		for (int b : {C.Bar - 1, C.Bar + 1}) if (b >= 0 && b < int(M.size()) && Local[b] == C.Key) InKey = std::max(InKey, KeySure[b]);      // a half close sounds like the key it stops on
+		X.Sure = float(Clamp01(S) * InKey * std::sqrt(double(C.Sure) * P.Sure));
+		X.Weight = float(Clamp01(.5 + (bLastBar ? .3 : 0) + (X.Kind == FClose::Perfect ? .2 : 0)));
+		if (X.Sure >= .3f) Found.push_back(X);
+	}
+	// Of several within a bar only the clearest is the close.
+	std::vector<FClose> Out;
+	for (const FClose& X : Found)
+	{
+		if (!Out.empty() && X.Beat - Out.back().Beat < M[Seq[X.Chord].Bar].Length - Eps)
+		{
+			if (X.Sure > Out.back().Sure) Out.back() = X;
+			continue;
+		}
+		Out.push_back(X);
+	}
+	return Out;
+}
+
+std::vector<FHeard> RolesOf(const std::vector<FTone>& Tones, const std::vector<FChord>& Seq)
+{
+	std::vector<FHeard> Out;
+	const auto At = [&](double Time) -> const FChord*
+	{
+		auto It = std::upper_bound(Seq.begin(), Seq.end(), Time + Eps, [](double T, const FChord& C) { return T < C.Beat; });
+		if (It == Seq.begin()) return nullptr;
+		--It;
+		return It->Beat - Eps <= Time && Time < It->Beat + It->Length - Eps ? &*It : nullptr;
+	};
+	const auto Step = [](const FTone* A, const FTone* B) { return A && B && std::abs(A->Pitch - B->Pitch) >= 1 && std::abs(A->Pitch - B->Pitch) <= 2; };
+	for (int Staff = 0; Staff < 2; ++Staff)
+	{
+		std::vector<const FTone*> Mine;
+		for (const FTone& T : Tones) if (T.Staff == Staff) Mine.push_back(&T);
+		std::stable_sort(Mine.begin(), Mine.end(), [](const FTone* A, const FTone* B) { return A->On != B->On ? A->On < B->On : A->Pitch < B->Pitch; });
+		std::map<long long, std::vector<const FTone*>> By;
+		for (const FTone* T : Mine) By[std::llround(T->On * Grid)].push_back(T);
+		for (const FTone* T : Mine)
+		{
+			ERole Role = ERole::Unexplained;
+			const FChord* C = At(T->On);
+			const int Above = C && C->Root >= 0 ? Mod12(T->Pitch - C->Root) : 0;
+			const auto In = [](const FChord* Q, int Pitch) { const auto& I = Qualities[Q->Quality].Tones; return std::find(I.begin(), I.end(), Mod12(Pitch - Q->Root)) != I.end(); };
+			const auto Extended = [&] { for (const auto& [E, Name] : ExtensionNames) if (E == Above && std::find(C->Extensions.begin(), C->Extensions.end(), Name) != C->Extensions.end()) return true; return false; };
+			if (!C || C->Root < 0 || In(C, T->Pitch)) Role = ERole::Chord;
+			else if (Extended()) Role = ERole::Extension;
+			else
+			{
+				const auto Here = By.find(std::llround(T->On * Grid));
+				const auto Nearest = [&](const std::vector<const FTone*>& From) { const FTone* B = nullptr; for (const FTone* X : From) if (!B || std::abs(X->Pitch - T->Pitch) < std::abs(B->Pitch - T->Pitch)) B = X; return B; };
+				const FTone* P = Here == By.begin() ? nullptr : Nearest(std::prev(Here)->second);
+				const FTone* N = std::next(Here) == By.end() ? nullptr : Nearest(std::next(Here)->second);
+				const FChord* Then = N ? At(N->On) : nullptr;
+				const bool bHeld = P && P->Pitch == T->Pitch && std::abs(P->End() - T->On) < Eps, bStrong = std::abs(T->On - C->Beat) < Eps;
+				if (bHeld && Step(T, N)) Role = N->Pitch < T->Pitch ? ERole::Suspension : ERole::Retardation;
+				else if (Step(P, T) && Step(T, N) && (T->Pitch - P->Pitch) * (N->Pitch - T->Pitch) > 0) Role = ERole::Passing;
+				else if (Step(P, T) && N && N->Pitch == P->Pitch) Role = ERole::Neighbor;
+				else if (P && std::abs(T->Pitch - P->Pitch) > 2 && Step(T, N) && bStrong) Role = ERole::Appoggiatura;
+				else if (Step(P, T) && N && std::abs(N->Pitch - T->Pitch) > 2 && (T->Pitch - P->Pitch) * (N->Pitch - T->Pitch) < 0) Role = ERole::Escape;
+				else if (Then && Then != C && Then->Root >= 0 && In(Then, T->Pitch) && N->Pitch == T->Pitch) Role = ERole::Anticipation;
+				else if (Step(T, N) && !P) Role = ERole::Appoggiatura;
+				else if (Step(P, T) || Step(T, N)) Role = ERole::Incomplete;
+			}
+			Out.push_back({T->On, T->Pitch, T->Staff, Role});
+		}
+	}
+	return Out;
+}
+}
+
+const char* const CloseNames[] = {"PAC", "IAC", "HC", "DC", "PC", "EC"};
+const char* const RoleNames[] = {"chord", "extension", "suspension", "retardation", "passing", "neighbor", "appoggiatura", "escape", "anticipation", "incomplete neighbor", "unexplained"};
 
 std::string KeyName(const FKey& Key)
 {
@@ -721,10 +959,8 @@ std::string FChord::Numeral() const
 	return Slash == std::string::npos ? Roman + Figure : Roman.substr(0, Slash) + Figure + Roman.substr(Slash);
 }
 
-FAnalysis Analyse(const std::vector<FSheetNote>& Sheet, const std::vector<FBar>& Bars)
+static std::vector<FMeasure> MeasuresOf(const std::vector<FBar>& Bars)
 {
-	FAnalysis A;
-	if (Bars.empty()) return A;
 	std::vector<FMeasure> M;
 	int Num = 0, Den = 0;
 	for (size_t i = 0; i < Bars.size(); ++i)
@@ -743,18 +979,56 @@ FAnalysis Analyse(const std::vector<FSheetNote>& Sheet, const std::vector<FBar>&
 	// A time signature printed again, as at the head of a variation, starts a new section.
 	for (size_t i = 1; i < Bars.size(); ++i)
 		if (Bars[i].Sign != FBar::NoSign && M[i - 1].Line == Plain) M[i - 1].Line = DoubleLine;
+	return M;
+}
+
+static FAnalysis Judge(const std::vector<FTone>& Tones, const std::vector<FMeasure>& M, bool bFine)
+{
+	FAnalysis A;
+	A.Sections = SectionsOf(M);
+	A.Keys = Keys(Tones, M);
+	A.Chords = Chords(Tones, M, A.Keys, bFine);
+	Cadences(A.Chords, M, A.Sections);
+	A.KeySure = KeyCertainty(Tones, M, A.Keys);
+	Certainty(A.Chords, Tones, M, A.Keys, A.Sections);
+	A.Closes = ClosesOf(A.Chords, Tones, M, A.Sections, A.Keys, A.KeySure);
+	A.Heard = RolesOf(Tones, A.Chords);
+	return A;
+}
+
+int ChordAt(const FAnalysis& A, double Beat)
+{
+	const auto It = std::upper_bound(A.Chords.begin(), A.Chords.end(), Beat + 1e-4, [](double B, const FChord& C) { return B < C.Beat; });
+	return int(It - A.Chords.begin()) - 1;
+}
+
+static int BarAt(const std::vector<FBar>& Bars, int Known, double Beat)
+{
+	if (Known >= 0 && Known < int(Bars.size())) return Known;
+	const auto It = std::upper_bound(Bars.begin(), Bars.end(), Beat + 1e-4, [](double B, const FBar& X) { return B < X.Beat; });
+	return std::max(0, int(It - Bars.begin()) - 1);
+}
+
+FAnalysis Analyse(const std::vector<FNote>& Notes, const std::vector<FBar>& Bars)
+{
+	if (Bars.empty()) return {};
+	std::vector<FTone> Tones;
+	for (const FNote& N : Notes)
+		if (!(N.Marks & Grace) && N.Pitch >= 0 && N.Length > 0)
+			Tones.push_back({N.Beat, N.Length, N.Pitch, std::min(1, std::max(0, N.Staff)), BarAt(Bars, -1, N.Beat)});
+	std::stable_sort(Tones.begin(), Tones.end(), [](const FTone& X, const FTone& Y) { return X.On < Y.On; });
+	return Judge(Tones, MeasuresOf(Bars), true);
+}
+
+FAnalysis Analyse(const std::vector<FSheetNote>& Sheet, const std::vector<FBar>& Bars)
+{
+	if (Bars.empty()) return {};
+	const std::vector<FMeasure> M = MeasuresOf(Bars);
 	// Sounding notes: rests and grace notes left out, ties joined.
 	std::vector<FTone> Tones;
 	std::vector<const FSheetNote*> Order;
 	for (const FSheetNote& N : Sheet) if (!N.bRest && !N.bGrace) Order.push_back(&N);
 	std::stable_sort(Order.begin(), Order.end(), [](const FSheetNote* X, const FSheetNote* Y) { return X->Beat < Y->Beat; });
-	const auto BarOf = [&](const FSheetNote& N)
-	{
-		if (N.Bar >= 0 && N.Bar < int(Bars.size())) return N.Bar;
-		int k = 0;
-		while (k + 1 < int(Bars.size()) && Bars[k + 1].Beat <= N.Beat + 1e-4) ++k;
-		return k;
-	};
 	for (const FSheetNote* N : Order)
 	{
 		if (N->bContinued)
@@ -765,13 +1039,10 @@ FAnalysis Analyse(const std::vector<FSheetNote>& Sheet, const std::vector<FBar>&
 			if (From) { From->Dur += N->Length; continue; }
 		}
 		FTone T;
-		T.On = N->Beat; T.Dur = N->Length; T.Pitch = N->Pitch; T.Staff = std::min(1, std::max(0, N->Staff)); T.Bar = BarOf(*N);
+		T.On = N->Beat; T.Dur = N->Length; T.Pitch = N->Pitch; T.Staff = std::min(1, std::max(0, N->Staff)); T.Bar = BarAt(Bars, N->Bar, N->Beat);
 		Tones.push_back(T);
 	}
-	A.Sections = SectionsOf(M);
-	A.Keys = Keys(Tones, M);
-	A.Chords = Chords(Tones, M, A.Keys);
-	Cadences(A.Chords, M, A.Sections);
+	FAnalysis A = Judge(Tones, M, false);
 	A.Figurations = Figurations(Tones, M, A.Sections);
 	A.Hemiolas = Hemiolas(Tones, M, A.Chords, A.Sections);
 	return A;

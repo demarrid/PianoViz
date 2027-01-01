@@ -1,7 +1,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <atomic>
 #include <chrono>
-#include <deque>
+#include <array>
 #include <fstream>
 #include <filesystem>
 #include <iostream>
@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 #include "Sound.h"
 using namespace juce;
 
@@ -47,16 +48,57 @@ public:
 };
 
 // Live notes sound at once. Playback arrives early and waits for its exact sample.
+// The thread that reads the pipe writes orders into a ring and the audio callback carries them out. Neither waits for the other,
+// and the callback takes no lock and no memory.
 class Player final : public AudioIODeviceCallback {
-    struct Event {int64 sample; MidiMessage message;};
+    struct Order {enum Kind:uint8 {Now,Add,Start,Cut,Stop} kind=Now; uint8 data[3]{}; uint8 size=3; double time=0;};
+    struct Event {int64 sample; uint8 data[3]; uint8 size;};
+    static constexpr uint32_t Room=1<<16;
     AudioPluginInstance& synth;
-    CriticalSection lock;
-    std::deque<Event> queue;
-    std::vector<MidiMessage> live;
+    std::vector<Order> ring=std::vector<Order>(Room);
+    std::atomic<uint32_t> written{0}, read{0};
+    std::vector<Event> queue=std::vector<Event>(Room*4);        // in the order of their samples, from first to last
+    size_t first=0, last=0;
     AudioBuffer<float> buffer;
     MidiBuffer midi;
     int64 clock=0, origin=0;
     double rate=48000;
+    void give(Order order) {
+        const uint32_t at=written.load(std::memory_order_relaxed);
+        // Full only if no sound card has asked for anything in a long time. Then there is nobody to play it to.
+        for(int wait=0;at-read.load(std::memory_order_acquire)>=Room;++wait) {if(wait>50) return; std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+        ring[at%Room]=order;
+        written.store(at+1,std::memory_order_release);
+    }
+    void give(Order::Kind kind,double time,const MidiMessage* m=nullptr) {
+        Order o; o.kind=kind; o.time=time;
+        if(m) {if(m->getRawDataSize()>3) return; o.size=(uint8)m->getRawDataSize(); std::copy_n(m->getRawData(),o.size,o.data);}
+        give(o);
+    }
+    void place(int64 at,const Order& o) {
+        if(last==queue.size()) {
+            if(!first) return;
+            std::move(queue.begin()+(ptrdiff_t)first,queue.begin()+(ptrdiff_t)last,queue.begin()); last-=first; first=0;
+        }
+        size_t k=last++;
+        for(;k>first && queue[k-1].sample>at;--k) queue[k]=queue[k-1];
+        queue[k]={at,{o.data[0],o.data[1],o.data[2]},o.size};
+    }
+    void carryOut() {
+        uint32_t at=read.load(std::memory_order_relaxed);
+        const uint32_t end=written.load(std::memory_order_acquire);
+        for(;at!=end;++at) {
+            const Order& o=ring[at%Room];
+            switch(o.kind) {
+            case Order::Now: midi.addEvent(o.data,o.size,0); break;
+            case Order::Add: place(origin+std::llround(o.time*rate),o); break;
+            case Order::Start: first=last=0; origin=clock+int64(o.time*rate); break;
+            case Order::Cut: {const int64 from=origin+std::llround(o.time*rate); while(last>first && queue[last-1].sample>=from) --last; break;}
+            case Order::Stop: first=last=0; break;
+            }
+        }
+        read.store(at,std::memory_order_release);
+    }
 public:
     std::atomic<float> volume{.25f};
     std::atomic<bool> click{false};
@@ -64,50 +106,27 @@ public:
     double clickAge=1;
     explicit Player(AudioPluginInstance& s):synth(s) {}
     void audioDeviceAboutToStart(AudioIODevice* d) override {prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());}
-    void prepare(double r,int n) {
-        const ScopedLock hold(lock);
+    void prepare(double r,int n) {                       // before the first callback, or between two devices
         rate=r;
         synth.releaseResources();
         synth.setPlayConfigDetails(0,2,rate,n);
         synth.prepareToPlay(rate,n);
-        buffer.setSize(2,n); midi.ensureSize(8192);
+        buffer.setSize(2,n); midi.ensureSize(1<<16);
     }
     void audioDeviceStopped() override {}
-    void now(const MidiMessage& m) {const ScopedLock hold(lock); live.push_back(m);}
-    void start(double lead) {const ScopedLock hold(lock); queue.clear(); origin=clock+int64(lead*rate);}
-    void cut(double time) {
-        const ScopedLock hold(lock);
-        const int64 at=origin+std::llround(time*rate);
-        while(!queue.empty() && queue.back().sample>=at) queue.pop_back();
-    }
-    void add(double time,const MidiMessage& m) {
-        const ScopedLock hold(lock);
-        const int64 at=origin+std::llround(time*rate);
-        auto place=queue.end();
-        while(place!=queue.begin() && std::prev(place)->sample>at) --place;
-        queue.insert(place,{at,m});
-    }
+    void now(const MidiMessage& m) {give(Order::Now,0,&m);}
+    void start(double lead) {give(Order::Start,lead);}
+    void cut(double time) {give(Order::Cut,time);}
+    void add(double time,const MidiMessage& m) {give(Order::Add,time,&m);}
     void stop() {
-        const ScopedLock hold(lock);
-        queue.clear();
-        for(int c=1;c<=16;++c) {
-            live.push_back(MidiMessage::controllerEvent(c,123,0));
-            live.push_back(MidiMessage::controllerEvent(c,121,0));
-            live.push_back(MidiMessage::controllerEvent(c,119,0));
-        }
+        give(Order::Stop,0);
+        for(int c=1;c<=16;++c) for(const int cc:{123,121,119}) now(MidiMessage::controllerEvent(c,cc,0));
     }
     void audioDeviceIOCallbackWithContext(const float* const*,int,float* const* out,int channels,int n,const AudioIODeviceCallbackContext&) override {
         midi.clear();
-        {
-            const ScopedLock hold(lock);
-            for(auto& m:live) midi.addEvent(m,0);
-            live.clear();
-            while(!queue.empty() && queue.front().sample<clock+n) {
-                midi.addEvent(queue.front().message,(int)jlimit<int64>(0,n-1,queue.front().sample-clock));
-                queue.pop_front();
-            }
-            clock+=n;
-        }
+        carryOut();
+        for(;first<last && queue[first].sample<clock+n;++first) midi.addEvent(queue[first].data,queue[first].size,(int)jlimit<int64>(0,n-1,queue[first].sample-clock));
+        clock+=n;
         buffer.setSize(2,n,false,false,true);
         buffer.clear();
         synth.processBlock(buffer,midi);

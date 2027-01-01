@@ -32,7 +32,9 @@ Nothing in either implementation reads a piece name, a reference or a bar number
 
 **Cadences.** Where a phrase closes: the last bar of a section, the bar before a repeat, and every fourth bar of sections that move in four-bar phrases. V–I in root position with the tonic on top is PAC, otherwise IAC. Ending on V is HC, V–vi DC, IV–I PC.
 
-**Non-chord tones** (Python only for now): passing, neighbour, suspension, retardation, appoggiatura, escape, anticipation, incomplete neighbour, and unexplained.
+**Closes, certainty and tension.** What the performer needs besides labels, also in both languages: how sure a key and a chord are, how much a chord wants to go on, and where phrases close when the notes are asked instead of the bar count. [How harmony shapes a performance](../../../docs/playing-harmony.md) says how they are judged. The labels above do not depend on them.
+
+**Non-chord tones**: passing, neighbour, suspension, retardation, appoggiatura, escape, anticipation, incomplete neighbour, and unexplained.
 
 **Sections.** A new one after a double or final bar line, where the meter or key signature changes, and where a time signature is printed again, as at the head of a variation.
 
@@ -79,7 +81,7 @@ python test_beam_groups.py        # 6 checks of groups under repeated beams
 python test_reflow.py             # 10 checks of the game's engraver and the PDF export
 python test_soundness.py
 python test_exact_bars.py
-python harmony_parity.py          # C++ against Python, 19 passages, 0 differences
+python harmony_parity.py          # C++ against Python, 44 passages, 0 differences
 python test_clock.py              # the Clock reader's own 62 tests
 ```
 

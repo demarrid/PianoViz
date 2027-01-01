@@ -1,4 +1,5 @@
 #include "Parsing/SheetMusicParser.h"
+#include "Performance/Strokes.h"
 #include "Parsing/RhythmDecoder.h"
 #include "Parsing/RhythmRepair.h"
 
@@ -1328,6 +1329,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 
 	TArray<TInBar<Performer::FNote>> Notes;
 	TArray<uint8> Ties;                       // 1 starts, 2 stops
+	TArray<double> PrintedAt;                 // per note, its place across the page, or -1
 	TArray<TInBar<Performer::FSheetNote>> Sheet;
 	TArray<int32> SheetChord;                 // like ChordOf
 	TArray<FIntVector> Unprinted;              // rests the file hides: part, bar, staff
@@ -1454,7 +1456,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 			float MeasureEnd = CurrentBeat;
 			float ChordStart = CurrentBeat;
 			int32 ChordArpeggio = 0;
-			TArray<int32> PendingGrace;
+			int32 GraceCount = 0;                 // small notes of this bar so far. Turned around below, when every beat is known
 			int32 ChordIndex = INDEX_NONE;
 			TMap<int32, int32> OpenBeams;
 			TMap<int32, double> VoiceEnds;
@@ -1898,7 +1900,18 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 							Note.Part   = PartIndex;
 							if (Performer::IsKeyboard(Written.Programs[PartIndex]) && Child->FindChildNode(TEXT("staff")))
 								Note.Hand = FMath::Min(StaffNumber, 1);
-							if (bGrace) Note.Marks |= Performer::Grace;
+							if (bGrace)
+							{
+								Note.Marks |= Performer::Grace;
+								const FXmlNode* Small = Child->FindChildNode(TEXT("grace"));
+								const auto Share = [Small](const TCHAR* Which) { const FString Percent = Small->GetAttribute(Which); return Percent.IsEmpty() ? -1.f : FMath::Clamp(FCString::Atof(*Percent) / 100.f, 0.f, 1.f); };
+								// The readers of scanned pages do not tell a stroke through the stem, so there its absence says nothing.
+								Note.Slash = Printed.bSlash ? 1 : bRecognized ? -1 : 0;
+								if (Printed.Type >= 0) Note.GraceValue = 4.f / (1 << Printed.Type) * (Printed.Dots ? 1.5f : 1.f);
+								Note.StealBefore = Share(TEXT("steal-time-previous"));
+								Note.StealAfter = Share(TEXT("steal-time-following"));
+								Note.MakeTime = FMath::Max(0.f, FCString::Atof(*Small->GetAttribute(TEXT("make-time"))) / FMath::Max(1, Divisions));
+							}
 							uint8 Tie = 0;
 							for (const FXmlNode* Item : Child->GetChildrenNodes())
 							{
@@ -1997,6 +2010,8 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 							const int32 Added = Notes.Add({Note, MeasureIndex});
 							if (!bIsChord) { FirstOfChord = Added; FirstOnSheet = Sheet.Num(); }
 							Ties.Add(Tie);
+							const FString& Across = Child->GetAttribute(TEXT("default-x"));
+							PrintedAt.Add(Across.IsEmpty() ? -1. : FCString::Atod(*Across));
 							ChordOf.Add(ChordIndex);
 							Printed.Pitch = MidiNote;
 							Printed.Step = FMath::Max(0, FString(TEXT("CDEFGAB")).Find(Step.TrimStartAndEnd().ToUpper()));
@@ -2007,13 +2022,7 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 							Printed.Marks |= Note.Marks & ~uint32(Performer::Grace);
 							Sheet.Add({Printed, MeasureIndex});
 							SheetChord.Add(ChordIndex);
-							if (bGrace)
-							{
-								if (!bIsChord) for (int32 Earlier : PendingGrace) ++Notes[Earlier].Item.GraceOrder;
-								Notes[Added].Item.GraceOrder = 1;
-								PendingGrace.Add(Added);
-							}
-							else PendingGrace.Reset();
+							if (bGrace) Notes[Added].Item.GraceOrder = bIsChord && GraceCount ? GraceCount : ++GraceCount;
 						}
 					}
 
@@ -2114,6 +2123,17 @@ FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, 
 		for (auto& Entry : From) { Entry.Item.Beat += BarStart[Entry.Bar]; To.push_back(Entry.Item); }
 	};
 	for (auto& Note : Notes) Note.Item.Beat += BarStart[Note.Bar];
+	{
+		// Small notes count from their main note backward, each voice for itself.
+		// Where one row passes from hand to hand, both staves are counted together.
+		std::vector<Performer::FNote> Small;
+		std::vector<double> Across;
+		for (int32 i = 0; i < Notes.Num(); ++i) if (Notes[i].Item.Marks & Performer::Grace) { Small.push_back(Notes[i].Item); Across.push_back(PrintedAt[i]); }
+		Performer::ShareGraces(Small, Across);
+		Performer::NumberGraces(Small);
+		size_t Next = 0;
+		for (auto& Note : Notes) if (Note.Item.Marks & Performer::Grace) { Note.Item.GraceOrder = Small[Next].GraceOrder; Note.Item.bGraceShared = Small[Next++].bGraceShared; }
+	}
 	Place(Dynamics, Written.Dynamics);
 	Place(Pedals, Written.Pedals);
 	Place(Tempos, Written.Tempos);

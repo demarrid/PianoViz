@@ -9,6 +9,7 @@ Plain Python and numpy. Times are in quarter notes from the start of the piece. 
 a reference or a bar number: every conclusion comes from the notes, the bar lines and the signatures.
 See THEORY.md for the design and MusicTheoryPrompt.md for the brief.
 """
+import bisect, math
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 import numpy as np
@@ -157,6 +158,8 @@ class Chord:
     tags: tuple = ()                          # cadential64, borrowed, neapolitan, augmented sixth
     fit: float = 0.
     fifth: bool = True                        # the fifth above the root sounds
+    sure: float = 0.                          # how well the notes say this chord and no other
+    tension: float = 0.                       # 0 at rest on the tonic, 1 where it most wants to go on
 
     @property
     def symbol(self):
@@ -219,7 +222,7 @@ DIATONIC = {
 }
 
 
-def label(w, bass, key):
+def label(w, bass, key, skip=-1):
     """Best (score, root, quality) for a salience vector. Chord tones count for, others against, missing thirds
     and sevenths that are not there make a label impossible, and diatonic chords win ties."""
     W = w.sum()
@@ -227,6 +230,8 @@ def label(w, bass, key):
         return None
     best = None
     for root in range(12):
+        if root == skip:                                                  # to find the next best reading
+            continue
         for q, (tones, need) in QUALITY.items():
             pcs = {(root+i) % 12 for i in tones}
             if any(w[(root+i) % 12] < .08*W for i in need if i):          # a third or seventh has to be heard
@@ -251,7 +256,7 @@ def label(w, bass, key):
                 s += .1*W
             if best is None or s > best[0]:
                 best = (s, root, q)
-    if best is None:                                                     # an open fifth or a single line
+    if best is None and skip < 0:                                        # an open fifth or a single line
         root = bass if bass >= 0 else int(w.argmax())
         t, mode = key
         q = 'min' if (mode == 'minor' and (root-t) % 12 in (0, 5)) or (mode == 'major' and (root-t) % 12 in (2, 4, 9)) else 'maj'
@@ -265,9 +270,10 @@ def label(w, bass, key):
 CHANGE, OFFBEAT, SPAN = .3, .25, 4
 
 
-def chords(tones, measures, local=None):
+def chords(tones, measures, local=None, fine=False):
     """Harmony as a sequence of spans. Each bar is cut at its beats; a dynamic program chooses which consecutive beats
-    share one chord, so a broken chord over a whole bar is one chord and a new harmony on every beat is several."""
+    share one chord, so a broken chord over a whole bar is one chord and a new harmony on every beat is several.
+    fine: in compound time a beat may be cut in three, at the usual price of a change, because a cadence often fits into one."""
     local = local or keys(tones, measures)
     by_bar = defaultdict(list)
     for t in tones:
@@ -275,7 +281,8 @@ def chords(tones, measures, local=None):
     out = []
     for i, m in enumerate(measures):
         beat = beat_of(m)
-        cuts = list(np.arange(m.start, m.start+m.length-EPS, beat)) + [m.start+m.length]
+        parts = 3 if fine and abs(beat-1.5) < EPS else 1
+        cuts = [m.start+k*beat/parts for k in range(int(math.ceil((m.length-EPS)*parts/beat)))] + [m.start+m.length]
         near = by_bar[i] + [t for t in by_bar[i-1] if t.end > m.start+EPS]
         n = len(cuts)-1
         if n <= 0:
@@ -284,12 +291,12 @@ def chords(tones, measures, local=None):
         back = [None]*(n+1)
         cache = {}
         for j in range(1, n+1):
-            for k in range(max(0, j-SPAN), j):
+            for k in range(max(0, j-SPAN*parts), j):
                 a, b = cuts[k], cuts[j]
                 w, bass = salience(near, a, b)
                 lab = label(w, bass, local[i])
                 score = lab[0] if lab else 0.
-                cost = best[k] - score + CHANGE*beat + (OFFBEAT*beat if k % 2 else 0)
+                cost = best[k] - score + CHANGE*beat + (.12*beat if k % parts else OFFBEAT*beat if k//parts % 2 else 0)
                 if cost < best[j]:
                     best[j], back[j] = cost, k
                     cache[k, j] = (lab, bass, w)
@@ -618,6 +625,194 @@ def cadences(seq, measures, spans):
     return seq
 
 
+# ------------------------------------------------------------------------------------ certainty, tension, closes
+
+def clamp01(x):
+    return min(1., max(0., float(x)))
+
+
+def key_certainty(tones, measures, local):
+    """Of every bar, how much better its key fits the bars around than any other key does."""
+    n = len(measures)
+    pcs = np.zeros((n, 12))
+    for t in tones:
+        if 0 <= t.bar < n:
+            pcs[t.bar, t.pitch % 12] += t.dur*(1.5 if t.staff == 1 else 1.)
+    out = []
+    for i in range(n):
+        c = profile(pcs[max(0, i-2):i+3].sum(0))
+        if c is None:
+            out.append(0.)
+            continue
+        own = KEYS.index(local[i])
+        rival = max(c[k]-(.1 if related(KEYS[k], local[i]) == 1 else 0) for k in range(len(KEYS)) if k != own)      # neighbours share most of their notes
+        out.append(clamp01(.75+2*(c[own]-rival))*clamp01((c[own]-.45)/.35))
+    return out
+
+
+def tension(c, home):
+    """How much a chord wants to go on, from its place in the key and how far that key is from home."""
+    d = (c.root-c.key[0]) % 12
+    plain = diatonic(c.root, c.quality, c.key)
+    if 'cadential64' in c.tags:
+        t = .6
+    elif '/' in c.roman:
+        t = .7
+    elif c.function == 'predominant' and not plain:                      # augmented sixths and the Neapolitan
+        t = .7
+    elif d == 0:
+        t = (0, .15, .35, .35)[c.inversion]
+    elif d == 7:
+        t = .75 if c.quality == 'dom7' else .62
+    elif d == 11:
+        t = .75
+    elif not plain:
+        t = .55
+    elif d in (5, 2):
+        t = .42
+    elif d in (9, 8, 4, 3):
+        t = .25
+    else:
+        t = .4
+    return clamp01(t+(.05 if d == 7 and c.inversion else 0)+.04*min(2, len(c.extensions))+.08*related(home, c.key))
+
+
+def certainty(seq, tones, measures, local, spans):
+    by_bar = defaultdict(list)
+    for t in tones:
+        by_bar[t.bar].append(t)
+    home = {}
+    for a, b in spans:
+        most = max(local[a:b], key=lambda k: (local[a:b].count(k), -local[a:b].index(k)))
+        home.update({i: most for i in range(a, b)})
+    for c in seq:
+        if c.root < 0:
+            continue
+        near = [t for i in range(c.bar-1, len(measures)) if i <= c.bar or measures[i].start < c.end-EPS for t in by_bar[i]]
+        w, bass = salience(near, c.start, c.end)
+        W = w.sum()
+        if W <= EPS:
+            continue
+        inside = sum(w[(c.root+i) % 12] for i in QUALITY[c.quality][0])
+        own = (inside-1.1*(W-inside))/W+(.1 if diatonic(c.root, c.quality, c.key) else 0)+(.15 if c.bass == c.root else .04)
+        other = label(w, bass, c.key, c.root)
+        c.sure = clamp01(.25+.65*own)*clamp01(.5+(own-(other[0]/W if other else -1)))
+        c.tension = tension(c, home[c.bar])
+
+
+@dataclass
+class Close:
+    """Where a phrase closes, or turns away from closing. PAC, IAC, HC, DC, PC, or EC for a cadence evaded."""
+    kind: str
+    chord: int                                # the arrival
+    dominant: int                             # where its dominant begins, and what prepares that
+    prepare: int
+    sure: float
+    weight: float
+
+
+def closes(seq, tones, measures, spans, local, key_sure):
+    """Judged from the harmony together with what the notes do: a long last note, silence, the bar, the end of a section."""
+    upper = any(t.staff == 0 for t in tones)
+    top = {}
+    for t in tones:
+        if not upper or t.staff == 0:
+            g = round(t.on*GRID)
+            if g not in top or t.pitch > top[g].pitch:
+                top[g] = t
+    attacks = sorted({round(t.on*GRID) for t in tones})
+    row = [top[g] for g in sorted(top)]
+    wait = [b.on-a.on for a, b in zip(row, row[1:])]+[row[-1].dur if row else 0]
+    ons = [t.on for t in row]
+    opening = defaultdict(list)                                          # a phrase that begins like the section did has one before it that closed
+    for t in row:
+        opening[t.bar].append((round((t.on-measures[t.bar].start)*GRID), t.pitch))
+    section = {i: (a, b) for a, b in spans for i in range(a, b)}
+    found = []
+    for i, c in enumerate(seq):
+        if c.root < 0:
+            continue
+        j = next((j for j in range(i-1, -1, -1) if seq[j].root >= 0 and (seq[j].root, seq[j].quality) != (c.root, c.quality)), None)
+        if j is None:
+            continue
+        p, bar = seq[j], measures[c.bar]
+        t, beat = c.key[0], beat_of(bar)
+        d, pd = (c.root-t) % 12, (p.root-t) % 12
+        if c.start-p.end > 2*beat:
+            continue
+        five, seven = pd == 7 and p.quality in ('maj', 'dom7'), pd == 11 and p.quality in ('dim', 'hdim7', 'dim7')
+        triad = c.quality in ('maj', 'min')
+        if d == 0 and triad and (five or seven) and c.inversion < 2:
+            if c.inversion:
+                kind, s = 'EC', .1
+            elif five and p.inversion == 0 and c.__dict__.get('top', t) == t:
+                kind, s = 'PAC', .3
+            else:
+                kind, s = 'IAC', .2
+        elif d == 0 and pd == 5 and c.inversion == 0 and p.inversion == 0 and triad:
+            kind, s = 'PC', .1
+        elif five and p.inversion == 0 and ((d, c.key[1], c.quality) in ((9, 'major', 'min'), (8, 'minor', 'maj'))):
+            kind, s = 'DC', .25
+        elif d == 7 and c.inversion == 0 and not seven and c.quality in ('maj', 'dom7') and '/' not in c.roman:
+            kind, s = 'HC', .05 if c.quality == 'maj' else 0.
+        else:
+            continue
+        end = min(c.start+max(c.end-c.start, beat), c.start+bar.length)
+        first = bisect.bisect_left(ons, c.start-EPS)
+        waits = []
+        k = first
+        while k > 0 and ons[k-1] > c.start-4*bar.length:
+            k -= 1
+            waits.append(wait[k])
+        k = first
+        while k < len(row) and ons[k] < c.start+4*bar.length:
+            waits.append(wait[k])
+            k += 1
+        usual = max(.05, sorted(waits)[len(waits)//2]) if waits else 1.
+        rest, long = (beat if first == len(row) else 0.), 0.
+        k = first
+        while k < len(row) and ons[k] < end-EPS:
+            rest, long = max(rest, wait[k]-row[k].dur), max(long, wait[k]/usual)
+            k += 1
+        if first < len(row) and ons[first] > c.start+EPS and first and row[first-1].end < c.start+EPS:
+            rest = max(rest, ons[first]-c.start)
+        s += .3*clamp01(rest/beat)+(.3*clamp01(math.log2(long)/1.5) if long > 1.01 else -.15 if rest < .25*beat else 0)
+        k = bisect.bisect_right(attacks, round(c.start*GRID))
+        if k == len(attacks) or attacks[k]/GRID-c.start > 1.5*beat:
+            s += .1
+        a, b = section[c.bar]
+        pickup = measures[a].meter and measures[a].length < 4*measures[a].meter[0]/measures[a].meter[1]-EPS
+        counted = c.bar-a-(1 if pickup else 0)+1
+        ends = c.end > bar.start+bar.length-EPS                            # nothing else follows in its bar
+        last = c.bar == b-1 or c.bar == b-2 and c.end > measures[b-1].start+EPS
+        s += (.12 if abs(c.start-bar.start) < EPS else 0)+(.1 if ends and counted > 0 and counted % 4 == 0 else 0)+(.35 if last else 0)
+        begins = a+(1 if pickup else 0)
+        again = lambda x: begins < x < b and len(opening[begins]) > 2 and opening[x] == opening[begins]
+        s += ((.65 if long <= 1.01 and rest < .25*beat else .5) if ends and again(c.bar+1) else 0)-(.4 if again(c.bar) else 0)
+        dominant = prepare = i if kind == 'HC' else j
+        k = dominant-1
+        if k >= 0 and 'cadential64' in seq[k].tags:
+            dominant = prepare = k
+            k -= 1
+            s += .12
+        if k >= 0 and seq[k].root >= 0 and seq[k].key == c.key and seq[k].function == 'predominant':
+            prepare = k
+            if dominant == j or kind == 'HC':
+                s += .12
+        in_key = max([key_sure[c.bar]]+[key_sure[x] for x in (c.bar-1, c.bar+1) if 0 <= x < len(measures) and local[x] == c.key])      # a half close sounds like the key it stops on
+        sure = clamp01(s)*in_key*math.sqrt(c.sure*p.sure)
+        if sure >= .3:
+            found.append(Close(kind, i, dominant, prepare, sure, clamp01(.5+(.3 if last else 0)+(.2 if kind == 'PAC' else 0))))
+    out = []
+    for x in found:                                                      # of several within a bar only the clearest is the close
+        if out and seq[x.chord].start-seq[out[-1].chord].start < measures[seq[x.chord].bar].length-EPS:
+            if x.sure > out[-1].sure:
+                out[-1] = x
+            continue
+        out.append(x)
+    return out
+
+
 def soprano(seq, tones):
     """The highest note sounding where each chord starts, for telling perfect from imperfect cadences."""
     by_bar = defaultdict(list)
@@ -820,6 +1015,8 @@ class Analysis:
     figurations: list
     hemiolas: list
     cadences: list = field(default_factory=list)
+    key_sure: list = field(default_factory=list)
+    closes: list = field(default_factory=list)
 
 
 def shared_triplets(tones, measures):
@@ -849,14 +1046,17 @@ def shared_triplets(tones, measures):
     return out
 
 
-def analyse(tones, measures):
+def analyse(tones, measures, fine=False):
+    """fine: as the performer hears it. The sheet and the reader keep to whole beats."""
     spans = sections(measures)
     local = keys(tones, measures)
-    seq = chords(tones, measures, local)
+    seq = chords(tones, measures, local, fine)
     soprano(seq, tones)
     cadences(seq, measures, spans)
+    sure = key_certainty(tones, measures, local)
+    certainty(seq, tones, measures, local, spans)
     return Analysis(local, seq, nonchord(tones, seq), spans, figurations(tones, measures, spans)+shared_triplets(tones, measures),
-                    hemiolas(tones, measures, seq, spans), [c for c in seq if c.cadence])
+                    hemiolas(tones, measures, seq, spans), [c for c in seq if c.cadence], sure, closes(seq, tones, measures, spans, local, sure))
 
 
 def to_json(an, measures):

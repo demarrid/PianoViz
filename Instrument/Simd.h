@@ -27,6 +27,12 @@ inline float sum(f256 v) {
     const float32x2_t h = vadd_f32(vget_low_f32(q), vget_high_f32(q));
     return vget_lane_f32(h, 0) + vget_lane_f32(h, 1);
 }
+inline f256 ints8(const int16_t* p) { const int16x8_t v = vld1q_s16(p); return {vcvtq_f32_s32(vmovl_s16(vget_low_s16(v))), vcvtq_f32_s32(vmovl_s16(vget_high_s16(v)))}; }
+/** The sums of the even and of the odd ones. */
+inline void pairs(f256 v, float& x, float& y) {
+    const float32x4_t q = vaddq_f32(v.a, v.b); const float32x2_t h = vadd_f32(vget_low_f32(q), vget_high_f32(q));
+    x = vget_lane_f32(h, 0); y = vget_lane_f32(h, 1);
+}
 /** Numbers too small to hear count as zero. They would slow every sum. */
 inline void dropTiny() {
     uint64_t state;
@@ -50,6 +56,13 @@ inline float sum(f256 v) {
     __m128 q = _mm_add_ps(_mm256_castps256_ps128(v), _mm256_extractf128_ps(v, 1));
     q = _mm_add_ps(q, _mm_movehl_ps(q, q));
     return _mm_cvtss_f32(_mm_add_ss(q, _mm_shuffle_ps(q, q, 1)));
+}
+inline f256 ints8(const int16_t* p) { return _mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p)))); }
+/** The sums of the even and of the odd ones. */
+inline void pairs(f256 v, float& x, float& y) {
+    __m128 q = _mm_add_ps(_mm256_castps256_ps128(v), _mm256_extractf128_ps(v, 1));
+    q = _mm_add_ps(q, _mm_movehl_ps(q, q));
+    x = _mm_cvtss_f32(q); y = _mm_cvtss_f32(_mm_shuffle_ps(q, q, 1));
 }
 /** Numbers too small to hear count as zero. They would slow every sum. */
 inline void dropTiny() { _mm_setcsr(_mm_getcsr() | 0x8040); }

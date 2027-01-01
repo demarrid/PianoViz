@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <vector>
+#include "Voicing.h"
 
 namespace felt {
 // Loaded once, outside processBlock. All voices borrow immutable stereo PCM.
@@ -12,6 +13,18 @@ struct Sample {
     int key = 0, loop = 0;
     float trim = 1;
     std::vector<int16_t> pcm;
+    Voicing voicing{};                // what this recording needs to fit its neighbours. Zero if it is not the one that was measured
+    std::vector<float> loud;          // a tenth of a second each, as loud as it is from there on
+    float at(double pos) const { return loud.empty() ? 1.f : loud[std::min(loud.size()-1, size_t(pos/3200))]; }
+    void weigh() {
+        const int n = frames()/3200+1;
+        loud.assign(size_t(n), 0.f);
+        for (int i = n; i-- > 0;) {
+            double e = 0; int seen = 0;
+            for (int f = i*3200; f < std::min(frames(), (i+1)*3200); f += 5, ++seen) e += double(pcm[2*f])*pcm[2*f]+double(pcm[2*f+1])*pcm[2*f+1];
+            loud[i] = std::max(i+1 < n ? loud[i+1] : 0.f, seen ? float(std::sqrt(e/seen)) : 0.f);
+        }
+    }
     int frames() const { return int(pcm.size()/2) - 1; } // final interpolation guard
 };
 
@@ -50,8 +63,16 @@ public:
                 auto& slot = map[e.program][e.layer][k];
                 if (!slot || std::abs(k-e.key) < std::abs(k-slot->key)) slot = &samples[i];
             }
+            if (e.program) continue;
+            samples[i].weigh();
+            for (const auto& v : voicings) if (v.key == e.key && v.layer == e.layer && v.frames == int(e.frames)) samples[i].voicing = v;
         }
         return true;
+    }
+    const VoicingStep& step(int key) const {
+        const VoicingStep* best = voicingSteps;
+        for (const auto& s : voicingSteps) if (std::abs(s.key-key) < std::abs(best->key-key)) best = &s;
+        return *best;
     }
     const Sample* find(int program, int layer, int key) const {
         const auto* s = map[program][layer][key];
