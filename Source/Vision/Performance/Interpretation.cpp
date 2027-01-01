@@ -463,7 +463,7 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			const double X = ((i + .5) / Steps - R.Start) / std::max(Hair, R.End - R.Start), V = -std::log(R.Ratio) * X * Part(EventAt[i], Markings);
 			if (std::abs(V) > std::abs(Ramped[i])) Ramped[i] = V;
 		}
-	const auto Close = [&](double End, double Length, double Ratio, EKnob K)
+	const auto ShapeEnding = [&](double End, double Length, double Ratio, EKnob K)
 	{
 		for (int i = Cell(std::max(0., End - Length)); i < std::min(Grid, Cell(End)); ++i)
 		{
@@ -476,11 +476,11 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 	const auto BarLength = [&](double Beat) { const auto& B = A.Text.Score.Bars; return B.empty() ? 4. : std::max(1., B[A.BarAt(std::max(0., Beat - Hair))].Length); };
 	if (A.Grid > .5)
 	{
-		for (size_t p = 1; p < A.Pieces.size(); ++p) Close(A.Pieces[p], std::min(1.75 * BarLength(A.Pieces[p]), (A.Pieces[p] - A.Pieces[p-1]) * .25), .56, Cadence);
+		for (size_t p = 1; p < A.Pieces.size(); ++p) ShapeEnding(A.Pieces[p], std::min(1.75 * BarLength(A.Pieces[p]), (A.Pieces[p] - A.Pieces[p-1]) * .25), .56, Cadence);
 		for (size_t s = 1; s + 1 < A.Sections.size(); ++s)
 			if (std::none_of(A.Pieces.begin(), A.Pieces.end(), [&](double P) { return std::abs(P - A.Sections[s]) < .1; }))
-				Close(A.Sections[s], std::min(BarLength(A.Sections[s]), (A.Sections[s] - A.Sections[s-1]) * .3), 1 - .17 * std::min(1.f, .5f + .5f * Regions[RegionAt(A.Sections[s] - .1)].Style[Structure] / 100), Cadence);
-		for (size_t k = 1; k < A.Phrases.size(); ++k) Close(A.Phrases[k].Start, std::min(1.5, (A.Phrases[k-1].End - A.Phrases[k-1].Start) * .3), bModel ? .95 : .9, Cadence);
+				ShapeEnding(A.Sections[s], std::min(BarLength(A.Sections[s]), (A.Sections[s] - A.Sections[s-1]) * .3), 1 - .17 * std::min(1.f, .5f + .5f * Regions[RegionAt(A.Sections[s] - .1)].Style[Structure] / 100), Cadence);
+		for (size_t k = 1; k < A.Phrases.size(); ++k) ShapeEnding(A.Phrases[k].Start, std::min(1.5, (A.Phrases[k-1].End - A.Phrases[k-1].Start) * .3), bModel ? .95 : .9, Cadence);
 	}
 	for (size_t k = 1; k < A.Phrases.size(); ++k)
 	{
