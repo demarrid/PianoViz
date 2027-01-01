@@ -2417,14 +2417,14 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 
 		// Two voices at most. A third line shortens what it interrupts.
 		std::vector<FGroup> Lines[2];
-		const auto Height = [](const FGroup& Group) { double Sum = 0; for (const FPlayed* Note : Group.Notes) Sum += Note->Pitch; return Sum / Group.Notes.size(); };
+		const auto MeanPitch = [](const FGroup& Group) { double Sum = 0; for (const FPlayed* Note : Group.Notes) Sum += Note->Pitch; return Sum / Group.Notes.size(); };
 		// A line goes on where it stopped and near its last notes, so that a held note does not take over the run beside it.
 		const auto Strain = [&](const FGroup& Group, int v)
 		{
 			if (Lines[v].empty()) return .2 + .01 * v;
 			const FGroup& Last = Lines[v].back();
 			if (Last.End >= Group.Beat + .5 || Last.Beat > Group.Beat - 1e-4) return 1e3;
-			return std::abs(Last.End - Group.Beat) + std::abs(Height(Last) - Height(Group)) * .03;
+			return std::abs(Last.End - Group.Beat) + std::abs(MeanPitch(Last) - MeanPitch(Group)) * .03;
 		};
 		for (auto& Moment : Moments)
 		{
@@ -2433,7 +2433,7 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 			{
 				const double Kept = Strain(Here[0], 0) + Strain(Here[1], 1), Turned = Strain(Here[0], 1) + Strain(Here[1], 0);
 				const bool bNew = Lines[0].empty() || Lines[1].empty() || std::abs(Kept - Turned) < .02;
-				if (bNew ? Height(Here[0]) < Height(Here[1]) : Turned < Kept) std::swap(Here[0], Here[1]);
+				if (bNew ? MeanPitch(Here[0]) < MeanPitch(Here[1]) : Turned < Kept) std::swap(Here[0], Here[1]);
 			}
 			for (FGroup& Group : Here)
 			{
