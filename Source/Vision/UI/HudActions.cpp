@@ -142,7 +142,15 @@ void UMainMenuWidget::RunAction(EAction Action)
 		NM->CycleNoteView();
 		Toast(TEXT("Notes: ") + NoteViewName(*NM), EVisionToast::Info, FString(), TEXT("NoteView"));
 		break;
-	case EAction::Practice: NM->Look.Practice = NM->Look.Practice ? 0 : 1; NM->ApplyPreferences(); break;
+	case EAction::Practice:
+	{
+		// The same choices, in the same order, as the control on the Playback page.
+		static const TCHAR* Names[] = {TEXT("Guided practice off"), TEXT("Guided practice: both hands"), TEXT("Guided practice: left hand"), TEXT("Guided practice: right hand")};
+		NM->Look.Practice = (FMath::Clamp(NM->Look.Practice, 0, 3) + 1) % 4;
+		NM->ApplyPreferences();
+		Toast(Names[NM->Look.Practice], EVisionToast::Info, Vision::Hint(TEXT("Next"), EAction::Practice), TEXT("Practice"));
+		break;
+	}
 	case EAction::Style:
 		NM->SetMLPlayback(!NM->UsesML());
 		Toast(NM->UsesML() ? TEXT("Expressive: played as a pianist might") : TEXT("As written: the timing in the file"), EVisionToast::Info, FString(), TEXT("Style"));

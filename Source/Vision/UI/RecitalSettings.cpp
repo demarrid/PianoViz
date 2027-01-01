@@ -48,7 +48,9 @@ static TSharedRef<SWidget> Switch(FTest Read, FAction Click)
 		];
 }
 
-static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Step, float Display, FString Unit, FAction Changed)
+/** Display multiplies the value for the readout. Decimals shows 1 or 2 places. Format, when given, writes the readout itself, such as a note name. */
+static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Step, float Display, FString Unit, FAction Changed,
+	int32 Decimals = 0, TFunction<FString(float)> Format = {})
 {
 	static const FSliderStyle Style = []()
 	{
@@ -79,7 +81,14 @@ static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Ste
 			SNew(SBox).WidthOverride(90).HAlign(HAlign_Right)
 			[
 				SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Brass)
-				.Text_Lambda([&Value, Display, Unit](){ return FText::FromString(FString::FromInt(FMath::RoundToInt(Value*Display)) + Unit); })
+				.Text_Lambda([&Value, Display, Unit, Decimals, Format]()
+				{
+					if (Format) return FText::FromString(Format(Value));
+					const float Shown = Value * Display;
+					const FString Number = Decimals <= 0 ? FString::FromInt(FMath::RoundToInt(Shown))
+						: Decimals == 1 ? FString::Printf(TEXT("%.1f"), Shown) : FString::Printf(TEXT("%.2f"), Shown);
+					return FText::FromString(Number + Unit);
+				})
 			]
 		];
 }
@@ -287,19 +296,35 @@ void URecitalSettings::Refresh()
 	}
 	else if (Page == 2)
 	{
-		Row(TEXT("Wait for notes     P"),Choices({TEXT("Off"), TEXT("Both hands"),TEXT("Left"),TEXT("Right")},
+		const auto Heading = [&](const TCHAR* Name) { Body->AddSlot().AutoHeight().Padding(0,16,0,4)[Enter(Label(Name,20,Brass))]; };
+		// Speed lives in the transport. It is shown here so that the page is complete, not changed in two places.
+		Row(TEXT("Speed"), SNew(STextBlock).Font(Recital::UI(13,true)).ColorAndOpacity(Brass).Text_Lambda([NM]()
+		{
+			return FText::FromString(NM->GetMode() == EVisionMode::Playback
+				? FString::Printf(TEXT("%.0f%%   (tempo %.0f)"), NM->GetPlaybackRate() * 100.f, NM->GetCurrentTempo())
+				: FString::Printf(TEXT("Grid tempo %.0f"), NM->GetCurrentTempo()));
+		}));
+		Hint(*FString::Printf(TEXT("Change the speed in the transport, or with %s and %s."), *Vision::KeyText(Vision::EAction::Slower), *Vision::KeyText(Vision::EAction::Faster)));
+		Heading(TEXT("Practice"));
+		Row(*Vision::Hint(TEXT("Wait for notes"), Vision::EAction::Practice),Choices({TEXT("Off"), TEXT("Both hands"),TEXT("Left"),TEXT("Right")},
 			[&Look](){return Look.Practice;},[&Look,Apply](int32 I){Look.Practice=I; Apply();}));
-		Hint(TEXT("In guided practice, only your keys sound. Play all the indicated notes to continue."));
+		Hint(TEXT("Guided practice stops until you play the marked notes of the chosen hand. Only your keys sound for that hand."));
+		// Which hands the playback sounds. It works through the hand volumes on Hands & takes, and says so.
+		Row(TEXT("Hands that play back"),Choices({TEXT("Both"),TEXT("Left only"),TEXT("Right only"),TEXT("Neither")},
+			[&Look](){return (Look.LeftTouch==0 ? 2 : 0) + (Look.RightTouch==0 ? 1 : 0);},
+			[&Look,Apply](int32 I)
+			{
+				// Only a hand that changes is touched, so a volume of your own is kept.
+				const auto MuteHand = [](float& Touch, bool bMute) { if (bMute) Touch = 0.f; else if (Touch == 0.f) Touch = 1.f; };
+				MuteHand(Look.LeftTouch, (I & 2) != 0);
+				MuteHand(Look.RightTouch, (I & 1) != 0);
+				Apply();
+			}));
+		Hint(TEXT("This sets the left or right hand volume on Hands & takes to 0%, and back to 100% when you turn the hand on again."));
 		Toggle(TEXT("Count-in before falling notes"), Look.bLead);
-		Row(*Vision::Hint(TEXT("How Expressive plays"), Vision::EAction::Interpretation), Button(TEXT("Open Interpretation"), [HUD](){ HUD->ShowInterpretation(true); }));
-		Row(TEXT("Tempo"), SNew(SHorizontalBox)
-			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("  -  "), [NM](){NM->StepTempo(-1);})]
-			+SHorizontalBox::Slot().AutoWidth().Padding(10,0).VAlign(VAlign_Center)
-			[SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Brass).Text_Lambda([NM](){return FText::FromString(FString::Printf(TEXT("%.0f BPM"), NM->GetCurrentTempo()));})]
-			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("  +  "), [NM](){NM->StepTempo(1);})]
-			+SHorizontalBox::Slot().AutoWidth().Padding(8,0,0,0)[Button(TEXT("Reset"),[NM](){NM->ResetTempo();})]);
-		Row(TEXT("Count-in length"),Slider(Look.LeadSeconds,.5f,5,.1f,1000,TEXT(" ms"),Apply));
-		Row(TEXT("Repeat     R"),Switch([NM](){return NM->bLoop;},[NM](){NM->ToggleLoop();}));
+		Row(TEXT("Count-in length"),Slider(Look.LeadSeconds,.5f,5,.1f,1,TEXT(" s"),Apply,1));
+		Heading(TEXT("Repeat a passage"));
+		Row(*Vision::Hint(TEXT("Loop"), Vision::EAction::LoopToggle),Switch([NM](){return NM->bLoop;},[NM](){NM->ToggleLoop();}));
 		Row(TEXT("Loop points"),SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
 			[SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Brass).Text_Lambda([NM]()
@@ -309,8 +334,10 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Set A"),[NM](){NM->SetLoopPoint(false);})]
 			+SHorizontalBox::Slot().AutoWidth().Padding(6,0)[Button(TEXT("Set B"),[NM](){NM->SetLoopPoint(true);})]
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear"),[NM](){NM->ClearLoop();})]);
-		Toggle(TEXT("Visual metronome"),Look.bPulse);
+		Heading(TEXT("Playing style"));
+		Row(*Vision::Hint(TEXT("How Expressive plays"), Vision::EAction::Interpretation), Button(TEXT("Open Interpretation"), [HUD](){ HUD->ShowInterpretation(true); }));
 		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) plays the way pianists play, shaped under Interpretation. Switch with B or in the header."));
+		Toggle(TEXT("Visual metronome"),Look.bPulse);
 	}
 	else if (Page==6)
 	{
@@ -426,12 +453,10 @@ void URecitalSettings::Refresh()
 	}
 	else if (Page==7)
 	{
-		Row(TEXT("Left hand velocity"),Slider(Look.LeftTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Right hand velocity"),Slider(Look.RightTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Live monitor velocity"),Slider(Look.LiveTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Practise with"),Choices({TEXT("Both"),TEXT("Left only"),TEXT("Right only"),TEXT("Silent")},
-			[&Look](){return (Look.LeftTouch==0 ? 2 : 0) + (Look.RightTouch==0 ? 1 : 0);},
-			[&Look,Apply](int32 I){Look.LeftTouch=I&2 ? 0.f : 1.f; Look.RightTouch=I&1 ? 0.f : 1.f; Apply();}));
+		Row(TEXT("Left hand volume"),Slider(Look.LeftTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
+		Row(TEXT("Right hand volume"),Slider(Look.RightTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
+		Row(TEXT("Volume of what you play live"),Slider(Look.LiveTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
+		Hint(TEXT("Set a hand to 0% to practise it yourself. Hands that play back on the Playback page does the same in one click."));
 		Row(TEXT("Autosave recorded takes"),Switch([NM](){return NM->Studio.bSaveTakes;},[NM](){NM->Studio.bSaveTakes=!NM->Studio.bSaveTakes; NM->QueueSave();}));
 		auto Browse = Button(TEXT("Open a take"),[HUD](){ HUD->ToggleSettings(); HUD->ChooseScore(false,true); });
 		Browse->SetEnabled(TAttribute<bool>::CreateLambda([HUD,NM](){ return !HUD->IsImporting() && !NM->IsRecording(); }));
