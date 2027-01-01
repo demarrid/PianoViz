@@ -1,4 +1,5 @@
 #include "UI/MainMenuWidget.h"
+#include "UI/RecitalTooltips.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Blueprint/WidgetTree.h"
@@ -152,7 +153,7 @@ void UMainMenuWidget::UpdateToasts(const UNoteManagerSubsystem& NM)
 			Item->SetStyle(Style);
 			ToastIcons[Row]->SetText(FText::FromString(VisionToastGlyph(One.Kind)));
 			ToastIcons[Row]->SetColorAndOpacity(FSlateColor(Tint));
-			Item->SetToolTipText(FText::FromString(TEXT("Click to dismiss")));
+			Recital::SetTip(Item, FText::FromString(TEXT("Click to dismiss")));
 			ToastDrawn[Row] = One.Kind;
 		}
 		const FString Words = One.Hint.IsEmpty() ? One.Message : One.Message + TEXT("     ") + One.Hint;

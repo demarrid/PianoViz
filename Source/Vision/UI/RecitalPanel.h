@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Framework/Application/SlateApplication.h"
+#include "UI/RecitalTooltips.h"
 #include "UI/RecitalWidgets.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSlider.h"
@@ -56,7 +57,7 @@ inline TSharedRef<SWidget> Track(float Low, float High, TFunction<float()> Read,
 /** A symbol that can be pressed. */
 inline TSharedRef<SButton> Tool(const TCHAR* Symbol, const FString& Tip, FAction Click, TFunction<FLinearColor()> Tint = {}, float Size = 13)
 {
-	return SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false).ContentPadding(FMargin(6, 5)).ToolTipText(Say(Tip))
+	return SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false).ContentPadding(FMargin(6, 5)).ToolTip(Recital::Tip(Say(Tip)))
 		.OnClicked_Lambda([Click]() { Click(); return FReply::Handled(); })
 		[SNew(STextBlock).Font(Icon(Size)).Text(Say(Symbol)).ColorAndOpacity_Lambda([Tint]() -> FSlateColor { return Tint ? Tint() : Mist; })];
 }
