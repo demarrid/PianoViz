@@ -20,9 +20,9 @@ OLDER = Path('C:/Repositories/PianoViz 5.9')
 
 def data_root(given=None):
     places = [Path(given)] if given else [HERE.parents[2], OLDER]
-    found = next((p for p in places if (p/'Saved/Omr/clock/evidence').exists()), None)
+    found = next((p for p in places if (p/'Saved/Omr/clock/evidence/olimpic').exists()), None)
     if not found:
-        sys.exit('No stored pages under '+' or '.join(str(p/'Saved/Omr/clock/evidence') for p in places))
+        sys.exit('No stored pages of the songs under '+' or '.join(str(p/'Saved/Omr/clock/evidence/olimpic') for p in places))
     return found
 
 
