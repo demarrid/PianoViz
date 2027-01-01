@@ -851,7 +851,7 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	const bool Sheet = NM.bCinema || (Playback && NM.ShowSheet() && !NM.GetSheet().empty());
 	auto* Page = CastChecked<UCanvasPanelSlot>(SheetMusic->Slot);
 	Page->SetAnchors(FAnchors(0,0,1,NM.bCinema ? 1.f : 0.f));
-	Page->SetOffsets(NM.bCinema ? FMargin(0) : FMargin(0,138,IsOpen(Interpretation) || IsOpen(SoundPanel) ? URecitalInterpretation::Width : 0,USheetMusicWidget::PanelHeight * NM.Look.SheetScale));
+	Page->SetOffsets(NM.bCinema ? FMargin(0) : FMargin(0,138,IsOpen(Interpretation) || IsOpen(SoundPanel) ? URecitalInterpretation::Width : 0,USheetMusicWidget::StripHeight(NM, GetCachedGeometry().GetLocalSize().Y)));
 	SetOpen(SheetMusic, Sheet);
 	const bool bStrip = !NM.bCinema;
 	const bool bSheetOn = bStrip ? NM.Look.bSheet : NM.Look.bScoreLine;

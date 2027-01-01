@@ -979,16 +979,13 @@ void UNoteManagerSubsystem::FollowMedia(double Error, double DeltaTime)
 
 void UNoteManagerSubsystem::CycleNoteView()
 {
-	if (bCinema) Look.ScoreNotes = (Look.ScoreNotes + 1) % 3;
-	else if (!Look.bReveal) { Look.bReveal = true; Look.bFaded = false; }
-	else if (!Look.bFaded) Look.bFaded = true;
-	else Look.bReveal = Look.bFaded = false;
+	Look.SetScoreNotes((Look.ScoreNotes + 1) % 3);
 	QueueSave();
 }
 
 float UNoteManagerSubsystem::GetSurge() const
 {
-	if (!Look.bFullGlow || CurrentMode != EVisionMode::Playback || Position <= 0) return 0;
+	if (!bCinema || !Look.bFullGlow || CurrentMode != EVisionMode::Playback || Position <= 0) return 0;
 	// Taken from the performance itself, so a pause holds the light and a jump brings it back.
 	constexpr double Tail = 1.8;
 	float Best = 0;
