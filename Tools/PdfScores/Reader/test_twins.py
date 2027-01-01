@@ -164,6 +164,47 @@ class Heads(unittest.TestCase):
         self.assertTrue(twins.holds(stem, 88., 178., [], SP))
 
 
+class ScreenedLedgerHeads(unittest.TestCase):
+    def fixture(self, foreign_count=2, ledger=True, confidence=.9, shift=0):
+        s = Sheet()
+        _, systems = s.layout()  # the real systems, before the long beam strokes
+        x = 500
+        s.head(0, x, -4, kind='32nd', conf=.97)
+        s.head(0, x+shift, -9, kind='32nd', conf=confidence)
+        s.d.line((x+.55*SP,s.y(0, -9),x+.55*SP,s.y(0, 4)), fill=20, width=3)
+        for k in range(foreign_count):
+            y = s.y(0,-6-2*k)
+            for left,right in ((60,440),(560,1640)):
+                s.d.line((left,y,right,y),fill=20,width=4)
+        if ledger:
+            for pos in (-6,-8):
+                y=s.y(0,pos)
+                s.d.line((x-17,y,x+17,y),fill=20,width=2)
+        for d in s.dets:
+            if d['cls'].startswith('note_'):
+                d['votes']={d['cls']:1.}
+        ink=layout.Ink(s.gray())
+        page=Page(systems, heads(ink, systems, s.dets, floor=.2), [], s.dets, ink.w, ink.h)
+        page=attach(ink.m, heights.refine(ink,page), s.gray())
+        page.reserve=[]
+        return s,page
+
+    def test_beam_screened_head_rejoins_its_stem(self):
+        s,page=self.fixture()
+        self.assertEqual(len(page.heads),1)
+        self.assertEqual(heights.restore_screened(page,s.gray),1)
+        self.assertEqual(sorted(h.pos for h in page.heads),[-9,-4])
+        self.assertIs(page.heads[0].line,page.heads[1].line)
+        self.assertEqual(heights.restore_screened(page,s.gray),0)
+
+    def test_no_recovery_without_credible_head_and_ledger(self):
+        for args in ({'confidence':.7},{'shift':11},{'ledger':False},{'foreign_count':3}):
+            s,page=self.fixture(**args)
+            with self.subTest(args=args):
+                self.assertEqual(heights.restore_screened(page,s.gray),0)
+
+
+
 class Signs(unittest.TestCase):
     def sheet(self):
         s = Sheet()
