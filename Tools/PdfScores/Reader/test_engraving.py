@@ -451,6 +451,12 @@ class Octaves(unittest.TestCase):
         self.assertIsNone(self.echo((28, 35), (1, 0)))
         self.assertIsNone(self.echo((28, 35), (1, None), earlier=[(35, 0)]))
 
+    def test_one_note_of_a_repeated_chord_moves_on(self):
+        before, same = [(28, None), (32, None), (35, None)], dict(lines='aaa', xs=(100, 100, 100))
+        self.assertIsNone(self.echo((28, 35, 32), (1, None, None), earlier=before, **same))
+        self.assertEqual(self.echo((28, 35, 32), (1, None, None), earlier=before[:2], **same), 1)
+        self.assertEqual(self.echo((28, 35), (1, None), earlier=before), 1)     # bare octaves move together
+
 
 class Stems(unittest.TestCase):
     def groups(self, *notes):

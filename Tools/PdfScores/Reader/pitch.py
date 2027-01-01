@@ -326,8 +326,14 @@ def octaves(hs, sp):
         if h.printed is not None or h.grace: continue
         mate = next((o for o in hs if o.printed is not None and not o.grace and o.bar == h.bar and abs(o.step - h.step) in (7, 14) and abs(o.x - h.x) < .4 * sp
                      and getattr(o, 'line', None) is not None and o.line is getattr(h, 'line', None)), None)
+        if mate is None: continue
+        # in a filled chord that repeats both notes, one of them may move on while the other stays: no sign, no change
+        last = max((o.x for o in hs if o.bar == h.bar and not o.grace and o.x < h.x - .6 * sp), default=None)
+        prior = {o.step for o in hs if last is not None and o.bar == h.bar and not o.grace and abs(o.x - last) < .4 * sp}
+        filled = any(min(h.step, mate.step) < o.step < max(h.step, mate.step) and abs(o.x - h.x) < .4 * sp for o in hs if o.bar == h.bar and not o.grace)
+        if filled and {h.step, mate.step} <= prior: continue
         # a sign that this height had before in the bar stays in force
-        if mate and not any(o.printed is not None and o.step == h.step and o.bar == h.bar and o.x < h.x for o in hs): h.echo = mate.printed
+        if not any(o.printed is not None and o.step == h.step and o.bar == h.bar and o.x < h.x for o in hs): h.echo = mate.printed
 
 
 def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3)):
