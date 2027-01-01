@@ -71,7 +71,7 @@ The previous rule of this reader, pitch from the image and never from what is pl
 
 ```
 python build_clock.py             # the clock search library, once
-python test_theory.py             # 24 textbook checks
+python test_theory.py             # 36 textbook checks
 python test_theory_repair.py      # 14 checks of the prior
 python test_engraving.py          # 43 checks of the engraving rules and the beam arithmetic
 python test_twins.py              # 15 checks of heads and signs found as copies, on drawn pages
