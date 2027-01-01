@@ -18,6 +18,7 @@ struct FPianoPreferences
 	UPROPERTY() bool bNumbers = true;
 	UPROPERTY() bool bRise = false;
 	UPROPERTY() bool bSheet = true;
+	// Legacy strip preferences are read for migration, and mirrored on saving.
 	UPROPERTY() bool bReveal = true;
 	UPROPERTY() bool bDarkSheet = false;
 	UPROPERTY() bool bHighlight = true;
@@ -29,12 +30,19 @@ struct FPianoPreferences
 	UPROPERTY() bool bSceneMotion = false;
 	// Behind the score view: zero is the dark stage or a video, 1..4 one of the rendered rooms.
 	UPROPERTY() int32 Room = 0;
-	// Notes of the score view: 0 appear on their attack, 1 wait faded and light up, 2 are always there.
+	// Shared notation in both views: 0 appear on attack, 1 wait faded then stay lit, 2 always shown.
 	UPROPERTY() int32 ScoreNotes = 0;
 	UPROPERTY() bool bScoreLine = false;
-	// The strip above the keyboard shows waiting notes faded instead of hiding them. Only with bReveal.
+	// Legacy strip setting; use ScoreNotes for both views.
 	UPROPERTY() bool bFaded = false;
 	UPROPERTY() float FadedInk = .26f;
+	// 0 follows each view's original paper/overlay, 1 parchment in both, 2 midnight in both.
+	UPROPERTY() int32 SheetTheme = 0;
+	// 0 original contrast-aware tones, 1 piano palette, 2 one custom colour.
+	UPROPERTY() int32 PlayedInk = 0;
+	UPROPERTY() float PlayedHue = 30.f;
+	UPROPERTY() float PlayedSaturation = .88f;
+	UPROPERTY() float PlayedBrightness = .8f;
 	// Light around a struck note, and around everything on the page when the attack is very loud.
 	UPROPERTY() float NoteGlow = 1.f;
 	UPROPERTY() bool bFullGlow = false;
@@ -70,6 +78,12 @@ struct FPianoPreferences
 	UPROPERTY() float HideDelay = 2.5f;
 
 	void Validate();
+	void MigrateSheetAppearance();
+	void SetScoreNotes(int32 Mode);
+	bool DarkNotation(bool bCinema) const { return SheetTheme == 2 || (SheetTheme == 0 && bCinema); }
+	float SheetNoteOpacity(float Kept) const { return ScoreNotes == 1 ? FMath::Lerp(FadedInk, 1.f, FMath::Clamp(Kept, 0.f, 1.f)) : 1.f; }
+	FLinearColor CustomPlayedInk() const;
+	FLinearColor SheetPlayedInk(int32 Pitch, int32 Hand, bool bDark) const;
 	FLinearColor Color(int32 Pitch, int32 Hand) const;
 	static FPianoPreferences Factory(int32 Index);
 	static FString FactoryName(int32 Index);
@@ -89,7 +103,7 @@ USTRUCT()
 struct FPianoStudio
 {
 	GENERATED_BODY()
-	UPROPERTY() int32 Version = 1;
+	UPROPERTY() int32 Version = 2; // v2 shares sheet appearance across both views.
 	UPROPERTY() FPianoPreferences Current;
 	UPROPERTY() TArray<FPianoPreset> Presets;
 	UPROPERTY() bool bSaveTakes = true;
@@ -112,5 +126,6 @@ struct FPianoStudio
 
 	static FString Directory();
 	bool Save() const;
+	void UpgradeSheetAppearance();
 	void Load();
 };

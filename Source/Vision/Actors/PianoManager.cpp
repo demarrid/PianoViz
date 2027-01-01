@@ -810,7 +810,8 @@ void APianoManager::UpdateTour()
 		else
 		{
 			if (Kind != 'p') NM->PausePlayback();
-			NM->Look.bReveal = Kind == 'r';
+			NM->Look.SetScoreNotes(Kind == 'r' ? UNoteManagerSubsystem::Hidden : UNoteManagerSubsystem::Printed);
+			NM->Look.bScoreLine = Kind != 'r';
 			NM->Seek(Value);
 			if (Kind == 'p') NM->StartPlayback();
 		}
