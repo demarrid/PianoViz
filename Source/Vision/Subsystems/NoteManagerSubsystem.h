@@ -95,7 +95,8 @@ public:
 	FPianoStudio Studio;
 	void QueueSave();
 	void ApplyVolume();
-	void ButtonClick() { SendLine(TEXT("click\n")); }
+	void ButtonClick() { InterfaceFeedback(1); }
+    void InterfaceFeedback(int32 Kind,int32 Mode=1);
 	bool SaveStudio();
 	bool SaveMidi(bool bRecordingSnapshot = false);
 	FString SaveStatus, MidiStatus;
@@ -391,7 +392,9 @@ private:
 	double PracticeLimit(double Song);
 	int32 PlaybackVelocity(const FRecordedEvent& Event) const;
 	// Recording
-	bool              bIsRecording         = false;
+	TSet<int32> InterfaceHeld;
+    double LastInterfaceNote=-1e6;
+    bool              bIsRecording         = false;
 	/** Seconds to beats while recording, so a take keeps its bars. */
 	std::vector<Performer::FBeatPoint> RecordingClock;
 	TArray<FRecordedEvent> RecordingBuffer;

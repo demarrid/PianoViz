@@ -10,6 +10,7 @@
 #include <thread>
 #include <unordered_map>
 #include "Sound.h"
+#include "InterfaceSound.h"
 using namespace juce;
 
 // "seconds status data1 data2"
@@ -59,9 +60,9 @@ class Player final : public AudioIODeviceCallback {
     double rate=48000;
 public:
     std::atomic<float> volume{.25f};
-    std::atomic<bool> click{false};
+    std::atomic<int> uiSound{-1};
     float previous=.25f;
-    double clickAge=1;
+    felt::InterfaceVoice interfaceVoice;
     explicit Player(AudioPluginInstance& s):synth(s) {}
     void audioDeviceAboutToStart(AudioIODevice* d) override {prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());}
     void prepare(double r,int n) {
@@ -111,15 +112,13 @@ public:
         buffer.setSize(2,n,false,false,true);
         buffer.clear();
         synth.processBlock(buffer,midi);
-        if(click.exchange(false)) clickAge=0;
+        const int ui=uiSound.exchange(-1);
+        if(ui>=0) interfaceVoice.start(ui,rate);
+        for(const auto metadata:midi) if(metadata.getMessage().isNoteOn()) {interfaceVoice.stop(); break;}
         const float target=volume.load();
         for(int i=0;i<n;++i) {
             const float gain=previous+(target-previous)*(i+1)/n;
-            float tap=0;
-            if(clickAge<.035) {
-                tap=float(.09*std::sin(6100*clickAge)*std::exp(-190*clickAge));
-                clickAge+=1/rate;
-            }
+            const float tap=interfaceVoice.next();
             for(int c=0;c<2;++c)
                 buffer.setSample(c,i,jlimit(-.89f,.89f,gain*(buffer.getSample(c,i)+tap)));
         }
@@ -350,7 +349,8 @@ int main(int argc,char** argv) {
         while(std::getline(std::cin,line)){
             std::istringstream words(line);
             const int first=words.peek();
-            if(line=="click"){player.click=true;continue;}
+            if(line=="click"){player.uiSound=1;continue;}
+            if(first=='U'){words.get();int kind;if(words>>kind && kind>=0 && kind<=6) player.uiSound=kind;continue;}
             if(first=='M'){
                 words.get();
                 float gain;

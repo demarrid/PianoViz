@@ -81,6 +81,13 @@ void PlayVisionClick()
 	if (auto* NM = ButtonAudio.Get()) NM->ButtonClick();
 }
 
+void UNoteManagerSubsystem::InterfaceFeedback(int32 Kind,int32 Mode)
+{
+    if(Kind<1||Kind>6||Mode<=0||IsPlayingBack()||IsRecording())return;
+    if(Mode==1&&(!InterfaceHeld.IsEmpty()||bLivePedal||FPlatformTime::Seconds()-LastInterfaceNote<2.))return;
+    SendLine(FString::Printf(TEXT("U %d\n"),Kind));
+}
+
 void UNoteManagerSubsystem::ApplyVolume()
 {
 	Studio.MasterVolume = FMath::Clamp(Studio.MasterVolume, 0.f, 1.f);
@@ -215,7 +222,8 @@ void UNoteManagerSubsystem::HandleNoteOn(int32 MidiNote, int32 Velocity)
 		HandleNoteOff(MidiNote);
 		return;
 	}
-	// Playing along lights the keys. Playing after the end returns to live mode.
+	InterfaceHeld.Add(MidiNote); LastInterfaceNote=FPlatformTime::Seconds();
+    // Playing along lights the keys. Playing after the end returns to live mode.
 	if (CurrentMode == EVisionMode::Playback && bFinished) StopPlayback();
 
 	if (Look.LiveTouch > 0.f) SendNote(MidiNote, FMath::Clamp(FMath::RoundToInt(Velocity * Look.LiveTouch),1,127));
@@ -258,6 +266,7 @@ void UNoteManagerSubsystem::HandleNoteOn(int32 MidiNote, int32 Velocity)
 
 void UNoteManagerSubsystem::HandleNoteOff(int32 MidiNote)
 {
+    InterfaceHeld.Remove(MidiNote); LastInterfaceNote=FPlatformTime::Seconds();
 	SendNote(MidiNote, 0);
 	KeyUp(MidiNote);
 	EndLiveNote(MidiNote);
@@ -289,12 +298,14 @@ void UNoteManagerSubsystem::HandlePedal(int32 Controller, int32 Value)
 
 void UNoteManagerSubsystem::KeyDown(int32 MidiNote, int32 Velocity, int32 Hand)
 {
+    LastInterfaceNote=FPlatformTime::Seconds();
 	if (APianoKeyActor* Key = GetKeyActor(MidiNote)) Key->OnNoteOn(Velocity, GetHandColor(MidiNote, Hand), !InRenderedScene());
 	OnNoteOn.Broadcast(MidiNote, Velocity);
 }
 
 void UNoteManagerSubsystem::KeyUp(int32 MidiNote)
 {
+    LastInterfaceNote=FPlatformTime::Seconds();
 	if (APianoKeyActor* Key = GetKeyActor(MidiNote)) Key->OnNoteOff();
 	OnNoteOff.Broadcast(MidiNote);
 }
@@ -616,6 +627,7 @@ void UNoteManagerSubsystem::ResetTempo()
 
 void UNoteManagerSubsystem::StartRecording()
 {
+    SendLine(TEXT("U 0\n"));
 	if (CurrentMode == EVisionMode::Playback) StopPlayback();
 	SetMode(EVisionMode::Recording);
 	RecordingBuffer.Reset();
@@ -760,6 +772,7 @@ float UNoteManagerSubsystem::GetSheetKept(int32 Index) const
 
 void UNoteManagerSubsystem::StartPlayback()
 {
+    SendLine(TEXT("U 0\n"));
 	if (bIsPlayingBack) return;
 	if (bIsRecording) StopRecording();
 	if (ActivePlan.Events.IsEmpty()) return;
