@@ -46,6 +46,44 @@ public class Vision : ModuleRules
 		// Windows draws the PDF pages in the sections panel.
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 			PublicSystemLibraries.AddRange(new[] { "runtimeobject.lib", "shcore.lib", "shlwapi.lib" });
+
+		if (!Target.bBuildEditor) StageLooseFiles();
 	}
+
+	// What the packaged game reads from disk besides its cooked content. Content/Fonts, RecitalScenes and Performance/Sounds
+	// are staged by Config/DefaultGame.ini. Tools/Release/check_package.py fails when something else gets in, or when one is missing.
+	private void StageLooseFiles()
+	{
+		string Root = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", ".."));
+
+		// The sound program, its plug-in and its samples. Instrument/Build.ps1 makes them.
+		Stage("Instrument/Bin/PianoHost.exe");
+		string Plugin = Path.Combine(Root, "Instrument", "Bin", "Felt.vst3");
+		if (Directory.Exists(Plugin))
+		{
+			foreach (string Item in Directory.EnumerateFiles(Plugin, "*", SearchOption.AllDirectories))
+				Stage(Path.GetRelativePath(Root, Item).Replace('\\', '/'));
+		}
+
+		Stage("Launcher/Extras.txt");
+		Stage("Launcher/Extras/check.py");
+		foreach (string Lock in Directory.EnumerateFiles(Path.Combine(Root, "Launcher", "Extras"), "*.lock"))
+			Stage("Launcher/Extras/" + Path.GetFileName(Lock));
+
+		// What the accurate PDF reader runs. No training, no tests, and none of the small networks whose origin is not settled
+		// (jumps, segno, turns, pulse): docs/origins.md.
+		foreach (string Script in new[] { "beam_groups", "beam_sums", "bench", "clock", "clock_score", "clockread", "curves", "dashes", "evidence",
+			"experiments", "fuse", "heights", "jumps", "layout", "marks", "pdfpages", "pitch", "read_score", "regress", "rhythm", "second_look", "segno",
+			"setup_reader", "stemlines", "sweep", "theory", "theory_repair", "twins", "words" })
+			Stage("Tools/PdfScores/Reader/" + Script + ".py");
+		foreach (string Item in new[] { "verify.py", "Reader/words.ps1", "Reader/clock-release.txt", "Reader/copisteria-9d7583f.zip", "Reader/LICENSE", "Reader/NOTICE", "Reader/clocksearch.dll" })
+			Stage("Tools/PdfScores/" + Item);
+		foreach (string Part in Directory.EnumerateFiles(Path.Combine(Root, "Tools", "PdfScores", "Reader", "weights")))
+			Stage("Tools/PdfScores/Reader/weights/" + Path.GetFileName(Part));
+		foreach (string Item in new[] { "Performance/pages.py", "Performance/score.py", "Performance/ocr.ps1", "Cinematic/align.py" })
+			Stage("Tools/" + Item);
+	}
+
+	private void Stage(string Relative) { RuntimeDependencies.Add("$(ProjectDir)/" + Relative, StagedFileType.NonUFS); }
 }
 

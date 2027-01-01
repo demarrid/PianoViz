@@ -1,0 +1,28 @@
+"""Every test that needs no Unreal, no graphics card and no private file. GitHub and Release.ps1 both run this.
+python Tools/Release/run_tests.py"""
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TESTS = ['Tools/Release/test_release.py', *(f'Tools/PdfScores/Reader/test_{name}.py' for name in
+         ('beam_groups', 'clock', 'engraving', 'pdfpages', 'reader', 'score_pdf', 'signs', 'soundness', 'theory_repair'))]
+
+
+def run(test):
+    done = subprocess.run([sys.executable, '-m', 'unittest', Path(test).stem], cwd=ROOT/Path(test).parent, capture_output=True, text=True, env={**os.environ, 'PYTHONUTF8': '1'})
+    return test, done.returncode, done.stderr
+
+
+if __name__ == '__main__':
+    failed = 0
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        for test, code, said in pool.map(run, TESTS):
+            tail = said.strip().splitlines()[-1] if said.strip() else ''
+            print(f'{"ok  " if not code else "FAIL"} {test}  {tail}', flush=True)
+            if code:
+                failed += 1
+                print(said)
+    sys.exit(1 if failed else 0)

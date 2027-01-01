@@ -84,7 +84,10 @@ FString VisionPaths::Extras(const TCHAR* Relative)
 FString VisionPaths::Private(const TCHAR* Relative)
 {
 #if VISION_PRIVATE
+	// Tools/Release/check_package.py looks for these words to tell that a program was built with the experiments.
+	static const bool bEnabled = FPaths::FileExists(App(TEXT("Private/ENABLED")));
 	const FString Path = App(TEXT("Private")) / Relative;
+	if (!bEnabled) return FString();
 	if (FPaths::FileExists(Path) || FPaths::DirectoryExists(Path)) return Path;
 #endif
 	return FString();
@@ -94,7 +97,9 @@ FString VisionPaths::PianoHost() { return App(TEXT("Instrument/Bin/PianoHost")) 
 
 FString VisionPaths::Launcher()
 {
-	return IsInstalled() ? VisionAbsolute(FPaths::RootDir() / TEXT("Vision")) + VISION_EXE : App(TEXT("Launcher/Bin/Vision")) + VISION_EXE;
+	// The folder of the game beside it is called Vision. Only Windows tells the two apart, by the .exe.
+	const FString Name = FString(PLATFORM_WINDOWS ? TEXT("Vision") : TEXT("VisionStart")) + VISION_EXE;
+	return IsInstalled() ? VisionAbsolute(FPaths::RootDir() / Name) : App(TEXT("Launcher/Bin")) / Name;
 }
 
 FString VisionPaths::ReaderPython()
