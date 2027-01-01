@@ -10,6 +10,7 @@
 #include "Tickable.h"
 #include "Algo/BinarySearch.h"
 #include "Misc/ScopeExit.h"
+#include "VisionPaths.h"
 #include <algorithm>
 
 // A piece starts after a count-in that lets its first notes fall. Anywhere else the
@@ -32,6 +33,7 @@ static double ClockNow()
 void UNoteManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	VisionPaths::TellScripts();
 	if (!FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
 		bExplicitMode = GConfig->GetBool(PlaybackSection, TEXT("UseML"), bUseML, GGameUserSettingsIni);
 	Studio.Load();
@@ -47,7 +49,7 @@ void UNoteManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		Reinterpret();
 	};
 #if PLATFORM_WINDOWS
-	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Instrument/Bin/PianoHost.exe"));
+	const FString Exe = VisionPaths::PianoHost();
 	void* ReadEnd = nullptr;
 	// A test can have the real instrument write what it plays to a file. Nothing is heard then.
 	FString Capture;

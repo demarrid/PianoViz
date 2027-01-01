@@ -64,6 +64,8 @@ public:
 
 	void Load();
 	bool Save();
+	/** What the player should know about the sounds that were just loaded, once. */
+	FString Notice;
 	/** Called every frame: what is on the stand, and which room is on the screen (0 for none). */
 	void Place(const FString& InPiece, int32 InRoom) { Piece = InPiece; Room = InRoom; if (Piece.IsEmpty()) bPieceOnly = false; }
 	/** The tone of the playing style, heard as long as nothing was chosen, and the place to start from. */

@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
 from pathlib import Path
 import numpy as np
 import acoustics, bench, likeness as lk, listen, match, replay
+from recordings import PIECES
 
 FITS = bench.HOME/'fits'
 LEAD, LONG = 3., 120.
@@ -19,9 +20,6 @@ LEAD, LONG = 3., 120.
 SPACE = dict(hammers=(-1, 1, 0), singing=(-1, 1, 0), dampers=(-.8, 1, 0), strings=(0, .12, .03), brightness=(-1, 1, 0), lid=(.1, 1, .62), size=(-1, 1, 0), level=(-12, 24, 8),
              tone=(-1, 1, 0), warmth=(0, 1, .2), distance=(1, 22, 4.2), spacing=(.17, 2.5, .3), width=(-1, 1, 0), bass=(-15, 9, 0), air=(-18, 9, 0), noise=(0, .9, .25), drive=(0, .4, .03), levelling=(0, 1, .2))
 LOGS = ('distance', 'spacing')
-PIECES = dict(op10no1ashekenazy='Chopin, Étude Op. 10 No. 1', op10no1nobuyuki='Chopin, Étude Op. 10 No. 1', op10no4pollini='Chopin, Étude Op. 10 No. 4', op23no5wang='Rachmaninoff, Prelude Op. 23 No. 5', op25no5him='Chopin, Étude Op. 25 No. 5',
-              op35book1oppitz='Brahms, Op. 35 Book 1', op35book2oppitz='Brahms, Op. 35 Book 2', op39no6rousseau='Rachmaninoff, Étude-Tableau Op. 39 No. 6', s139no12lim='Liszt, S. 139 No. 12', s139no4lim='Liszt, S. 139 No. 4',
-              s139no7lim='Liszt, S. 139 No. 7', s139no8lim='Liszt, S. 139 No. 8', s139no8pogolerich='Liszt, S. 139 No. 8', s144no6lubantsyev='Liszt, S. 141 No. 6', v331volodos='Mozart / Volodos, Turkish March')
 
 
 def halves(path):

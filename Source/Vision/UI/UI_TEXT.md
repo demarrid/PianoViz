@@ -21,7 +21,7 @@ Never type a key into a label by hand.
 | Say | Technical name, in tooltips only | Meaning |
 | --- | --- | --- |
 | As written | Straight | The timing and touch in the file, or the written rhythm. |
-| Expressive | ML | Played the way pianists play it, learned from recordings. Shaped in Interpretation. |
+| Expressive | ML | Phrasing, timing, touch and pedal worked out from the score. Shaped in Interpretation. |
 
 ## Notes on the sheet
 
@@ -88,7 +88,7 @@ Presets, Interpretation styles and Sounds use the same verbs: **Apply** (choose 
 | Speed 100% (tempo 120) | 120 BPM 100% |
 | Grid tempo 120 | 120 BPM (in live mode) |
 
-## Interpretation from recordings
+## Interpretation from recordings (only in a build with the private experiments)
 
 | Say | Not |
 | --- | --- |
@@ -103,6 +103,17 @@ Presets, Interpretation styles and Sounds use the same verbs: **Apply** (choose 
 
 Playback, Sheet music, Piano roll, Keyboard, Presets, Light & effects, Cinematic, Hands & takes, Shortcuts.
 "Hands & takes" was "Sound & saving": the piano's sound is in the Sound panel (V).
+
+## Updates and extras
+
+| Say | Not |
+| --- | --- |
+| Vision 1.1 is ready | New version available, Update available! |
+| Update and restart, Later | Install now, Remind me, Skip |
+| Check for updates | Refresh, Sync |
+| Extras | Plug-ins, Components, Dependencies |
+| Get, Cancel, Try again, Remove | Download, Abort, Retry, Uninstall |
+| Your saved work | User data, Profile |
 
 ## Units
 

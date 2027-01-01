@@ -1,5 +1,7 @@
 # The performer and what it learned
 
+**This folder is for the maintainer's private build.** What is learned from recordings of pianists, the sounds fitted to them and the names of the recordings are not part of Vision: not in the repository, the installer or the downloads. They live in `Private`, which Git ignores. Vision as it is published plays Expressive from the rules alone, the third row of the table below.
+
 ML playback is a performer written in C++ (`Source/Vision/Performance/Interpretation*.cpp`, no engine code), with a small model trained on recordings of pianists. This folder finds out what the recordings contain, trains the model and measures the result. The recordings are only ever read. Everything made from them stays under `Saved/Performance`.
 
 ## From a recording to an interpretation
@@ -10,8 +12,8 @@ ML playback is a performer written in C++ (`Source/Vision/Performance/Interpreta
 | Find the music | `match.py` | Which score a recording belongs to and which bars it holds. It can wait outside the music and jump over cuts and repeats, and it never stretches a fragment over the whole score |
 | Listen | `hear.py` | Attack, loudness and length of every written note, with a confidence for each. The sound of the room and microphone is estimated and taken out |
 | Tell pedal from hall | `pedal.py` | How much of the time the pedal is down. A hall answers every note alike and fades at its own rate, while strings held by the pedal fade as slowly as their pitch does. Taught on performances by Felt with a known pedal, in synthetic rooms from dead to cathedral |
-| Describe the sound | `acoustics.py` | Room, distance, brightness, noise, stereo and tuning of each recording, in `Saved/Performance/acoustics.json`. The sounds below start from this. [PianoSoundPrompt.md](../../PianoSoundPrompt.md) describes what it is for |
-| Learn | `learn.py` | Three small networks for tempo, loudness, pedal and voicing, trained offline. Writes `Content/Performance/Interpretation.model` and one profile for each recording |
+| Describe the sound | `acoustics.py` | Room, distance, brightness, noise, stereo and tuning of each recording, in `Saved/Performance/acoustics.json`. The sounds below start from this.  |
+| Learn | `learn.py` | Three small networks for tempo, loudness, pedal and voicing, trained offline. Writes `Private/Content/Performance/Interpretation.model` and one profile for each recording |
 | Add a recording | `study.py` | The whole way for a new file. The game runs it for **Add a recording** and **Search my folder**. `-stale` matches recordings again after the reader has published a new reading of their score. `-again` then rewrites their profiles. Until that is done the game does not follow them. After a new reading run `pages.py` on its PDF, `study.py -stale`, `study.py -again` and the tests, in this order |
 | Play | `Perform.cpp`, `engine.py` | The performer of the game as a command line program |
 
@@ -37,7 +39,7 @@ How the piano sounds is separate from how it is played. `sounds.py` lets Felt re
 | `replay.py` | The notes and pedal of a recording as events |
 | `likeness.py` | How alike two sounds are when both play the same notes. The fullness of the gaps comes first, measured against a dry piano with the same pedal |
 | `sounds.py` | The search. `-all` or parts of names. Results in `Saved/Sound/fits` |
-| `ship.py` | The table of all fits. `-write` writes those that are matches to `Content/Performance/Sounds`, numbers only |
+| `ship.py` | The table of all fits. `-write` writes those that are matches to `Private/Content/Performance/Sounds`, numbers only |
 | `audition.py` | A local page to compare recording, Neutral and fitted without seeing which is which. `-all -sweeps`. It holds excerpts, so it stays on this computer |
 | `test_rooms.py` | Puts dry performances with known pedal into three rooms and asks `pedal.py` again |
 
@@ -61,7 +63,7 @@ What to make of it:
 
 - Loudness comes near the agreement between two pianists. Tempo does not. ML bends the tempo in the right places more often than chance, but not by the right amount: beat by beat it is no closer to a recording than a steady tempo. Rubato is mostly personal, and 15 recordings do not explain much of it. For the timing of a certain pianist choose their recording and raise **Follow recording**.
 - Straight has the loudness that is printed on the page, now that dynamics are read from it.
-- The total amount of pedal is right, its places are not: where ML presses on its own agrees with a recording at only 0.09. Following a recording brings that to 0.58. With a recording's pedal, Volodos's Turkish March has the pedal down about half of the time.
+- The total amount of pedal is right, its places are not: where ML presses on its own agrees with a recording at only 0.09. Following a recording brings that to 0.58. With a recording's pedal, the Turkish March has the pedal down about half of the time.
 - `pedal.py` judges 83% of the moments right in a room and 88% in a hall, and is off by 10 to 16 points for the share in one excerpt. It never hears the foot itself, so a very wet recording stays less certain.
 - The general manner of a pianist hardly carries over to works they did not record here (loudness 0.458 with it, 0.456 without).
 - Loudness is measured from the sound, so it is less certain than timing, and the listening step makes contrasts about 15% smaller than they are.

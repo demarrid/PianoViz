@@ -7,11 +7,20 @@
 *.sln
 *.slnx
 
+# The maintainer's private experiments. See Tools/Private/Keep-Private.ps1
+/Private/
+
 # Instrument builds and the generated sound bank (see Instrument/README.md)
 /Instrument/Bin/
 /Instrument/Build/
 /Instrument/Felt.bank
 /Instrument/*.partial
+
+# The launcher, and what a release makes (see docs/releasing.md)
+/Launcher/Bin/
+/Launcher/Build/
+/Launcher/Velopack/
+/Release/
 
 # Downloaded by Tools/Setup-Pdf.ps1
 /Tools/Audiveris/
@@ -23,7 +32,6 @@ __pycache__/
 *.log
 .env
 .claude/settings.local.json
-Config/DefaultEngine.ini
-
-*.pvrender
 *.pkl
+*.pfx
+*.p12
