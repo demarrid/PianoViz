@@ -13,7 +13,7 @@ from pitch import name_all, signs as page_signs
 import second_look, twins
 from evidence import CACHE, ROOT, OLIMPIC
 
-GEOMETRY = ROOT/'Saved/Omr/clock/pages31'
+GEOMETRY = ROOT/'Saved/Omr/clock/pages32'
 WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
 
 
@@ -290,6 +290,25 @@ def unlike(page, sure):
     return out
 
 
+
+def occupies_copy(head, other, original=None):
+    """A vouching copy can overlap the box of a different, separately printed chord head.
+
+    Only override box proximity for a replacement whose original and refined ink copy
+    agree on staff, staff position, and attached stem. Both heads must remain on
+    that stem and at least two staff positions apart. No new head is inferred.
+    """
+    close = (other.system == head.system and abs(other.x-head.x) < .6*other.w
+             and abs(other.y-head.y) < .6*other.h)
+    if not close:
+        return False
+    independent = (original is not None and head.line is not None
+                   and original.line is head.line is other.line
+                   and original.staff == head.staff == other.staff
+                   and original.pos == head.pos and abs(head.pos-other.pos) >= 2)
+    return not independent
+
+
 def page_of(png, cache):
     """(page geometry with heads, evidence tokens, curve ends), computed once."""
     import cv2
@@ -317,7 +336,8 @@ def page_of(png, cache):
     across(ink, page)
     back = [h for h in plain if h.line and h.core > .9]
     page.heads = [h for h in page.heads if not any(h is o and any(c is b for b in back) for o, c in weak)]
-    back = [h for h in back if not any(o.system == h.system and abs(o.x-h.x) < .6*o.w and abs(o.y-h.y) < .6*o.h for o in page.heads)]
+    originals = {id(c): o for o, c in weak}
+    back = [h for h in back if not any(occupies_copy(h, o, originals.get(id(h))) for o in page.heads)]
     page.heads = sorted(page.heads+back, key=lambda h: (h.system, h.bar, h.x))
     reserve = [h for h in reserve if not any(h is b for b in back)]
     reserve += unlike(page, back)

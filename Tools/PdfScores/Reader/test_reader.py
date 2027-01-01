@@ -6,6 +6,7 @@ import xml.etree.ElementTree as ET
 import bench
 from rhythm import Symbol, decode
 from read_score import write_bar,DIV
+from test_replaced_head import ReplacedHead
 
 
 class ReaderTest(unittest.TestCase):
