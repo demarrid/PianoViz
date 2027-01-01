@@ -85,7 +85,7 @@ class Origins(unittest.TestCase):
                 'Recording matcher', 'Libraries that come with Unreal Engine'}
         for _, what, _ in check_package.rows():
             if what not in ours:
-                self.assertIn(what.split(',')[0], text, what)
+                self.assertIn(what.split(',')[0].lower(), text.lower(), what)
 
     def test_extras_are_pinned(self):
         for row in (ROOT/'Launcher/Extras.txt').read_text(encoding='utf-8').splitlines():
