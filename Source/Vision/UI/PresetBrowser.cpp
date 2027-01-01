@@ -146,7 +146,7 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 		Body->AddSlot().AutoHeight().Padding(0,0,0,6)[SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1)[Load]
 			+SHorizontalBox::Slot().AutoWidth().Padding(8,0)[Edit]
-			+SHorizontalBox::Slot().AutoWidth()[Button(PendingDelete==I ? TEXT("Confirm delete") : TEXT("Delete"),[this,NM,I]()
+			+SHorizontalBox::Slot().AutoWidth()[Button(PendingDelete==I ? TEXT("Delete? Press again") : TEXT("Delete"),[this,NM,I]()
 			{
 				if (PendingDelete==I && NM->Studio.Presets.IsValidIndex(I))
 				{

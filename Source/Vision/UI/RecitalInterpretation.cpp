@@ -139,7 +139,7 @@ TSharedRef<SWidget> URecitalInterpretation::Card(const FString& Id, const FStrin
 	if (bMine)
 	{
 		Tools->AddSlot().AutoWidth()[Tool(TEXT("\uE8AC"), TEXT("Rename"), [this, Id, Name]() { Renaming = Id; NewName = Name; Refresh(); }, {}, 11)];
-		Tools->AddSlot().AutoWidth()[Tool(TEXT("\uE74D"), Doomed == Id ? TEXT("Press again to delete") : TEXT("Delete"), [this, I, Id]()
+		Tools->AddSlot().AutoWidth()[Tool(TEXT("\uE74D"), Doomed == Id ? TEXT("Delete? Press again") : TEXT("Delete"), [this, I, Id]()
 		{
 			if (Doomed == Id) { I->Remove(Id); Doomed.Reset(); }
 			else Doomed = Id;
@@ -294,7 +294,7 @@ TSharedRef<SWidget> URecitalInterpretation::Knob(int32 k)
 				})]]
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(30).HAlign(HAlign_Right)
 				[SNew(SBox).Visibility_Lambda([Changed]() { return Changed() ? EVisibility::Visible : EVisibility::Hidden; })
-					[Tool(TEXT("\uE7A7"), TEXT("Back to the preset"), [I, k]() { I->Reset(k); }, {}, 11)]]]];
+					[Tool(TEXT("\uE7A7"), TEXT("Undo changes to this control"), [I, k]() { I->Reset(k); }, {}, 11)]]]];
 }
 
 TSharedRef<SWidget> URecitalInterpretation::Controls()
@@ -305,7 +305,7 @@ TSharedRef<SWidget> URecitalInterpretation::Controls()
 		+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Simple"), [this, I]() { I->Book.bAdvanced = false; I->SaveAt = FPlatformTime::Seconds() + .8; Refresh(); }, [I]() { return !I->Book.bAdvanced; })]
 		+SHorizontalBox::Slot().AutoWidth().Padding(4, 0)[Button(TEXT("All controls"), [this, I]() { I->Book.bAdvanced = true; I->SaveAt = FPlatformTime::Seconds() + .8; Refresh(); }, [I]() { return I->Book.bAdvanced; })]
 		+SHorizontalBox::Slot().FillWidth(1)[SNew(SBox)]
-		+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Reset to preset"), [I]() { I->ResetAll(); })]];
+		+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Undo changes"), [I]() { I->ResetAll(); })]];
 	// How the instrument itself sounds has a panel of its own.
 	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Button(TEXT("Piano, room and recording: the Sound panel   /   V"), [this]() { if (Menu.IsValid()) Menu->ShowSound(true); })];
 	for (int32 g = 0; g < int32(Music::EGroup::Instrument); ++g)
@@ -598,9 +598,9 @@ TSharedRef<SWidget> URecitalInterpretation::Scopes()
 		Chip->SetToolTipText(Say(Tip));
 		Row->AddSlot().AutoWidth().Padding(0, 0, 5, 0)[Chip];
 	};
-	Choice(TEXT("Everywhere"), EScope::Everywhere, TEXT("Changes apply to all music without settings of its own"));
-	if (bScore) Choice(Piece, EScope::Piece, Piece + TEXT("\nChanges apply to this piece only"));
-	if (bSections) Choice(Section, EScope::Section, Section + TEXT("\nChanges apply to this section only"));
+	Choice(TEXT("All music"), EScope::Everywhere, TEXT("Changes apply to all music without settings of its own"));
+	if (bScore) Choice(TEXT("This piece"), EScope::Piece, Piece + TEXT("\nChanges apply to this piece only"));
+	if (bSections) Choice(TEXT("This sheet"), EScope::Section, Section + TEXT("\nChanges apply to this sheet only"));
 	Row->AddSlot().FillWidth(1)[SNew(SBox)];
 	Row->AddSlot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).Visibility_Lambda([I]() { return I->Scope != EScope::Everywhere && I->HasOwn(I->Scope, I->Piece, I->Section) ? EVisibility::Visible : EVisibility::Collapsed; })
 		[Tool(TEXT("\uE7A7"), TEXT("Give up these settings and play like the rest"), [this, I]() { I->DropOwn(); Refresh(); }, []() { return Brass; })]];
