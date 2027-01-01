@@ -80,8 +80,9 @@ def missed_heads(gray, mask, systems, dets):
         stroke = next((s for s in strokes if holds(s, x, y, held, sp)), None)
         if stroke is None:
             continue
-        # Written value and direction come from the nearest certain head, a mate on the same stem before any other.
-        near = min(sure, key=lambda d: (abs(middle(d)[0]-x)+2*abs(middle(d)[1]-y)*(abs(middle(d)[0]-x) > .5*sp)))
+        # The written value comes from a certain head on the same stem, or else from the nearest one.
+        mates = [d for d in sure if .3*sp < abs(stroke.x-middle(d)[0]) < .95*sp and stroke.top-.6*sp < middle(d)[1] < stroke.low+.6*sp]
+        near = min(mates or sure, key=lambda d: abs(middle(d)[0]-x)+2*abs(middle(d)[1]-y))
         box = [float(x-.625*sp), float(y-.6*sp), float(x+.625*sp), float(y+.6*sp)]
         attrs = {**near['attrs'], 'dots': '<na>', 'grace': '<na>', 'stem_dir': 'up' if stroke.x > x else 'down'}
         new = dict(cls=near['cls'], conf=float(best[y, x])-.3, xyxy=box, votes={near['cls']: 1.}, attrs=attrs, twin=True)
@@ -133,5 +134,5 @@ def crossed(gray, box):
     q = gray[max(0, t):b+1, max(0, l):r+1].astype(np.float32)
     if min(q.shape) < 6:
         return True
-    return max(float(np.corrcoef(q[:, k:].ravel(), q[:, k:][:, ::-1].ravel())[0, 1]) if k >= 0 else
-               float(np.corrcoef(q[:, :k].ravel(), q[:, :k][:, ::-1].ravel())[0, 1]) for k in range(-3, 4)) > .5
+    parts = [q[:, k:] if k >= 0 else q[:, :k] for k in range(-3, 4)]          # the box may sit a little to one side
+    return any(float(v.std()) < 1e-3 or np.corrcoef(v.ravel(), v[:, ::-1].ravel())[0, 1] > .5 for v in parts)

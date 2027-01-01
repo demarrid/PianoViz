@@ -2,7 +2,7 @@
 python test_engraving.py"""
 from types import SimpleNamespace as NS
 import unittest
-import beam_sums, clock, clockread, curves, heights, pitch
+import beam_sums, clock, clockread, curves, heights, pitch, second_look
 import theory as T
 from clock import Q, Event
 
@@ -201,6 +201,17 @@ class Heights(unittest.TestCase):
         heights.level(row, page(.7))
         self.assertEqual([h.pos for h in row], [7]*5)
 
+    def test_two_neighbours_settle_it_only_from_both_sides(self):
+        def moved(xs, drift=0.):
+            row = [head(x, 7) for x in xs]
+            row[1].pos = 8
+            row[2].y += drift
+            heights.level(row, page())
+            return row[1].pos
+        self.assertEqual(moved((100, 130, 160)), 7)
+        self.assertEqual(moved((100, 190, 130)), 8)               # both on its left
+        self.assertEqual(moved((100, 130, 160), 3.), 8)           # they do not agree
+
 
 class Signs(unittest.TestCase):
     def test_fingering_is_no_sharp(self):
@@ -222,6 +233,28 @@ class Stems(unittest.TestCase):
 
     def test_real_second_stays_together(self):
         self.assertEqual(self.groups((100, 4), (124, 5)), [[100, 124]])
+
+    def test_too_wide_for_a_second(self):
+        self.assertEqual(self.groups((97, 4), (125, 5)), [[97], [125]])
+
+    def parted(self, *notes, **more):
+        """What a second look offers for these heads on one stroke below them, and the groups it makes of each."""
+        line = NS(way=-1, beam=3, x=notes[0][0]-12.)
+        heads = [head(x, pos, line=line) for x, pos in notes]
+        for h in heads:
+            h.box, h.others = (h.x-12, h.y-10, h.x+12, h.y+10), []
+            vars(h).update(more)
+        return [sorted(sorted(h.x for h in g) for g in clock.stems(hs, SP))
+                for kind, _, _, hs, _ in second_look.alternatives([], heads, [], [], [], 2*Q, SP, set()) if kind == 'part']
+
+    def test_second_look_parts_two_quick_notes(self):
+        self.assertEqual(self.parted((124, 4), (98, 5)), [[[98], [124]]])
+
+    def test_second_look_keeps_a_real_second(self):
+        self.assertEqual(self.parted((124, 4), (102, 5)), [])     # no wider than a second's two heads
+        self.assertEqual(self.parted((124, 4), (98, 6)), [])      # a third
+        self.assertEqual(self.parted((124, 4), (98, 5), (124, 2)), [])
+        self.assertEqual(self.parted((124, 4), (98, 5), kind='quarter'), [])
 
 
 class Curves(unittest.TestCase):
