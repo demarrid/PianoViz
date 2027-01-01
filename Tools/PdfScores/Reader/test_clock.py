@@ -615,6 +615,44 @@ class Ties(unittest.TestCase):
         self.assertTrue(curves.figure(held[0], held[2]))
         self.assertFalse(curves.figure(held[0], held[1]))
 
+    def joined(self, steps, mark=None, between=None, curves_drawn=1):
+        """How many notes are read as held under a curve that fits no more than roughly."""
+        pos = [2*k for k in range(len(steps))]
+        a, z = note(100, 1), note(240, 1)
+        row = [a, note(170, .5), z] if between is not None else [a, z]
+        for k, e in enumerate(row):
+            e.on = round(k*Q/(len(row)-1))
+            h = e.heads[0]
+            own = steps if e is a or e is z else (between,)
+            e.heads = [NS(**{**vars(h), 'y': 200.-10*p, 'step': 35+s, 'midi': 60+s, 'printed': None, 'ties': .15}) for p, s in zip(pos, own)]
+        dets = [dict(cls='curve', conf=.95, xyxy=(126., 210.-20*k, 214., 226.-20*k)) for k in range(curves_drawn)]
+        if mark:
+            dets.append(dict(cls=mark[0], conf=.9, xyxy=(mark[1]-3, mark[2]-3, mark[1]+3, mark[2]+3)))
+        p = page(dets, [])
+        p.systems[0].bars = [0., 1000.]
+        held, arcs, spaces, edges = curves.gather([p], [{k: (226.-20*k, 226.-20*k, -1) for k in range(curves_drawn)}], [2.], [row])
+        return len(curves.link(held, arcs, spaces, edges))
+
+    def test_a_struck_note_is_not_held(self):
+        self.assertEqual(self.joined((0,)), 1)
+        self.assertEqual(self.joined((0,), ('artic_stacc', 240, 224)), 0)          # a dot at the curve's end
+        self.assertEqual(self.joined((0,), ('artic_stacc', 240, 176)), 1)          # one on the other side, for another voice
+        self.assertEqual(self.joined((0,), ('artic_stacc', 100, 224)), 1)          # one under the first note
+
+    def test_a_narrow_call_goes_by_the_ends_of_the_curve(self):
+        fits, misses = np.zeros((2, len(curves.FEATURES)), np.float32)
+        misses[curves.FEATURES.index('left cost')] = 4.
+        for p, want in ((.47, [True, False]), (.57, [True, False]), (.3, [False, False]), (.8, [True, True])):
+            with patch.object(curves, 'belief', lambda F: np.array([p, p])):
+                self.assertEqual((curves.weighed([fits, misses], .5) >= .5).tolist(), want, p)
+
+    def test_a_curve_over_another_note_is_a_slur(self):
+        self.assertEqual(self.joined((0,), between=2), 0)
+
+    def test_each_tie_of_a_chord_has_its_curve(self):
+        self.assertEqual(self.joined((0, 2)), 0)
+        self.assertEqual(self.joined((0, 2), curves_drawn=2), 2)
+
     def test_a_chord_that_trades_its_voices(self):
         head = lambda step, pos: NS(step=step, shift=0, printed=None, alter=0, midi=60+step, w=20, h=16, x=0, y=0)
         row = [NS(steps=s) for s in ((28,), (28, 30), (28, 30))]
