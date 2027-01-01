@@ -58,6 +58,10 @@ class Player final : public AudioIODeviceCallback {
     int64 clock=0, origin=0;
     double rate=48000;
 public:
+    std::atomic<float> volume{.25f};
+    std::atomic<bool> click{false};
+    float previous=.25f;
+    double clickAge=1;
     explicit Player(AudioPluginInstance& s):synth(s) {}
     void audioDeviceAboutToStart(AudioIODevice* d) override {prepare(d->getCurrentSampleRate(),d->getCurrentBufferSizeSamples());}
     void prepare(double r,int n) {
@@ -107,6 +111,19 @@ public:
         buffer.setSize(2,n,false,false,true);
         buffer.clear();
         synth.processBlock(buffer,midi);
+        if(click.exchange(false)) clickAge=0;
+        const float target=volume.load();
+        for(int i=0;i<n;++i) {
+            const float gain=previous+(target-previous)*(i+1)/n;
+            float tap=0;
+            if(clickAge<.035) {
+                tap=float(.09*std::sin(6100*clickAge)*std::exp(-190*clickAge));
+                clickAge+=1/rate;
+            }
+            for(int c=0;c<2;++c)
+                buffer.setSample(c,i,jlimit(-.89f,.89f,gain*(buffer.getSample(c,i)+tap)));
+        }
+        previous=target;
         for(int c=0;c<channels;++c) {
             if(!out[c]) continue;
             if(channels==1) {
@@ -333,6 +350,13 @@ int main(int argc,char** argv) {
         while(std::getline(std::cin,line)){
             std::istringstream words(line);
             const int first=words.peek();
+            if(line=="click"){player.click=true;continue;}
+            if(first=='M'){
+                words.get();
+                float gain;
+                if(words>>gain && std::isfinite(gain)) player.volume=jlimit(0.f,1.f,gain);
+                continue;
+            }
             if(first=='V') {
                 felt::Sound s;
                 if(s.parse(line.substr(1))) voicer.set(s);

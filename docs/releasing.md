@@ -4,7 +4,7 @@ How a version gets from the source code to a player. The real build needs the ma
 
 ## Use the launcher with a local developer build
 
-Open **Settings → Updates & extras → Launch source (Developer)** in Vision.
+Open **Settings â†’ Updates & extras â†’ Launch source (Developer)** in Vision.
 - **Choose packaged build**: select the package root that contains the built Vision game. The next start from the launcher opens that location directly.
 - On Windows, **Choose source project**: select the folder containing `Vision.uproject`, then the Unreal installation folder (for example `C:\Users\yourname\Epic Games\UE_5.9`). Compile the `VisionEditor` Development target first. The launcher runs the existing compiled game target in fullscreen mode, without opening the editor.
 - **Restart local build** saves the current settings, waits for Vision to close, and starts the currently selected local compiled files.
@@ -48,24 +48,11 @@ The same options can be set from the launcher executable (build it once with `La
 
 ## Once, before the first release
 
-Windows PowerShell in the project folder, with the editor and Vision closed. **Do step 1 before you pull this change.** It takes the files learned from recordings out of Git, and a pull deletes files that leave Git.
+Windows PowerShell in the project folder, with the editor and Vision closed.
 
-1. Keep your private files. They go to `Private`, which Git ignores, and your own build goes on using them.
+1. Back up the ignored `Private` directory locally. The public history no longer contains the learned models. `Keep-Private.ps1` is only for recovery from a pre-cleanup clone. Never merge old branches back into this history. Reapply reviewed changes on a fresh branch from current main.
 
-   ```powershell
-   git fetch origin
-   git show origin/release-1.0:Tools/Private/Keep-Private.ps1 | Out-File $env:TEMP\Keep-Private.ps1 -Encoding ascii
-   powershell -ExecutionPolicy Bypass -File $env:TEMP\Keep-Private.ps1
-   ```
-
-   It copies 22 files, compares each with what Git has, and stops with a message if one is wrong.
-
-2. Get the branch, build it and play it as you always do.
-
-   ```powershell
-   git switch release-1.0
-   .\Play-Vision.ps1
-   ```
+2. Pull main and use `Play-Vision.ps1` to test. For a private development build, create an empty `Private/ENABLED` file alongside the local data before rebuilding. Shipping builds always disable it.
 
    Look at: your styles and sounds, the Recordings tab, fonts and icons, a PDF, **Settings, Updates & extras**, and a PDF export.
 
@@ -125,18 +112,7 @@ Windows PowerShell in the project folder, with the editor and Vision closed. **D
 
 ## The public repository
 
-The plan is a new, clean public repository, and this one private with its history and experiments. These steps are the maintainer's to do:
-
-1. On GitHub, rename this repository to `Vision-private` and make it private (**Settings, General**). Do it as soon as you like: until then, everyone can download the files learned from recordings.
-2. Create an empty public repository called `Vision`, with no README.
-3. Fill it with one first commit from the finished state, without this history:
-
-   ```powershell
-   .\Tools\Release\New-Public.ps1 -Into C:\Repositories\Vision-public
-   ```
-
-   It exports the tracked files of this commit to a new folder, leaves out what belongs only here, searches the rest for private files and names, and makes the first commit. It sends nothing. The commands to push are printed at the end.
-4. In the new repository, turn on **Private vulnerability reporting**. The [website](site/README.md) waits until you turn on Pages.
+Keep demarrid/Vision public for free downloads and updates. Use only branches based on the cleaned history. Check the release contents and the room reference rights in [origins](origins.md) before publishing.
 
 ## Every release
 

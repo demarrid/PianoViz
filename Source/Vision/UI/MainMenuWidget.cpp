@@ -57,6 +57,9 @@ TSharedRef<SWidget> UMainMenuWidget::RebuildWidget()
 	return Super::RebuildWidget();
 }
 
+void PlayVisionClick();
+void UPianoButton::ClickSound() { PlayVisionClick(); }
+
 UButton* UMainMenuWidget::MakeButton(const FString& Label, UTextBlock** OutLabel)
 {
 	UButton* Btn = WidgetTree->ConstructWidget<UPianoButton>();
@@ -451,6 +454,7 @@ void UMainMenuWidget::BuildUI()
 void UMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (auto* AudioManager = GetNoteManager()) AudioManager->ApplyVolume();
 
 	BtnCinema->OnClicked.AddDynamic(this, &UMainMenuWidget::OnCinemaClicked);
 	BtnSettings->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSettingsClicked);

@@ -2,6 +2,8 @@
 # A row is a pattern and what it is. THIRD_PARTY_NOTICES.md gives the origin and licence of each.
 
 ! Vision.exe                                          | Launcher
+  NOTICES.txt                                         | Unreal Engine
+  Vision/Binaries/Win64/DML/x64/DirectML.dll           | Unreal Engine
 ! LICENSE                                             | Vision's own licence
 ! THIRD_PARTY_NOTICES.md                              | Notices
 ! PLAYER_LICENSE.txt                                  | Terms for players

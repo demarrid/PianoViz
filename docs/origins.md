@@ -16,7 +16,7 @@
 | PyMuPDF | Its AGPL would reach further than wanted. PDFium reads pages, and Vision writes PDFs itself |
 | Goudy Old Style, Tw Cen MT, Segoe and Times New Roman | They come with Windows and Office and may not be passed on |
 
-These files are not in the newest state of this repository. The earlier commits of the original repository still hold some of them, which is why the public one starts from a clean first commit.
+These files are not in the newest state of this repository. The public branches were rewritten to remove the fitted sounds and the two learned models. Older clones and pull request references may retain copies.
 
 ## Checked and kept
 
@@ -27,6 +27,6 @@ These files are not in the newest state of this repository. The earlier commits 
 
 ## Still open
 
-1. **The four rooms.** The reference photographs were found with a Google search, and their owners and licences are unknown. No photograph is in Vision, but each render keeps its photograph's viewpoint and layout, so an owner could object that it is too close. The maintainer knows this and chose on 1 January 2027 to keep the rooms as they are. Nobody has cleared them.
+1. **The four rooms.** The December 29 reference chat linked [Stage Grand](https://www.worldpianonews.com/wp-content/uploads/2026/06/steinway-carnegie-hall-limited-edition-stage-out-iso_post-1024x577.webp), [Home Grand (Google thumbnail only)](https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQh2cty6Etm8kwWGKnx13SVyGhQ4fuy-U26qy6oFQS6aYNTo6tL-QQ6nitt&s=10), [Home Upright](https://images.squarespace-cdn.com/content/v1/55313f1de4b0aca1f659fb84/1560389192254-90WMSUIJCDH7HO914AYA/Midcentury+traditional+living+room+with+upright+piano%2C+violin%2C+and+art), and [Grand Library](https://www.dreamstime.com/grand-piano-luxurious-library-warm-lighting-sits-open-sheet-music-dimly-lit-surrounded-bookshelves-filled-old-books-image367577599). These links establish the references used. Ownership and permission remain unverified. No photograph is in Vision, but each render keeps its photograph's viewpoint and layout, so an owner could object that it is too close. The maintainer knows this and chose on 1 January 2027 to keep the rooms as they are. Nobody has cleared them.
 2. Unreal's terms and the AGPL do not mix in one program. The sound program is therefore a separate one that the game starts and talks to over a pipe. This is a common reading of both licences, and not a ruling.
 3. If Vision ever earns money, have a lawyer look at the two points above and at the JUCE licence first.

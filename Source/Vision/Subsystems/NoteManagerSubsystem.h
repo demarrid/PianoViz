@@ -94,6 +94,8 @@ public:
 	FPianoPreferences Look;
 	FPianoStudio Studio;
 	void QueueSave();
+	void ApplyVolume();
+	void ButtonClick() { SendLine(TEXT("click\n")); }
 	bool SaveStudio();
 	bool SaveMidi(bool bRecordingSnapshot = false);
 	FString SaveStatus, MidiStatus;

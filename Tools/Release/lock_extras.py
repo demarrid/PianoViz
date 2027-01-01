@@ -6,6 +6,7 @@
 Writes Launcher/Extras/<name>.lock, which Vision hands to pip with --require-hashes, so nothing else can be installed.
 Commit the result. An extra without its lock file is not offered to players. Works on any system with pip 23 or newer.
 """
+import hashlib
 import json
 import subprocess
 import sys
@@ -32,11 +33,19 @@ def lock(name):
     rows, total = [], 0
     for item in sorted(found, key=lambda i: i['metadata']['name'].lower()):
         url = item['download_info']['url'].split('#')[0]
-        digest = item['download_info']['archive_info']['hashes']['sha256']
+        digest = item['download_info']['archive_info'].get('hashes', {}).get('sha256')
         if not url.startswith('https://'):
             sys.exit(f'Not a safe address: {url}')
-        with urllib.request.urlopen(urllib.request.Request(url, method='HEAD')) as head:
-            total += int(head.headers['Content-Length'])
+        # Some wheel indexes supply metadata without an archive digest.
+        with urllib.request.urlopen(urllib.request.Request(url, method='HEAD' if digest else 'GET')) as response:
+            if digest:
+                total += int(response.headers['Content-Length'])
+            else:
+                sha = hashlib.sha256()
+                for chunk in iter(lambda: response.read(1 << 20), b''):
+                    total += len(chunk)
+                    sha.update(chunk)
+                digest = sha.hexdigest()
         rows.append(f'{item["metadata"]["name"]} @ {url} --hash=sha256:{digest}')
     out = ROOT/'Launcher/Extras'/f'{name}.lock'
     out.parent.mkdir(parents=True, exist_ok=True)

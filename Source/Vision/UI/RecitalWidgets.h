@@ -9,6 +9,8 @@
 #include "Widgets/Text/STextBlock.h"
 
 /** Slate pieces shared by the settings and sections panels. */
+void PlayVisionClick();
+
 namespace Recital
 {
 using FAction = TFunction<void()>;
@@ -37,6 +39,7 @@ struct FGlide
 class SLiveButton : public SButton
 {
 public:
+	virtual void Press() override { if (!IsPressed()) PlayVisionClick(); SButton::Press(); }
 	SLiveButton() { SetCanTick(true); }
 	void Construct(const FArguments& Args)
 	{
@@ -47,7 +50,7 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double Time, const float DeltaTime) override
 	{
 		SButton::Tick(Geometry, Time, DeltaTime);
-		const float Lift = Hover.To(IsHovered() && IsEnabled() ? 1.f : 0.f), Give = Press.To(IsPressed() ? 1.f : 0.f, 26.f);
+		const float Lift = Hover.To(IsHovered() && IsEnabled() ? 1.f : 0.f), Give = PressMotion.To(IsPressed() ? 1.f : 0.f, 26.f);
 		const float Share = Lift * .75f - Give * 1.5f;
 		if (Share == Last) return;
 		Last = Share;
@@ -57,7 +60,7 @@ public:
 		SetRenderTransform(FSlateRenderTransform(FScale2D(Scale)));
 	}
 private:
-	FGlide Hover, Press;
+	FGlide Hover, PressMotion;
 	float Last = 0.f;
 };
 

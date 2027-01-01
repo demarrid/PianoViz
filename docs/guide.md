@@ -1,5 +1,7 @@
 # Player guide
 
+Open **Settings** with **F8**. **Master volume** starts at 25% and controls the piano, button clicks and media. Set it to 0% to mute playback. Use **Quit Vision** beside **Done** to close the game.
+
 Everything Vision does, in the order you are likely to need it. [Keyboard shortcuts](keys.md) and [PDF sheet music](pdf-import.md) have their own pages.
 
 Your files are in `%LOCALAPPDATA%\Vision\Saved`. Paste that into the address bar of File Explorer to open it. Where this guide says `Saved`, it means that folder. When you run Vision from its source code, it is the `Saved` folder of the project.
