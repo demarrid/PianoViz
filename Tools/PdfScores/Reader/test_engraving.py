@@ -216,6 +216,29 @@ class Heights(unittest.TestCase):
         self.assertEqual(moved((100, 130, 160), 3.5), 8)           # they do not agree
 
 
+class CutStaff(unittest.TestCase):
+    """The last line of the singer's staff at the upper edge of a picture of the piano part."""
+    def kept(self, pos, line=None, ledger=1., top=40):
+        m = np.full((420, 900), 255, np.uint8)
+        for k in range(5):
+            m[top+119+20*k:top+122+20*k] = 0                      # the staff, its upper line at y = 120
+        if line:
+            m[top+160-10*line-1:top+160-10*line+2, 20:880] = 0
+        s = NS(space=SP, x0=0., x1=900., at=lambda x: (top+160., SP), y=lambda x, p: top+160-p*SP/2, pos=lambda x, y: (top+160-y)/(SP/2)-.09)
+        h = NS(**{**vars(head(450, pos, y=top+160-pos*SP/2)), 'ledger': ledger, 'others': []})
+        p = NS(systems=[NS(staves=[s, s])], heads=[h])
+        return len(heights.refine(layout.Ink(m), p).heads)
+
+    def test_a_head_of_the_cut_staff_goes(self):
+        self.assertEqual(self.kept(14, line=15, top=0), 0)
+        self.assertEqual(self.kept(13, line=17, ledger=.6, top=20), 0)
+
+    def test_a_high_note_of_this_staff_stays(self):
+        self.assertEqual(self.kept(13, top=0), 1)                 # no such line
+        self.assertEqual(self.kept(10, line=15, top=0), 1)        # a full ladder leads to it
+        self.assertEqual(self.kept(14, line=15, top=100), 1)      # not at the edge
+
+
 class LedgerLines(unittest.TestCase):
     """Heads above a staff whose ledger lines stand further apart than its own lines, as old plates have them."""
     def counted(self, lines, y, short=False, side=1, beside=None):

@@ -84,6 +84,19 @@ def foreign(ink, staff, reach=16):
     return out
 
 
+MARGIN = 4                                    # staff spaces from the picture's edge where a neighbouring staff may be cut off
+
+
+def cut(ink, staff, side, reach=22):
+    """Heights beyond this staff with a line along nearly all of it. At the edge of a picture that is the last line of a
+    staff the picture does not hold, such as the singer's."""
+    sp = staff.space
+    xs = np.arange(staff.x0+sp, staff.x1-2*sp, 2*sp)
+    drift = int(.35*sp)
+    return [k for k in range(6*side, (reach+1)*side, side) if len(xs) > 5 and
+            np.mean([max(ink.across(staff.y(x, k)+d, x, x+2*sp) for d in range(-drift, drift+1)) > .8 for x in xs]) > .85]
+
+
 def doubt(heads, page):
     """Two heads of one column cannot be neighbours, so where counting says so it was wrong about one of them."""
     sure = [h for h in heads if getattr(h, 'sure', False)]
@@ -151,7 +164,7 @@ def level(heads, page):
 def refine(ink, page):
     """Correct heights beyond the staff, and drop heads that belong to something this page's systems do not hold."""
     keep = []
-    others = {}
+    others, edges = {}, {}
     for h in page.heads:
         beyond = max(0, (abs(h.pos)-4)//2)
         if beyond >= 4 and h.ledger < .5 or beyond >= 6 and h.ledger < .85:
@@ -169,6 +182,14 @@ def refine(ink, page):
                 others[h.system, h.staff] = foreign(ink, page.systems[h.system].staves[h.staff])
             if sum(0 < k*np.sign(h.pos) <= abs(h.pos)+2 for k in others[h.system, h.staff]) > 1:
                 continue
+            s, side = page.systems[h.system].staves[h.staff], 1 if h.pos > 0 else -1
+            if (h.y if side > 0 else ink.h-h.y) < MARGIN*s.space:
+                if (h.system, h.staff, side) not in edges:
+                    edges[h.system, h.staff, side] = cut(ink, s, side)
+                away = min((abs(abs(k)-abs(h.pos)) for k in edges[h.system, h.staff, side]), default=99)
+                # On or right beside that line, or near it with no full ladder from here: a head of the other staff.
+                if away < 2 or away < 6 and h.ledger < .95:
+                    continue
         keep.append(h)
         if abs(h.pos) < 5:
             continue
