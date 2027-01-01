@@ -47,11 +47,12 @@ struct FSetting
 {
 	bool bSourceLines = false;        // break lines and share out the bars as the printed page does
 	bool bNumbers = true;             // bar numbers
+	int MaxBars = 0;                   // optional cap; automatic width breaks may be earlier
 };
 
 /** Everything a score shows. A page read from print keeps its own clefs, stems, beams and signs. */
 std::vector<FSystem> Layout(const Performer::FScore& Score, float Width, const FSetting& Setting = {});
-std::vector<FSystem> Layout(const std::vector<Performer::FSheetNote>& Notes, const std::vector<Performer::FBar>& Bars, float Width);
+std::vector<FSystem> Layout(const std::vector<Performer::FSheetNote>& Notes, const std::vector<Performer::FBar>& Bars, float Width, const FSetting& Setting = {});
 
 /** Writes a performance down: nearest simple rhythm, voices, ties over the bar and rests. */
 struct FPlayed { int Pitch; double Beat, Length; int Staff, Hand; int Stroke = -1; };

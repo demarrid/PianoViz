@@ -80,6 +80,7 @@ private:
 	mutable std::vector<Engraver::FSystem> Systems;
 	mutable int32 Revision = -1;
 	mutable int32 LaidOutAnalysis = -1;
+	mutable int32 LaidOutMeasures = -1;
 	/** What the music does, worked out once a piece. */
 	mutable TSharedPtr<Harmony::FAnalysis> Analysis;
 	mutable FVector2f LaidOutSize = FVector2f::ZeroVector;

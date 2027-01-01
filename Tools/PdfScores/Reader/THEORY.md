@@ -2,7 +2,7 @@
 
 Added 1 January 2027. One analysis of the notes does two jobs:
 
-1. **The player reads it with the sheet.** Press **H** in the game, or choose *Music theory* under Settings, Score. It shows local keys, Roman numerals with inversion figures, secondary dominants and leading-tone chords, sevenths and extensions, cadences, chord symbols, the rhythmic habit of each section and hemiolas.
+1. **The player reads it with the sheet.** Press **Shift+H** in the game, or select any combination under *Music theory* in Settings, Sheet music. It shows local keys, Roman numerals with inversion figures, secondary dominants and leading-tone chords, sevenths and extensions, cadences, chord symbols, the rhythmic habit of each section and hemiolas.
 2. **The PDF reader uses it as a prior.** A section written in continuous triplets is triplets in every bar, and a right hand that plays one line does not suddenly strike two notes at once. Where a bar breaks such a habit and reads badly, the Clock reader reads it again with the habit in mind.
 
 The brief that started this is in the maintainer's notes on music theory.

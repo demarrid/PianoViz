@@ -99,29 +99,31 @@ bool USheetMusicWidget::Initialize()
 
 void USheetMusicWidget::Refresh(const UNoteManagerSubsystem& Notes, const FVector2f& Size) const
 {
-	if (Revision == Notes.GetSheetRevision() && LaidOutSize.Equals(Size, .1f) && LaidOutAnalysis == Notes.Look.Analysis) return;
+	const int32 Measures = Print.System < 0 ? Notes.Look.MeasuresPerSystem(Notes.bCinema) : 0;
+	if (Revision == Notes.GetSheetRevision() && LaidOutSize.Equals(Size, .1f) && LaidOutAnalysis == Notes.Look.Analysis && LaidOutMeasures == Measures) return;
 	if (Revision != Notes.GetSheetRevision()) Analysis.Reset();
 	Revision = Notes.GetSheetRevision();
 	LaidOutSize = Size;
 	LaidOutAnalysis = Notes.Look.Analysis;
+	LaidOutMeasures = Measures;
 	const double Before = FPlatformTime::Seconds();
 	const Performer::FScore* Page = Notes.GetPrinted();
 	Engraver::FSetting Setting;
 	Setting.bSourceLines = Print.System >= 0 && Print.bSourceLines;
 	Setting.bNumbers = Print.System < 0;
+	Setting.MaxBars = Measures;
 	// Music that reaches far off the staves gets a smaller staff, down to two thirds.
 	float Tall = Engraver::Height;
 	for (int32 Pass = 0; Pass < 3; ++Pass)
 	{
 		Space = Print.System >= 0 ? Print.Space : Size.Y / Tall;
 		const float Width = (Size.X - 2 * Margin) / Space;
-		Systems = Page ? Engraver::Layout(*Page, Width, Setting) : Engraver::Layout(Notes.GetSheet(), Notes.GetBars(), Width);
+		Systems = Page ? Engraver::Layout(*Page, Width, Setting) : Engraver::Layout(Notes.GetSheet(), Notes.GetBars(), Width, Setting);
 		// Keys, chords and the rhythmic habits of the piece, written under and above its lines (Notation/Harmony.cpp).
-		static const int Shows[] = {0, Harmony::Numerals, Harmony::Numerals | Harmony::Symbols, Harmony::Numerals | Harmony::Symbols | Harmony::Rhythm};
 		if (Notes.Look.Analysis > 0 && Print.System < 0)
 		{
 			if (!Analysis) Analysis = MakeShared<Harmony::FAnalysis>(Page ? Harmony::Analyse(Page->Sheet, Page->Bars) : Harmony::Analyse(Notes.GetSheet(), Notes.GetBars()));
-			Harmony::Annotate(Systems, *Analysis, Shows[FMath::Clamp(Notes.Look.Analysis, 0, 3)]);
+			Harmony::Annotate(Systems, *Analysis, Notes.Look.Analysis);
 		}
 		if (Print.System >= 0) break;
 		float Most = Engraver::Height;
@@ -376,13 +378,13 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 			bLong ? &Beam : &Spot, ESlateDrawEffect::None, Tint);
 	};
 
-	const auto Halo = [&](FVector2f A, FVector2f B, float Lean, float Lift, float Other)
+	const auto Halo = [&](FVector2f A, FVector2f B, float Lean, float Lift, float Other, float ItemSurge)
 	{
-		if (Surge <= 0.f) return;
+		if (ItemSurge <= 0.f) return;
 		const float Across = (B.X - A.X) * Lean;
 		FSlateDrawElement::MakeCubicBezierSpline(Out, Glows, AllottedGeometry.ToPaintGeometry(), A,
 			FVector2f(A.X + Across, FMath::Lerp(A.Y, B.Y, Lean) + Lift * Space), FVector2f(B.X - Across, FMath::Lerp(B.Y, A.Y, Lean) + Other * Space), B,
-			.8f * Space, ESlateDrawEffect::None, Hot.CopyWithNewOpacity(FMath::Min(.28f * Surge, 1.f) * Alpha));
+			.8f * Space, ESlateDrawEffect::None, Hot.CopyWithNewOpacity(FMath::Min(.28f * ItemSurge, 1.f) * Alpha));
 	};
 
 	const int32 View = bPrint ? int32(UNoteManagerSubsystem::Printed) : Notes->NoteView();
@@ -403,6 +405,7 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		const double Off = bNote ? Notes->GetSheetOff(Item.Note) : 0.;
 		const float Kept = bKeep && bNote && !bAhead ? FMath::Max(Notes->GetSheetKept(Item.Note), Age < 0.f ? 1.f : 0.f) : 0.f;
 		if (bKeep && bNote) Color.A *= Notes->Look.SheetNoteOpacity(Kept);
+		const float ItemSurge = bPrint ? 0.f : Notes->Look.SheetItemSurge(Surge, bNote, Kept);
 		const bool Sounding = !bPrint && bNote && Item.bHead && !bAhead &&
 			Age >= 0.f && Position < Off && (!bKeep || Kept >= 1.f);
 		if (Notes->Look.bHighlight && (Sounding || (Kept > 0.f && Item.bHead)))
@@ -413,10 +416,10 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		// Score time keeps the bloom still on pause and repeatable after a seek.
 		const bool Appearing = bNote && !bPrint && !bAhead && Age >= 0.f && Age < .55f;
 		if (Appearing && bHidden && Notes->IsPlayingBack() && !Notes->IsWaiting()) Color.A *= .34f + .66f * FMath::SmoothStep(0.f, .13f, Age);
-		if (Surge > 0.f)
+		if (ItemSurge > 0.f)
 		{
-			const float Keep = FMath::Max(Color.A, .55f * FMath::Min(Surge, 1.f));
-			Color = FMath::Lerp(Color, Dark ? FLinearColor(1.f, .86f, .62f) : Hot, FMath::Min(.65f * Surge, .8f));
+			const float Keep = FMath::Max(Color.A, .55f * FMath::Min(ItemSurge, 1.f));
+			Color = FMath::Lerp(Color, Dark ? FLinearColor(1.f, .86f, .62f) : Hot, FMath::Min(.65f * ItemSurge, .8f));
 			Color.A = Keep;
 		}
 		Color.A *= Alpha;
@@ -427,14 +430,14 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		{
 			const auto& Font = FontFor(Item.Size);
 			const FString Text = FString::Chr(TCHAR(Item.Code));
-			if (Surge > 0.f)
+			if (ItemSurge > 0.f)
 			{
 				// Clefs and the brace stand taller than any other sign. The brace is drawn upward from its foot.
 				const bool Clef = Item.Code >= 0xE050 && Item.Code < 0xE080;
-				if (Item.Code == 0xE000) Light(A + FVector2f(.4f, -2.f * Item.Size) * Space, FVector2f(1.6f, 2.3f * Item.Size) * Space, Hot, .8f * Surge);
-				else Light(A + FVector2f(Clef ? 1.3f : .6f, 0.f) * Space * Item.Size, (Clef ? FVector2f(3.f, 4.6f) : FVector2f(2.2f)) * Space * Item.Size, Hot, .8f * Surge);
+				if (Item.Code == 0xE000) Light(A + FVector2f(.4f, -2.f * Item.Size) * Space, FVector2f(1.6f, 2.3f * Item.Size) * Space, Hot, .8f * ItemSurge);
+				else Light(A + FVector2f(Clef ? 1.3f : .6f, 0.f) * Space * Item.Size, (Clef ? FVector2f(3.f, 4.6f) : FVector2f(2.2f)) * Space * Item.Size, Hot, .8f * ItemSurge);
 			}
-			if (Item.bHead && Glow > 0.f && (Appearing || Sounding || Kept > 0.f))
+			if (Item.bHead && Glow > 0.f && (Appearing || Sounding || Kept > 0.f) && (!bKeep || Kept > 0.f))
 			{
 				// A loud attack throws its light further. The second half of a tie is not struck.
 				const float Force = Glow * FMath::Lerp(.45f, 1.4f, FMath::Square(Notes->GetSheetVelocity(Item.Note) / 127.f));
@@ -469,11 +472,11 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		{
 			// Boxes keep horizontal and vertical lines crisp. One pixel is the least that shows.
 			const float Thick = FMath::Max(Item.Size * Space, 1.f / AllottedGeometry.Scale);
-			if (Surge > 0.f)
+			if (ItemSurge > 0.f)
 			{
 				const bool Across = FMath::Abs(B.X - A.X) > FMath::Abs(B.Y - A.Y);
 				const float Long = .5f * FMath::Max(FMath::Abs(B.X - A.X), FMath::Abs(B.Y - A.Y)) + .5f * Space, Wide = .8f * Space;
-				Light((A + B) * .5f, Across ? FVector2f(Long, Wide) : FVector2f(Wide, Long), Hot, .8f * Surge, true);
+				Light((A + B) * .5f, Across ? FVector2f(Long, Wide) : FVector2f(Wide, Long), Hot, .8f * ItemSurge, true);
 			}
 			if (FMath::Abs(B.X - A.X) > FMath::Abs(B.Y - A.Y))
 				Box(FVector2f(FMath::Min(A.X, B.X), A.Y - Thick * .5f), FVector2f(FMath::Abs(B.X - A.X), Thick), Lines, Color);
@@ -481,11 +484,11 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 			break;
 		}
 		case Engraver::FItem::Beam:
-			if (Surge > 0.f)
+			if (ItemSurge > 0.f)
 			{
 				const FVector2f Along = B - A, Reach(.5f * Along.Size() + .4f * Space, (.5f * Item.Size + .8f) * Space);
 				FSlateDrawElement::MakeRotatedBox(Out, Glows, AllottedGeometry.ToPaintGeometry(Reach * 2.f, FSlateLayoutTransform((A + B) * .5f - Reach)), &Beam,
-					ESlateDrawEffect::None, FMath::Atan2(Along.Y, Along.X), Reach, FSlateDrawElement::RelativeToElement, Hot.CopyWithNewOpacity(FMath::Min(.9f * Surge, 1.f) * Alpha));
+					ESlateDrawEffect::None, FMath::Atan2(Along.Y, Along.X), Reach, FSlateDrawElement::RelativeToElement, Hot.CopyWithNewOpacity(FMath::Min(.9f * ItemSurge, 1.f) * Alpha));
 			}
 			FSlateDrawElement::MakeLines(Out, Lines, AllottedGeometry.ToPaintGeometry(), TArray<FVector2f>{A, B},
 				ESlateDrawEffect::None, Color, true, Item.Size * Space);
@@ -493,13 +496,13 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		case Engraver::FItem::Tie:
 		{
 			const float Lift = Engraver::LiftOf(Item);
-			Halo(A, B, .25f, Lift, Lift);
+			Halo(A, B, .25f, Lift, Lift, ItemSurge);
 			Arc(A, B, .25f, Lift, Lift, .11f, Color);
 			break;
 		}
 		case Engraver::FItem::Slur:
 		{
-			Halo(A, B, Engraver::SlurLean, Item.Size, Item.Size2);
+			Halo(A, B, Engraver::SlurLean, Item.Size, Item.Size2, ItemSurge);
 			Arc(A, B, Engraver::SlurLean, Item.Size, Item.Size2, .13f, Color);
 			break;
 		}
@@ -527,10 +530,10 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 			const float Zoom = AllottedGeometry.Scale;
 			const float Drop = (Measure->GetMaxCharacterHeight(Font, Zoom) + Measure->GetBaseline(Font, Zoom)) / Zoom;
 			const FString Text = UTF8_TO_TCHAR(System->Words[Item.Code].c_str());
-			if (Surge > 0.f)
+			if (ItemSurge > 0.f)
 			{
 				const FVector2f Reach(Space * Item.Size * (.25f * Text.Len() + .7f), Space * Item.Size);
-				Light(A + FVector2f(Reach.X - .7f * Space * Item.Size, -.3f * Space * Item.Size), Reach, Hot, .45f * Surge, true);
+				Light(A + FVector2f(Reach.X - .7f * Space * Item.Size, -.3f * Space * Item.Size), Reach, Hot, .45f * ItemSurge, true);
 			}
 			FSlateDrawElement::MakeText(Out, Heads, AllottedGeometry.ToPaintGeometry(FVector2f(Space * Item.Size * Text.Len() + 8.f, Space * Item.Size * 1.5f),
 				FSlateLayoutTransform(A - FVector2f(0.f, Drop))), Text, Font, ESlateDrawEffect::None, Color);
@@ -565,6 +568,7 @@ FReply USheetMusicWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, con
 	const auto Point = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
 	const auto Size = Geometry.GetLocalSize();
 	const FSheetPageLayout Layout(*Notes, FVector2f(Size));
+	Refresh(*Notes, FVector2f(Size.X - 2 * Layout.Inset, Layout.RowHeight));
 	int32 Index = PageIndex(*Notes, Layout.Rows);
 	if (Index < 0) return FReply::Unhandled();
 	const int32 Count = FMath::Min(Layout.Rows, int32(Systems.size()) - Index), Row = Layout.RowAt(Point.Y, Count);

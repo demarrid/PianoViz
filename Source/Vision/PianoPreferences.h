@@ -24,6 +24,9 @@ struct FPianoPreferences
 	UPROPERTY() bool bHighlight = true;
 	UPROPERTY() float SheetScale = 1.f;
 	UPROPERTY() bool bTwoSystems = true;
+	// Zero fits naturally; a positive cap is measures per system, independently by view.
+	UPROPERTY() int32 MainMeasures = 0;
+	UPROPERTY() int32 CinemaMeasures = 0;
 	UPROPERTY() bool bTitle = true;
 	// Zero keeps the score and optional film. 1..4 select a rendered piano.
 	UPROPERTY() int32 Scene = 0;
@@ -56,7 +59,7 @@ struct FPianoPreferences
 	UPROPERTY() int32 RollLabels = 0;
 	UPROPERTY() int32 Zoom = 0;
 	UPROPERTY() int32 Practice = 0;
-	// Music theory under the sheet: 0 off, 1 Roman numerals and cadences, 2 with chord symbols, 3 with the rhythmic habits and hemiolas.
+	// Music theory flags: 1 numerals and cadences, 2 chord symbols, 4 rhythm and hemiolas.
 	UPROPERTY() int32 Analysis = 0;
 	UPROPERTY() float LeftHue = 203.f;
 	UPROPERTY() float RightHue = 339.f;
@@ -79,6 +82,10 @@ struct FPianoPreferences
 
 	void Validate();
 	void MigrateSheetAppearance();
+	void MigrateTheorySelection();
+	int32 MeasuresPerSystem(bool bCinema) const { return bCinema ? CinemaMeasures : MainMeasures; }
+	// In faded mode, only fully lit notes may participate in full-page glow.
+	float SheetItemSurge(float Surge, bool bNote, float Kept) const { return ScoreNotes == 1 && bNote && Kept < 1.f ? 0.f : Surge; }
 	void SetScoreNotes(int32 Mode);
 	bool DarkNotation(bool bCinema) const { return SheetTheme == 2 || (SheetTheme == 0 && bCinema); }
 	float SheetNoteOpacity(float Kept) const { return ScoreNotes == 1 ? FMath::Lerp(FadedInk, 1.f, FMath::Clamp(Kept, 0.f, 1.f)) : 1.f; }
@@ -103,7 +110,7 @@ USTRUCT()
 struct FPianoStudio
 {
 	GENERATED_BODY()
-	UPROPERTY() int32 Version = 2; // v2 shares sheet appearance across both views.
+	UPROPERTY() int32 Version = 3; // v3 separates measure limits and stores independent theory flags.
 	UPROPERTY() FPianoPreferences Current;
 	UPROPERTY() TArray<FPianoPreset> Presets;
 	UPROPERTY() bool bSaveTakes = true;
