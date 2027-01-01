@@ -19,6 +19,7 @@
 #include "UI/RecitalSettings.h"
 #include "UI/RecitalWidgets.h"
 #include "UI/SheetMusicWidget.h"
+#include "VisionDialogs.h"
 #include "VisionPaths.h"
 
 #if PLATFORM_WINDOWS
@@ -447,6 +448,10 @@ void UMainMenuWidget::ChooseMedia(bool bMatch)
 	Dialog.nMaxFile = UE_ARRAY_COUNT(FilePath);
 	Dialog.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
 	if (GetOpenFileNameW(&Dialog)) OpenMedia(FilePath, bMatch);
+#else
+	PauseForPicker();
+	const FString Path = VisionDialogs::File(TEXT("Video or audio\0*.mp4;*.mov;*.m4v;*.wav;*.flac;*.m4a;*.mp3;*.ogg;*.aac\0"));
+	if (!Path.IsEmpty()) OpenMedia(Path, bMatch);
 #endif
 }
 

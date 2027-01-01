@@ -28,6 +28,8 @@ if(WIN32)
   endif()
   target_link_libraries(Vision PRIVATE user32 shell32 advapi32 bcrypt ws2_32 ntdll userenv crypt32 secur32 ncrypt ole32 oleaut32 uuid)
 elseif(APPLE)
+  # The game beside it in the bundle may be called Vision.
+  set_target_properties(Vision PROPERTIES OUTPUT_NAME VisionStart MACOSX_BUNDLE OFF)
   target_compile_options(Vision PRIVATE -Wall -Wextra)
   target_link_libraries(Vision PRIVATE "${VELOPACK_ROOT}/lib-static/velopack_libc_osx_arm64_gnu.a" "-framework CoreFoundation" "-framework Security" "-framework SystemConfiguration" iconv)
 else()
