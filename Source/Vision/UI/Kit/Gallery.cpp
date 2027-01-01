@@ -12,9 +12,9 @@ namespace Lacquer
 {
 namespace
 {
-const FSlateColorBrush Solid(FLinearColor::White);
+const FSlateColorBrush GallerySolid(FLinearColor::White);
 const FSlateRoundedBoxBrush Rounded(FLinearColor::White,T::CardRadius);
-void PaintBox(FSlateWindowElementList& Out,int Layer,const FGeometry& G,FVector2f At,FVector2f Size,FLinearColor Color,const FSlateBrush& Brush=Solid)
+void PaintBox(FSlateWindowElementList& Out,int Layer,const FGeometry& G,FVector2f At,FVector2f Size,FLinearColor Color,const FSlateBrush& Brush=GallerySolid)
 {
 	FSlateDrawElement::MakeBox(Out,Layer,G.ToPaintGeometry(Size,FSlateLayoutTransform(At)),&Brush,ESlateDrawEffect::None,Color);
 }
@@ -93,7 +93,7 @@ public:
         PaintBox(Out,Layer,G,{0,0},S,P.Well,Rounded);
         for(int I=1;I<=3;++I)PaintLine(Out,Layer+1,G,{{S.X*.25f*I,T::S4},{S.X*.25f*I,S.Y-T::S4}},P.Hairline);
         uint32 Bits=Seed;
-        for(int I=0;I<9;++I){Bits=Bits*1664525u+1013904223u;const float X=T::S4+(S.X-3*T::S4)*I/9.f,Y=T::S4+(S.Y-3*T::S4)*float((Bits>>16)%7)/7;PaintBox(Out,Layer+2,G,{X,Y},{FMath::Max(T::Hair,S.X*.13f),T::S4},I%3?P.Copper:P.Ash,Solid);}
+        for(int I=0;I<9;++I){Bits=Bits*1664525u+1013904223u;const float X=T::S4+(S.X-3*T::S4)*I/9.f,Y=T::S4+(S.Y-3*T::S4)*float((Bits>>16)%7)/7;PaintBox(Out,Layer+2,G,{X,Y},{FMath::Max(T::Hair,S.X*.13f),T::S4},I%3?P.Copper:P.Ash,GallerySolid);}
         return Layer+2;
     }
 private:TSharedPtr<FKitOptions> O;uint32 Seed=1;
@@ -219,7 +219,7 @@ TSharedRef<SWidget> MakeBar(const FOptions& O,float Width)
 	if(Width>=T::Compact){Add(TEXT("90%"));Add(TEXT("Practice"));if(bWide)Add(TEXT("Loop"),TEXT("\uE8EE"));}
 	if(bCompact)Add(TEXT("Shape"));else{Add(bWide?TEXT("Style: Romantic"):TEXT("Style"));Add(bWide?TEXT("Sound: Hall"):TEXT("Sound"));if(bWide){Add(TEXT("Look"));Add(TEXT("Watch"));}else Add(TEXT("Shape"));}
 	Add(TEXT("Search"));Add(TEXT("More"));
-	return SNew(SBorder).BorderImage(&Solid).BorderBackgroundColor(O->Theme.Base).Padding(FMargin(T::S12,T::S4))
+	return SNew(SBorder).BorderImage(&GallerySolid).BorderBackgroundColor(O->Theme.Base).Padding(FMargin(T::S12,T::S4))
 		[SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(T::Bar)[Row]]
 			+SVerticalBox::Slot().AutoHeight()[SNew(SStringSlider).Options(O).Timeline(true).LoopFrom(.25f).LoopTo(.56f).AccessibleLabel(FText::FromString(TEXT("Playback position"))).Value_Lambda([Value]{return *Value;}).Changed([Value](float X){*Value=X;})]];
 }
