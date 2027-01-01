@@ -76,7 +76,8 @@ void UMainMenuWidget::BuildToasts(UCanvasPanel* Root)
 	Place->SetAnchors(FAnchors(.5f, 0.f));
 	Place->SetAlignment(FVector2D(.5f, 0.f));
 	Place->SetPosition(FVector2D(0.f, 146.f));
-	Place->SetZOrder(3);
+	// Above the panels and the reader card, so that a message about what a panel just did is seen.
+	Place->SetZOrder(7);
 }
 
 void UMainMenuWidget::Toast(const FString& Message, EVisionToast Kind, const FString& Hint, FName Topic)
