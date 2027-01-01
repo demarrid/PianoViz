@@ -300,6 +300,36 @@ class Signs(unittest.TestCase):
         self.assertFalse(pitch.digit(d('dsharp', 20, 20, .5), SP))
 
 
+class KeyChanges(unittest.TestCase):
+    """A change of key inside a line, read by the signature of the line after it."""
+    def change(self, seen, conf, after, sure=.99, x=800):
+        def line(*signs):
+            s = NS(space=SP, x0=0., x1=1600., row=0, at=lambda x: (200., SP), pos=lambda x, y: (200-y)/(SP/2), mid=lambda: 200.)
+            return NS(systems=[NS(staves=[s], ossia=[], bars=[0, 800, 1600])],
+                      dets=[dict(cls=c, conf=v, votes={c: v}, xyxy=[a-30, 160, a+30, 240]) for c, v, a in signs])
+        pages = [line(('keySig_4s', .99, 90), (seen, conf, x)), line((after, sure, 90))]
+        clockread.announced(pages)
+        return pages[0].dets[1]['cls']
+
+    def test_a_doubtful_change_is_what_the_next_line_repeats(self):
+        self.assertEqual(self.change('keySig_3s', .6, 'keySig_1s'), 'keySig_1s')
+
+    def test_it_stays_where_nothing_speaks_against_it(self):
+        self.assertEqual(self.change('keySig_3s', .97, 'keySig_1s'), 'keySig_3s')             # a certain one
+        self.assertEqual(self.change('keySig_3s', .6, 'keySig_1s', sure=.5), 'keySig_3s')     # the next line is no surer
+        self.assertEqual(self.change('keySig_3s', .6, 'keySig_1s', x=100), 'keySig_3s')       # no change, but the line's own
+
+
+class DoubleFlats(unittest.TestCase):
+    def test_a_large_flat_is_not_two(self):
+        def read(w, h, votes=('accid_flat',)):
+            d = dict(cls='accid_flat', conf=.9, xyxy=[100, 100, 100+w, 100+h], votes={v: .5 for v in votes}, attrs={})
+            return [a[0] for a in pitch.accidentals([d], SP)]
+        self.assertEqual(read(29, 58), [-1])
+        self.assertEqual(read(30, 44), [-2])
+        self.assertEqual(read(29, 58, ('accid_flat', 'accid_dflat')), [-2])
+
+
 class Octaves(unittest.TestCase):
     def echo(self, steps, printed, lines=('a', 'a'), xs=(100, 100), earlier=()):
         hs = [head(x, 0, line=l) for x, l in zip(xs, lines)]+[head(40, 0, line='b') for _ in earlier]

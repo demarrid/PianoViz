@@ -208,6 +208,38 @@ def crosses(page, gray):
             d.update(cls='accid_dsharp', votes={'accid_dsharp': d['conf']})
 
 
+CERTAIN, MIDDLE = .9, 12                            # a key signature beyond doubt, and how far into a line a change begins
+
+
+def announced(pages):
+    """Settles a doubtful change of key inside a line by the signature at the start of the next line.
+
+    A change prints naturals for the old signs before the new ones, and the detector then miscounts. Every line repeats the
+    signature in force, so the first certain one of the next line says what the last change of this line was."""
+    lines = []
+    for p in pages:
+        for i, sy in enumerate(p.systems):
+            lines.append((sy, []))
+            for d in p.dets:
+                if d['cls'].startswith('keySig_') and d['conf'] > .15:
+                    x, y = (d['xyxy'][0]+d['xyxy'][2])/2, (d['xyxy'][1]+d['xyxy'][3])/2
+                    q = pitch.nearest(p.systems, x, y, 7)
+                    if q and q[0] == i:
+                        s = sy.staves[q[1]]
+                        lines[-1][1].append(((x-s.x0)/s.space, d))
+    for (_, here), (_, there) in zip(lines, lines[1:]):
+        change = [(x, d) for x, d in here if x > MIDDLE]
+        start = {max(d['votes'], key=d['votes'].get) for x, d in there if x < MIDDLE and d['conf'] > CERTAIN}
+        if not change or len(start) != 1:
+            continue
+        last = max(x for x, _ in change)
+        change = [d for x, d in change if x > last-MIDDLE]
+        key = start.pop()
+        if all(d['conf'] < CERTAIN for d in change):
+            for d in change:
+                d.update(cls=key, votes={key: d['conf']})
+
+
 FLAT = .98                                          # height of a head that may be the bar of a rest, if it looks unlike the page's heads
 
 
@@ -703,6 +735,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         restore_screened(p, gray)
         cancelled(p, gray)
         crosses(p, gray)
+    announced(pages)
     for (p, tokens, _), png in zip(data, pngs):
         same_stem(p)
         old_rests(p, lru_cache(1)(lambda png=png: cv2.imread(str(png), 0)))

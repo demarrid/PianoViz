@@ -237,7 +237,8 @@ def accidentals(dets, sp, floor=.35, squiggle=0., gather=False):
     for i, a in enumerate(F):
         p = a['xyxy']
         if id(a) in gone: continue
-        if p[2] - p[0] > 1.25 * sp: a['cls'] = 'accid_dflat'; continue
+        # some plates print one flat this large, but then it is as slender as any
+        if p[2] - p[0] > 1.25 * sp and (p[2] - p[0] > .6 * (p[3] - p[1]) or 'accid_dflat' in a.get('votes', ())): a['cls'] = 'accid_dflat'; continue
         for b in F[i+1:]:
             q = b['xyxy']
             if id(b) not in gone and .4 * sp < q[0] - p[0] < 1.05 * sp and abs(q[1] - p[1]) < .22 * sp:
