@@ -43,7 +43,7 @@ struct FScoreSection
 	void MakeWhole();
 	/** Prepare an update without modifying the saved list on validation failure. */
 	static bool PrepareSave(const FScoreSection& Draft, int32 Editing, int32 PdfPages,
-		const TArray<FScoreSection>& Sheets, TArray<FScoreSection>& Next, int32& SavedIndex, FString& Error);
+		const TArray<FScoreSection>& Sheets, TArray<FScoreSection>& Next, int32& SavedIndex, FString& SaveProblem);
 
 	/** Every saved sheet on this machine, in the order they were made. */
 	static TArray<FScoreSection> LoadAll();

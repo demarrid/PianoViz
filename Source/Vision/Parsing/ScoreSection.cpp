@@ -40,23 +40,23 @@ void FScoreSection::MakeWhole()
 }
 
 bool FScoreSection::PrepareSave(const FScoreSection& Draft, int32 Editing, int32 PdfPages,
-	const TArray<FScoreSection>& Sheets, TArray<FScoreSection>& Next, int32& SavedIndex, FString& Error)
+	const TArray<FScoreSection>& Sheets, TArray<FScoreSection>& Next, int32& SavedIndex, FString& SaveProblem)
 {
-	Error.Reset();
+	SaveProblem.Reset();
 	SavedIndex = INDEX_NONE;
 	FScoreSection Section = Draft;
 	Section.Title.TrimStartAndEndInline();
 	if (Section.Source.IsEmpty() || !FPaths::FileExists(Section.Source))
-		Error = TEXT("Choose a score file that is available on this computer.");
+		SaveProblem = TEXT("Choose a score file that is available on this computer.");
 	else if (Section.IsPdf() && (Section.FirstPage != 0 || Section.LastPage != 0)
 		&& (Section.FirstPage <= 0 || Section.LastPage < Section.FirstPage || (PdfPages > 0 && Section.LastPage > PdfPages)))
-		Error = TEXT("Choose a valid first and last page, or choose Whole score.");
+		SaveProblem = TEXT("Choose a valid first and last page, or choose Whole score.");
 	else if (Section.IsPdf() && (!FMath::IsFinite(Section.StartAt) || !FMath::IsFinite(Section.EndAt)
 		|| Section.StartAt < 0.f || Section.EndAt > 1.f || (Section.FirstPage == Section.LastPage && Section.StartAt >= Section.EndAt)))
-		Error = TEXT("The start and end cuts must enclose part of the page.");
+		SaveProblem = TEXT("The start and end cuts must enclose part of the page.");
 	else if (!Section.IsPdf() && (Section.FirstBar < 0 || Section.LastBar < 0 || (Section.LastBar > 0 && Section.LastBar < Section.FirstBar)))
-		Error = TEXT("Choose a valid bar range, or choose Whole score.");
-	if (!Error.IsEmpty()) return false;
+		SaveProblem = TEXT("Choose a valid bar range, or choose Whole score.");
+	if (!SaveProblem.IsEmpty()) return false;
 	if (Section.Title.IsEmpty()) Section.Title = Section.Describe();
 	if (Section.FirstPage == 0 && Section.LastPage == 0 && Section.FirstBar == 0 && Section.LastBar == 0) Section.MakeWhole();
 	const int32 Same = Sheets.IndexOfByPredicate([&Section](const FScoreSection& Sheet)
@@ -71,7 +71,7 @@ bool FScoreSection::PrepareSave(const FScoreSection& Draft, int32 Editing, int32
 			&& FMath::IsNearlyEqual(Existing.StartAt, Section.StartAt) && FMath::IsNearlyEqual(Existing.EndAt, Section.EndAt);
 		if (Sheets.IsValidIndex(Editing) || !bSameRange || !Existing.Folder.Equals(Section.Folder, ESearchCase::IgnoreCase))
 		{
-			Error = TEXT("This file already has a saved score with that title. Choose a different title or edit the existing score.");
+			SaveProblem = TEXT("This file already has a saved score with that title. Choose a different title or edit the existing score.");
 			return false;
 		}
 	}
