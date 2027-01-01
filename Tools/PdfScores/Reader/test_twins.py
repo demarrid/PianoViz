@@ -14,7 +14,7 @@ from stemlines import attach
 
 SP = 20
 FONT = ImageFont.truetype(str(Path(__file__).resolve().parents[3]/'Content/Fonts/Bravura.otf'), 4*SP)
-HEAD, SHARP, CROSS, TWO = '\ue0a4', '\ue262', '\ue263', '\ued12'
+HEAD, SHARP, NATURAL, FLAT, CROSS, TWO = '\ue0a4', '\ue262', '\ue261', '\ue260', '\ue263', '\ued12'
 TOPS = (120, 320, 620, 820)                          # the top lines of four staves, two systems
 
 
@@ -131,6 +131,17 @@ class Heads(unittest.TestCase):
         s.head(0, 1000, 0, seen=False)
         self.assertEqual(s.missed(), [])
 
+    def test_foot_of_a_repeat_line_is_no_head(self):
+        # The music font's heads are rounder than an old plate's, so less likeness is asked here.
+        for width, gap in ((.9, .3), (.9, .4), (1.05, .3)):
+            s = Sheet()
+            s.rows()
+            for r in (TOPS[0], TOPS[1]):             # K. 265, Breitkopf page 2: a thick line, then a thin one
+                s.d.rectangle((1000, r, 1000+width*SP, r+4*SP), fill=20)
+                s.d.line((1000+(width+gap)*SP, r, 1000+(width+gap)*SP, r+4*SP), fill=20, width=3)
+            with patch.object(twins, 'HEAD', .62):
+                self.assertEqual(s.missed(), [], (width, gap))
+
     def test_known_symbol_is_not_read_twice(self):
         s = Sheet()
         s.rows()
@@ -178,6 +189,16 @@ class Signs(unittest.TestCase):
         s = self.sheet()
         s.sign(1, 1000, 1, seen=False)
         self.assertEqual(self.found(s), [])
+
+    def test_only_a_natural_stands_before_another_sign(self):
+        for code, name, pos, want in ((FLAT, 'flat', 2, []), (NATURAL, 'natural', 1, ['accid_natural'])):
+            s = self.sheet()
+            for staff in range(4):                   # enough certain signs to compare with
+                for k in (0, 2):
+                    s.sign(staff, 950+150*k, 0, code, name)
+            s.sign(1, 370-1.3*SP, 1)
+            s.sign(1, 370-2.3*SP, pos, code, name, seen=False)   # a flat's box reaches higher than its note
+            self.assertEqual([d['cls'] for d in self.found(s)], want, name)
 
     def test_known_signs_are_not_read_twice(self):
         self.assertEqual(self.found(self.sheet()), [])
