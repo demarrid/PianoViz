@@ -12,6 +12,7 @@
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Subsystems/NoteManagerSubsystem.h"
+#include "VisionPaths.h"
 
 namespace
 {
@@ -297,7 +298,7 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 
 	// SMuFL fonts make four staff spaces one em. Slate sizes are points at 96 dpi.
 	static const TSharedRef<const FCompositeFont> Bravura = MakeShared<FStandaloneCompositeFont>(NAME_None,
-		FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Fonts/Bravura.otf")), EFontHinting::None, EFontLoadingPolicy::LazyLoad);
+		VisionPaths::Content(TEXT("Fonts/Bravura.otf")), EFontHinting::None, EFontLoadingPolicy::LazyLoad);
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	TMap<int32, TPair<FSlateFontInfo, float>> Fonts;      // by scale, with the drop to the baseline
 	const auto FontFor = [&](float Scale) -> const TPair<FSlateFontInfo, float>&
@@ -310,9 +311,9 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		return Fonts.Add(Key, {Font, Drop});
 	};
 	static const TSharedRef<const FCompositeFont> Serif = MakeShared<FStandaloneCompositeFont>(NAME_None,
-		FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Fonts/SourceSerif4-Regular.ttf")), EFontHinting::None, EFontLoadingPolicy::LazyLoad);
+		VisionPaths::Content(TEXT("Fonts/SourceSerif4-Regular.ttf")), EFontHinting::None, EFontLoadingPolicy::LazyLoad);
 	static const TSharedRef<const FCompositeFont> Semi = MakeShared<FStandaloneCompositeFont>(NAME_None,
-		FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Fonts/SourceSerif4-Semibold.ttf")), EFontHinting::None, EFontLoadingPolicy::LazyLoad);
+		VisionPaths::Content(TEXT("Fonts/SourceSerif4-Semibold.ttf")), EFontHinting::None, EFontLoadingPolicy::LazyLoad);
 	const FSlateFontInfo Small(Serif, Space * .91f);
 
 	// Light on the page. It is soft at the edge, so one piece serves a point, a line or a whole word.
@@ -475,7 +476,7 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		}
 		case Engraver::FItem::Words:
 		{
-			static const TSharedPtr<const FCompositeFont> Faces[] = {Recital::Face(TEXT("times.ttf")), Recital::Face(TEXT("timesi.ttf")), Recital::Face(TEXT("timesbd.ttf")), Serif, Semi};
+			static const TSharedPtr<const FCompositeFont> Faces[] = {Recital::Face(TEXT("Tinos-Regular.ttf")), Recital::Face(TEXT("Tinos-Italic.ttf")), Recital::Face(TEXT("Tinos-Bold.ttf")), Serif, Semi};
 			const auto& Face = Faces[Item.Style];
 			const float Points = Space * Item.Size * .75f;
 			const FSlateFontInfo Font = Face ? FSlateFontInfo(Face.ToSharedRef(), Points) : FCoreStyle::GetDefaultFontStyle(Item.Style == Engraver::FItem::Italic ? "Italic" : "Regular", Points);
