@@ -300,7 +300,7 @@ class Engine {
         auto& C = ch[c];
         const float human = C.human, hard = clamp(C.tone[Channel::Hammer] + made.hammers, -1, 1);
         const float touch = vel * 127.f * (1 - .2f * C.soft) + (C.program == 1 ? 11.f : 0.f) + 24.f * hard + 15.f * made.uneven * keyed(key, 801);
-        const float much = .104f * std::pow(vel, 1.83f) * (1 - .3f * C.soft)
+        const float much = .118f * std::pow(vel, 1.83f) * (1 - .3f * C.soft)            // as loud as the other piano over a whole piece
             * dbGain(-.88f * std::max(0, key - 60) / 12.f + .28f * human * rng.normal() - 1.7f * std::abs(hard) + 2.f * made.uneven * keyed(key, 802));
         auto& v = freeGrand();
         v.grand.start(bank, key, touch, much, C.soft, sr);
@@ -744,10 +744,10 @@ class Engine {
             for (int s = 0; s < n; ++s) { trim += step; l[s] *= trim; r[s] *= trim; }
             trim = goal;
         }
-        const float rel = float(1 - std::exp(-1.0 / (.18 * sr)));
+        const float rel = float(1 - std::exp(-1.0 / (.18 * sr))), most = evened() ? .86f : .9f;      // the evened piano also keeps what lies between two samples below -1 dB
         for (int s = 0; s < n; ++s) {
             const float p = std::max(std::abs(l[s]), std::abs(r[s]));
-            const float want = p > .9f ? .9f / p : 1.f;
+            const float want = p > most ? most / p : 1.f;
             limit = std::min(want, limit + (1 - limit) * rel);
             l[s] *= limit; r[s] *= limit;
         }

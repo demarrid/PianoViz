@@ -21,7 +21,7 @@ Use the output directory printed by `verify.py`. It checks for failed pages, inv
 
 ## Checking that every note is played
 
-`python Tools/Performance/test_strokes.py` follows every written note of some hundred made-up passages to the keys that go down, in every mode and preset. It needs a C++ compiler and nothing else. `python Tools/Performance/check_attacks.py` looks for each strike in the sound. `python Tools/Performance/test_piano.py` checks touch, pedals and crowded passages of the piano with a made-up bank. `python Tools/Performance/test_harmony.py` checks what [harmony](playing-harmony.md) does to a performance, and `python Tools/PdfScores/Reader/test_cadences.py` where phrases close. [How written notes become strokes](playing-notes.md) has the rules they check.
+`python Tools/Performance/test_strokes.py` follows every written note of some hundred made-up passages to the keys that go down, in every mode and preset. It needs a C++ compiler and nothing else. `python Tools/Performance/check_attacks.py` looks for each strike in the sound. `python Tools/Performance/test_piano.py` checks touch, pedals and crowded passages of the piano with a made-up bank. `python Tools/Performance/test_harmony.py` checks what [harmony](playing-harmony.md) does to a performance, and `python Tools/PdfScores/Reader/test_cadences.py` where phrases close. [How good the piano and its playing are](performance-quality.md) keeps the results. [How written notes become strokes](playing-notes.md) has the rules they check.
 
 ## Checking the drawn sheet
 

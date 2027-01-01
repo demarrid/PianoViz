@@ -2,7 +2,7 @@
 
   python test_piano.py            a bank of made-up notes, so this runs anywhere
   python test_piano.py -bank      the same with Instrument/Felt.bank, and the whole keyboard at eight touches"""
-import struct, sys, tempfile, unittest
+import struct, subprocess, sys, tempfile, unittest
 from pathlib import Path
 import numpy as np
 import bench
@@ -118,6 +118,12 @@ class Piano(unittest.TestCase):
         # A voice cut off leaves a step, which is treble that no string here has.
         quiet = both[:, :int((t-1.25)*RATE)]
         self.assertLess(abs(np.diff(quiet, 4)).max(), 3*abs(np.diff(self.play(loud[:120], end=5), 4)).max())
+
+    def test_in_a_host(self):
+        """Rates, block sizes, memory, wild events and the time blocks take, for both pianos."""
+        for sound in (OLD, NEW):
+            r = subprocess.run([str(bench.EXE), 'stress', sound], cwd=bench.ROOT/'Instrument' if REAL else self.tmp.name, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_old_stays(self):
         """voicing=0 written out, or any unknown name, is Neutral to the last sample."""
