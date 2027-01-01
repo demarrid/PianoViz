@@ -50,6 +50,7 @@ inline constexpr float HoverIn = .060f, HoverOut = .120f, Release = .120f, PopIn
 inline constexpr float WheelPixels = 100.f, WheelSpeed = 22.f, StringBead = 8.f, PressTravel = 1.f;
 inline constexpr float GalleryWidth = 1480.f, GalleryHeight = 800.f, TileWidth = 176.f, RowHeight = 48.f;
 inline constexpr float Wide = 1700.f, Medium = 1200.f, Compact = 900.f;
+inline constexpr float MenuWidth=256.f, QuietBar=56.f, MenuIcon=16.f;
 }
 inline float Points(float Pixels) { return Pixels * .75f; }
 inline TSharedRef<const FCompositeFont> Face(const TCHAR* File)
@@ -61,11 +62,11 @@ inline TSharedRef<const FCompositeFont> Face(const TCHAR* File)
 }
 inline FSlateFontInfo Font(float Px = T::Body, bool bHeavy = false, bool bMusic = false)
 {
-	static const auto Body = Face(TEXT("HankenGrotesk-Regular.ttf"));
-	static const auto Heavy = Face(TEXT("HankenGrotesk-SemiBold.ttf"));
-	static const auto Music = Face(TEXT("SourceSerif4-Regular.ttf"));
-	static const auto MusicHeavy = Face(TEXT("SourceSerif4-Semibold.ttf"));
-	return FSlateFontInfo(bMusic ? (bHeavy ? MusicHeavy : Music) : (bHeavy ? Heavy : Body), Points(FMath::Max(Px,T::Body)));
+	// An editorial, piano-score voice. Item names always use regular weight;
+    // semibold is reserved for actual section headings, never selectable items.
+    static const auto Regular = Face(TEXT("SourceSerif4-Regular.ttf"));
+    static const auto Heading = Face(TEXT("SourceSerif4-Semibold.ttf"));
+    return FSlateFontInfo(bHeavy && !bMusic ? Heading : Regular, Points(FMath::Max(Px,T::Body)));
 }
 inline FSlateFontInfo Icon(float Px=T::Name)
 {

@@ -26,7 +26,7 @@ TSharedRef<IToolTip> Tip(const FOptions& Options,const FText& Caption);
 class SKitButton : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SKitButton) : _Options(MakeShared<FKitOptions>()), _Chosen(false), _State(EState::Rest), _Strong(false), _Immediate(false) {}
+	SLATE_BEGIN_ARGS(SKitButton) : _Options(MakeShared<FKitOptions>()), _Chosen(false), _State(EState::Rest), _Strong(false), _Immediate(false), _Quiet(false), _Align(HAlign_Center) {}
 		SLATE_ARGUMENT(FOptions,Options)
 		SLATE_ATTRIBUTE(FText,Label)
 		SLATE_ARGUMENT(FText, AccessibleLabel)
@@ -34,8 +34,12 @@ public:
 		SLATE_ARGUMENT(EState,State)
 		SLATE_ARGUMENT(bool,Strong)
 		SLATE_ARGUMENT(bool,Immediate)
+        SLATE_ARGUMENT(bool,Quiet)
+        SLATE_ARGUMENT(EHorizontalAlignment,Align)
+        SLATE_ARGUMENT(FText,Detail)
 		SLATE_ARGUMENT(FAction,Action)
 		SLATE_ARGUMENT(FString,IconGlyph)
+        SLATE_ARGUMENT(FString,TrailingGlyph)
 		SLATE_ARGUMENT(FText,Hint)
 	SLATE_END_ARGS()
 	void Construct(const FArguments& Args);
@@ -52,7 +56,7 @@ private:
 	TAttribute<bool> Chosen;
 	EState State=EState::Rest;
 	FAction Action;
-	bool bStrong=false,bDown=false,bOver=false,bTimer=false;
+	bool bStrong=false,bQuiet=false,bDown=false,bOver=false,bTimer=false;
 	float HoverShare=0,DownShare=0;
 	double Pulse=-1.;
 };
@@ -95,7 +99,7 @@ private:
 };
 
 TSharedRef<SKitButton> Button(const FOptions& Options,const FString& Label,FAction Action={},TAttribute<bool> Choice=false,
-	bool bStrong=false,EState State=EState::Rest,const FString& Glyph=FString(),const FText& Hint=FText(),bool bImmediate=false);
+	bool bStrong=false,EState State=EState::Rest,const FString& Glyph=FString(),const FText& Hint=FText(),bool bImmediate=false,bool bQuiet=false);
 TSharedRef<SWidget> Toggle(const FOptions& Options,const FString& Label,TAttribute<bool> On,FAction Action);
 TSharedRef<SWidget> Segments(const FOptions& Options,const TArray<FString>& Labels,TAttribute<int32> Selected,TFunction<void(int32)> Choose);
 TSharedRef<SEditableTextBox> Field(const FOptions&,const FText& Name,TAttribute<FText> Value,FOnTextChanged Change,const FText& Placeholder=FText());

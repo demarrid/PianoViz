@@ -41,6 +41,7 @@ bool FVisionLacquerWidgets::RunTest(const FString&)
 	TestEqual(TEXT("Same persistent child"),P->GetChildren()->Num(),1);
 	auto G=MakeGallery(O);
 	TestTrue(TEXT("Gallery constructed"),G->GetChildren()->Num()>0);
+    for(float W:{1920.f,1280.f,900.f,720.f}) {auto Bar=MakeBar(O,W);TestTrue(TEXT("Instrument toolbar constructed"),Bar->GetChildren()->Num()>0);}
 	return true;
 }
 #endif

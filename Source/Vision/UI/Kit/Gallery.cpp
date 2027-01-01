@@ -7,6 +7,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SMenuAnchor.h"
 
 namespace Lacquer
 {
@@ -176,7 +177,7 @@ public:
 		Drawer->AddSlot().AutoHeight()[Sub(TEXT("Drawer / reveal"))];
 		Drawer->AddSlot().AutoHeight().Padding(0,T::S8,0,T::S8)[Button(O.ToSharedRef(),TEXT("Open / close"),[this]{V->bPanel=!V->bPanel;if(Reveal)Reveal->SetOpen(V->bPanel);})];
 		Drawer->AddSlot().AutoHeight()[SAssignNew(Reveal,SKitReveal).Options(O.ToSharedRef()).Drawer(true)
-			[Surface(O.ToSharedRef(),SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[Sub(TEXT("Style"))]+SVerticalBox::Slot().AutoHeight().Padding(0,T::S8,0,T::S8)[Text(O.ToSharedRef(),TEXT("Romantic"),T::Name,true,true)]+SVerticalBox::Slot().AutoHeight()[Button(O.ToSharedRef(),TEXT("All controls"),[]{})],true)]];
+			[Surface(O.ToSharedRef(),SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[Sub(TEXT("Style"))]+SVerticalBox::Slot().AutoHeight().Padding(0,T::S8,0,T::S8)[Text(O.ToSharedRef(),TEXT("Romantic"),T::Name,false,true)]+SVerticalBox::Slot().AutoHeight()[Button(O.ToSharedRef(),TEXT("All controls"),[]{})],true)]];
 		Stack->AddSlot().AutoHeight()[SNew(SHorizontalBox)+SHorizontalBox::Slot().FillWidth(1).Padding(0,0,T::S8,0)[Surface(O.ToSharedRef(),Notify)]+SHorizontalBox::Slot().FillWidth(1).Padding(T::S8,0,0,0)[Surface(O.ToSharedRef(),Drawer)]];
 		Stack->AddSlot().AutoHeight().Padding(0,T::S16,0,T::S8)[Text(O.ToSharedRef(),TEXT("The timeline string"),T::Name,true)];
 		Stack->AddSlot().AutoHeight()[SNew(SStringSlider).Options(O.ToSharedRef()).Timeline(true).AccessibleLabel(FText::FromString(TEXT("Timeline"))).Value_Lambda([S=V]{return S->Timeline;}).LoopFrom(.3f).LoopTo(.58f).Changed([S=V](float X){S->Timeline=X;})];
@@ -187,11 +188,11 @@ public:
 private:
 	TSharedRef<ITableRow> Row(TSharedPtr<FString> Item,const TSharedRef<STableViewBase>& Owner)
 	{
-		return SNew(STableRow<TSharedPtr<FString>>,Owner).Padding(FMargin(0,T::S4))[SNew(SHorizontalBox)+SHorizontalBox::Slot().AutoWidth().Padding(T::S4)[SNew(SBox).WidthOverride(T::S32*2)[SNew(SPreviewDrawing).Options(O.ToSharedRef()).Seed(GetTypeHash(*Item))]]+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Button(O.ToSharedRef(),*Item,[]{})]];
+		return SNew(STableRow<TSharedPtr<FString>>,Owner).Padding(FMargin(0,T::S4))[SNew(SHorizontalBox)+SHorizontalBox::Slot().AutoWidth().Padding(T::S4)[SNew(SBox).WidthOverride(T::S32*2)[SNew(SPreviewDrawing).Options(O.ToSharedRef()).Seed(GetTypeHash(*Item))]]+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SKitButton).Options(O.ToSharedRef()).Label(FText::FromString(*Item)).AccessibleLabel(FText::FromString(*Item)).Quiet(true).Align(HAlign_Left).Action([]{})]];
 	}
 	TSharedRef<ITableRow> Tile(TSharedPtr<FString> Item,const TSharedRef<STableViewBase>& Owner)
 	{
-		return SNew(STableRow<TSharedPtr<FString>>,Owner).Padding(T::S4)[Surface(O.ToSharedRef(),SNew(SVerticalBox)+SVerticalBox::Slot().FillHeight(1)[SNew(SPreviewDrawing).Options(O.ToSharedRef()).Seed(GetTypeHash(*Item))]+SVerticalBox::Slot().AutoHeight().Padding(0,T::S4,0,0)[Text(O.ToSharedRef(),*Item,T::Name,true,true)])];
+		return SNew(STableRow<TSharedPtr<FString>>,Owner).Padding(T::S4)[Surface(O.ToSharedRef(),SNew(SVerticalBox)+SVerticalBox::Slot().FillHeight(1)[SNew(SPreviewDrawing).Options(O.ToSharedRef()).Seed(GetTypeHash(*Item))]+SVerticalBox::Slot().AutoHeight().Padding(0,T::S4,0,0)[Text(O.ToSharedRef(),*Item,T::Name,false,true)])];
 	}
 	TSharedPtr<FKitOptions> O;TSharedPtr<FGalleryValues> V;TArray<TSharedPtr<FString>> Items;TSharedPtr<SKitReveal> Reveal;
 };
@@ -201,26 +202,94 @@ TSharedRef<SWidget> RoomPlan(const FOptions& O,TAttribute<float> Side,TAttribute
 	return SNew(SRoom).Options(O).Side(Side).Distance(Distance).Change(MoveTemp(Change));
 }
 TSharedRef<SWidget> MakeGallery(const FOptions& O) {return SNew(SGallery).Options(O);}
+namespace
+{
+// A compact command menu: one top-level label (or glyph), never a row of
+// outlined action buttons. Preview actions dismiss the menu; Stage 2 wires them.
+TSharedRef<SWidget> WorkMenu(const FOptions& O,const FString& Label,const FString& AccessibleName,
+	const TArray<FString>& Entries,const FString& Glyph=FString())
+{
+	auto Anchor=SNew(SMenuAnchor).Placement(MenuPlacement_BelowAnchor)
+		.Method(EPopupMethod::UseCurrentWindow).FitInWindow(true).ShowMenuBackground(false);
+	const TWeakPtr<SMenuAnchor> Weak=Anchor;
+	auto Rows=SNew(SVerticalBox);
+	Rows->AddSlot().AutoHeight().Padding(T::S8,T::S4,T::S8,T::S8)
+		[Text(O,AccessibleName,T::Name,false,true,true)];
+	for(const FString& Entry:Entries)
+	{
+        FString Title=Entry,Detail;Entry.Split(TEXT("      "),&Title,&Detail);
+        Rows->AddSlot().AutoHeight()
+        [SNew(SKitButton).Options(O).Label(FText::FromString(Title)).AccessibleLabel(FText::FromString(Entry)).Detail(FText::FromString(Detail)).Align(HAlign_Left)
+            .Quiet(true).Action([Weak]{if(auto A=Weak.Pin())A->SetIsOpen(false);})];
+	}
+	const auto MenuBody=Surface(O,SNew(SBox).WidthOverride(T::MenuWidth)[Rows],true);
+	Anchor->SetMenuContent(MenuBody);
+	Anchor->SetContent(SNew(SKitButton).Options(O)
+		.Label(FText::FromString(Label)).AccessibleLabel(FText::FromString(AccessibleName))
+		.IconGlyph(Glyph).TrailingGlyph(Label.IsEmpty()?FString():FString(TEXT("\uE70D")))
+		.Quiet(true).Chosen_Lambda([Weak]{auto A=Weak.Pin();return A&&A->IsOpen();})
+		.Hint(FText::FromString(AccessibleName))
+		.Action([Weak]{if(auto A=Weak.Pin())A->SetIsOpen(!A->IsOpen(),true);}));
+#if !UE_BUILD_SHIPPING
+	FString Probe;
+	if(FParse::Value(FCommandLine::Get(),TEXT("ProbeKitMenu="),Probe)&&Probe==AccessibleName)
+	{
+		Anchor->RegisterActiveTimer(.25f,FWidgetActiveTimerDelegate::CreateLambda([Weak](double,float)
+		{
+			if(auto A=Weak.Pin()) A->SetIsOpen(true,false);
+			return EActiveTimerReturnType::Stop;
+		}));
+	}
+#endif
+	return Anchor;
+}
+TSharedRef<SWidget> BarSeparator(const FOptions& O)
+{
+	return SNew(SBox).WidthOverride(T::Hair).HeightOverride(T::S24)
+		[SNew(SBorder).BorderImage(&GallerySolid).BorderBackgroundColor(O->Theme.Hairline)];
+}
+}
 TSharedRef<SWidget> MakeBar(const FOptions& O,float Width)
 {
-	auto Value=MakeShared<float>(.36f);
-	const bool bWide=Width>=T::Wide,bCompact=Width<T::Medium;
-	auto Row=SNew(SHorizontalBox);
-	const auto Add=[&](const FString& Label,const FString& Glyph=FString(),bool bStrong=false)
+	const auto Position=MakeShared<float>(.36f);
+	const bool bCompact=Width<T::Compact;
+	auto Left=SNew(SHorizontalBox);
+	Left->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[WorkMenu(O,TEXT(""),TEXT("Library"),{TEXT("Open score…"),TEXT("Browse library"),TEXT("Recent scores"),TEXT("Search music  Ctrl+K")},TEXT("\uE8F1"))];
+	Left->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(T::S8,0,T::S12,0)[BarSeparator(O)];
+	Left->AddSlot().FillWidth(1).VAlign(VAlign_Center)
+		[SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[Text(O,TEXT("Evening study"),T::Section,false,true)]
+			+SVerticalBox::Slot().AutoHeight()[Text(O,TEXT("Andante     4/4"),T::Body,false,true,true)]];
+	auto Play=SNew(SHorizontalBox);
+	Play->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[Button(O,TEXT(""),[]{},false,true,EState::Rest,TEXT("\uE768"),FText::FromString(TEXT("Play or pause · Space")),true,true)];
+	Play->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[Button(O,TEXT(""),[]{},false,false,EState::Rest,TEXT("\uE7C8"),FText::FromString(TEXT("Record a take")),true,true)];
+	Play->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(T::S8,0,T::S8,0)[BarSeparator(O)];
+	Play->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[WorkMenu(O,TEXT("72 bpm"),TEXT("Tempo"),{TEXT("Written tempo 80 bpm"),TEXT("Playback speed 90%"),TEXT("Slower"),TEXT("Faster"),TEXT("Reset to written tempo")})];
+	auto Menus=SNew(SHorizontalBox);
+	const auto Add=[&](const TSharedRef<SWidget>& Content){Menus->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(T::S4,0,0,0)[Content];};
+	if(!bCompact)
 	{
-		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,T::S4,0)[Button(O,Label,[]{},false,bStrong,EState::Rest,Glyph,FText::FromString(Label.IsEmpty()?(Glyph==TEXT("\uE768")?TEXT("Play · Space"):TEXT("Record")):Label),bStrong)];
-	};
-	Add(TEXT("Library"),TEXT("\uE8F1"));
-	Row->AddSlot().FillWidth(1).VAlign(VAlign_Center).Padding(T::S12,0)
-		[SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[Text(O,TEXT("Evening study"),T::Name,true,true)]
-			+SVerticalBox::Slot().AutoHeight()[Text(O,TEXT("Saved · loop active"),T::Body,false,false,true)]];
-	Add(TEXT("Playback"));Add(TEXT(""),TEXT("\uE7C8"));Add(TEXT(""),TEXT("\uE768"),true);
-	Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(T::S12,0)[Text(O,TEXT("0:42 / 4:10"))];
-	if(Width>=T::Compact){Add(TEXT("90%"));Add(TEXT("Practice"));if(bWide)Add(TEXT("Loop"),TEXT("\uE8EE"));}
-	if(bCompact)Add(TEXT("Shape"));else{Add(bWide?TEXT("Style: Romantic"):TEXT("Style"));Add(bWide?TEXT("Sound: Hall"):TEXT("Sound"));if(bWide){Add(TEXT("Look"));Add(TEXT("Watch"));}else Add(TEXT("Shape"));}
-	Add(TEXT("Search"));Add(TEXT("More"));
-	return SNew(SBorder).BorderImage(&GallerySolid).BorderBackgroundColor(O->Theme.Base).Padding(FMargin(T::S12,T::S4))
-		[SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(T::Bar)[Row]]
-			+SVerticalBox::Slot().AutoHeight()[SNew(SStringSlider).Options(O).Timeline(true).LoopFrom(.25f).LoopTo(.56f).AccessibleLabel(FText::FromString(TEXT("Playback position"))).Value_Lambda([Value]{return *Value;}).Changed([Value](float X){*Value=X;})]];
+		Add(WorkMenu(O,TEXT("Practice"),TEXT("Practice"),{TEXT("Loop passage"),TEXT("Wait for me"),TEXT("Hands and split"),TEXT("Count-in"),TEXT("Metronome")}));
+		Add(WorkMenu(O,TEXT("Performance"),TEXT("Performance"),{TEXT("Style      Romantic"),TEXT("Sound      Recital hall"),TEXT("Mode      Expressive"),TEXT("Interpretation controls"),TEXT("Compare A / B")}));
+		Add(WorkMenu(O,TEXT("View"),TEXT("View"),{TEXT("Sheet music"),TEXT("Falling notes and appearance"),TEXT("Cinematic rooms"),TEXT("Appearance controls")}));
+	}
+	Add(WorkMenu(O,TEXT(""),TEXT("More commands"),bCompact?TArray<FString>{TEXT("Practice"),TEXT("Performance"),TEXT("View"),TEXT("Settings"),TEXT("Shortcuts"),TEXT("Quit Vision")}:TArray<FString>{TEXT("Search commands  Ctrl+K"),TEXT("Settings"),TEXT("Shortcuts"),TEXT("Undo"),TEXT("Quit Vision")},TEXT("\uE713")));
+	auto PositionRow=SNew(SHorizontalBox);
+	PositionRow->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,T::S8,0)
+		[SNew(STextBlock).Text_Lambda([Position]{return FText::FromString(FString::Printf(TEXT("Bar %d / 36"),FMath::Clamp(1+FMath::FloorToInt(*Position*35),1,36)));})
+			.Font(Font(T::Body)).ColorAndOpacity(O->Theme.Ash)];
+	PositionRow->AddSlot().FillWidth(1).VAlign(VAlign_Center)
+		[SNew(SStringSlider).Options(O).Timeline(true).LoopFrom(.25f).LoopTo(.56f)
+			.AccessibleLabel(FText::FromString(TEXT("Score bar position"))).Value_Lambda([Position]{return *Position;}).Changed([Position](float X){*Position=X;})];
+	return SNew(SBorder).BorderImage(&GallerySolid).BorderBackgroundColor(O->Theme.Base).Padding(FMargin(T::S16,T::S4))
+		[SNew(SVerticalBox)
+			+SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(T::QuietBar)
+				[SNew(SHorizontalBox)+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Left]
+					+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Play]
+					+SHorizontalBox::Slot().FillWidth(1).HAlign(HAlign_Right).VAlign(VAlign_Center)[Menus]]]
+			+SVerticalBox::Slot().AutoHeight()[PositionRow]];
 }
 }

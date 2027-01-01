@@ -80,25 +80,33 @@ TSharedRef<IToolTip> Tip(const FOptions& O,const FText& Caption)
 
 void SKitButton::Construct(const FArguments& A)
 {
-	Options=A._Options; Chosen=A._Chosen; State=A._State; Action=A._Action; bStrong=A._Strong;
+	Options=A._Options; Chosen=A._Chosen; State=A._State; Action=A._Action; bStrong=A._Strong;bQuiet=A._Quiet;
 	HoverShare=State==EState::Hover?1.f:0.f;
 	DownShare=State==EState::Press?1.f:0.f;
 	auto Row=SNew(SHorizontalBox);
 	if (!A._IconGlyph.IsEmpty())
 	{
 		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,A._Label.Get().IsEmpty()?0:T::S8,0)
-			[SNew(STextBlock).Text(FText::FromString(A._IconGlyph)).Font(Icon()).ColorAndOpacity_Lambda([this]()->FSlateColor {return bStrong?Options->Theme.Base:Options->Theme.Ivory;})];
+			[SNew(STextBlock).Text(FText::FromString(A._IconGlyph)).Font(Icon(bStrong?T::S24:T::Name)).ColorAndOpacity_Lambda([this,Glyph=A._IconGlyph]()->FSlateColor {if(bStrong)return bQuiet?Options->Theme.Copper:Options->Theme.Base;return Glyph==TEXT("\uE7C8")?Options->Theme.Coral:Options->Theme.Ivory;})];
 	}
 	Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(STextBlock).Text(A._Label).Font(Font(T::Body,true)).ColorAndOpacity_Lambda([this]()->FSlateColor
-		{ return bStrong?Options->Theme.Base:(State==EState::Disabled?Options->Theme.Ash:Options->Theme.Ivory); })];
-	ChildSlot.Padding(T::FocusGap)
+		[SNew(STextBlock).Text(A._Label).Font(Font(T::Body)).ColorAndOpacity_Lambda([this]()->FSlateColor
+		{ return bStrong&&!bQuiet?Options->Theme.Base:(State==EState::Disabled?Options->Theme.Ash:Options->Theme.Ivory); })];
+	if(!A._Detail.IsEmpty())
+    {
+        Row->AddSlot().FillWidth(1)[SNew(SBox)];
+        Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(T::S8,0,0,0)
+            [SNew(STextBlock).Text(A._Detail).Font(Font()).ColorAndOpacity_Lambda([this]()->FSlateColor{return Options->Theme.Ash;})];
+    }
+    if(!A._TrailingGlyph.IsEmpty()) Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(T::S8,0,0,0)
+        [SNew(STextBlock).Text(FText::FromString(A._TrailingGlyph)).Font(Icon(T::MenuIcon)).ColorAndOpacity_Lambda([this]()->FSlateColor{return Options->Theme.Ash;})];
+    ChildSlot.Padding(T::FocusGap)
 	[
 		SNew(SBox).MinDesiredWidth(T::Target).MinDesiredHeight(bStrong?T::Primary:T::Control)
 		[
 			SAssignNew(Inner,SButton).ButtonStyle(&ButtonStyle()).ButtonColorAndOpacity_Lambda([this]{return Fill();})
 			.IsFocusable(true).IsEnabled(State!=EState::Disabled&&State!=EState::Busy)
-			.HAlign(HAlign_Center).VAlign(VAlign_Center).ContentPadding(FMargin(T::S12,T::S4))
+			.HAlign(A._Detail.IsEmpty()?A._Align:HAlign_Fill).VAlign(VAlign_Center).ContentPadding(FMargin(bQuiet?T::S8:T::S12,T::S4))
 			.ClickMethod(A._Immediate?EButtonClickMethod::MouseDown:EButtonClickMethod::DownAndUp)
 			.OnHovered_Lambda([this]{Hover(true);}).OnUnhovered_Lambda([this]{Hover(false);})
 			.OnPressed_Lambda([this]{Press(true);}).OnReleased_Lambda([this]{Press(false);})
@@ -118,8 +126,8 @@ void SKitButton::Construct(const FArguments& A)
 FLinearColor SKitButton::Fill() const
 {
 	const FTheme& P=Options->Theme;
-	if(bStrong) return FMath::Lerp(P.Copper,P.Ivory,HoverShare*.4f);
-	const FLinearColor Base=(State==EState::Chosen||Chosen.Get())?P.Well:P.Raised;
+	if(bStrong&&!bQuiet) return FMath::Lerp(P.Copper,P.Ivory,HoverShare*.4f);
+	const FLinearColor Base=bQuiet?FLinearColor::Transparent:(State==EState::Chosen||Chosen.Get())?P.Well:P.Raised;
 	return FMath::Lerp(FMath::Lerp(Base,P.Hover,HoverShare),P.Well,DownShare);
 }
 void SKitButton::Animate()
@@ -158,7 +166,7 @@ int32 SKitButton::OnPaint(const FPaintArgs& A,const FGeometry& G,const FSlateRec
 	}
 	else
 	{
-		Outline(Out,++Layer,G,P.Edge,T::Hair);
+		if(!bQuiet) Outline(Out,++Layer,G,P.Edge,T::Hair);
 	}
 	return Layer;
 }
@@ -230,10 +238,10 @@ int32 SStringSlider::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlateRe
 	return Layer;
 }
 
-TSharedRef<SKitButton> Button(const FOptions& O,const FString& Label,FAction Action,TAttribute<bool> Choice,bool bStrong,EState State,const FString& Glyph,const FText& Hint,bool bImmediate)
+TSharedRef<SKitButton> Button(const FOptions& O,const FString& Label,FAction Action,TAttribute<bool> Choice,bool bStrong,EState State,const FString& Glyph,const FText& Hint,bool bImmediate,bool bQuiet)
 {
 	return SNew(SKitButton).Options(O).Label(FText::FromString(Label)).AccessibleLabel(Label.IsEmpty()?Hint:FText::FromString(Label))
-		.Chosen(Choice).Action(MoveTemp(Action)).Strong(bStrong).State(State).IconGlyph(Glyph).Hint(Hint).Immediate(bImmediate);
+		.Chosen(Choice).Action(MoveTemp(Action)).Strong(bStrong).State(State).IconGlyph(Glyph).Hint(Hint).Immediate(bImmediate).Quiet(bQuiet);
 }
 TSharedRef<SWidget> Toggle(const FOptions& O,const FString& Label,TAttribute<bool> On,FAction Action)
 {
@@ -275,7 +283,7 @@ TSharedRef<SWidget> Message(const FOptions& O,const FString& Label,ESound Kind,F
 TSharedRef<SWidget> Card(const FOptions& O,const FString& Title,const FString& Detail,FAction Apply)
 {
 	return Surface(O,SNew(SVerticalBox)
-		+SVerticalBox::Slot().AutoHeight()[Text(O,Title,T::Name,true,true)]
+		+SVerticalBox::Slot().AutoHeight()[Text(O,Title,T::Name,false,true)]
 		+SVerticalBox::Slot().AutoHeight().Padding(0,T::S4,0,T::S8)[Text(O,Detail,T::Body,false,false,true)]
 		+SVerticalBox::Slot().AutoHeight()[Button(O,TEXT("Apply"),MoveTemp(Apply))]);
 }
