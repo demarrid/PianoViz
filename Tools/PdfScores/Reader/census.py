@@ -136,6 +136,7 @@ def read_one(name):
 
 def read_all(args):
     options = {key: True for key in args.experiment}
+    options.update({key:False for key in args.disable_experiment})
     setup = args.reader.resolve(), exact_bars.data_root(args.data), args.folder.resolve(), not args.no_copies, options
     args.folder.mkdir(parents=True, exist_ok=True)
     prepared(*setup)
@@ -544,6 +545,7 @@ def main():
     p.add_argument('--data')
     p.add_argument('--only')
     p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves'))
+    p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm',))
     p.add_argument('--no-copies', action='store_true')
     p.set_defaults(run=read_all)
     p = sub.add_parser('report')

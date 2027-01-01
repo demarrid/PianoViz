@@ -974,6 +974,10 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     if second:
         edits = second_look.revisit(pages, spare, items, L, cost, signs, fit, LENGTHS, C, settle, known, tell)
     # Only the winning heads can consume an accidental, carry it, or become a tie endpoint.
+    joint_timing = {}
+    if C.pop('joint_rhythm',True):
+        from joint_candidates import rhythm_revisit
+        joint_timing = rhythm_revisit(items,L,cost,C)
     grouping = {}
     if habit and C.pop('grouping', True):
         import beam_groups, theory_repair
@@ -1007,7 +1011,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
             for n, edit in habits.items():
                 if edit['kind'] == 'recover head':
                     edit['pitch'] = next(int(h.midi) for e in items[n][0] for h in e.heads if getattr(h, 'recovered', False))
-    for n, edit in grouping.items():
+    for n, edit in {**joint_timing, **grouping}.items():
         if n in habits:
             habits[n]['why'] = edit['why'] + habits[n]['why']
         else:

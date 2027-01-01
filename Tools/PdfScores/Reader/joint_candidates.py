@@ -138,3 +138,78 @@ def conditional_alterations(heads,path,fifths):
         base=1 if h.step%7 in SHARPS[:max(0,fifths)] else -1 if h.step%7 in FLATS[:max(0,-fifths)] else 0
         out[j]=held.get(key,base)
     return out
+
+
+def suffix_anchor(events,length,space):
+    """Independent held full-bar sonority and regularly interleaved quarter-beat attacks.
+
+    The first free quarter is visually between two confirmed half-offset attacks in
+    the other hand. Later independently printed quarters anchor time. Return only
+    a single onset hypothesis; never add/erase an event or infer a pitch.
+    """
+    import clock
+    Q=clock.Q
+    if length%Q or not 3<=length//Q<=6:return
+    ordered=sorted((e for e in events if not e.skipped),key=lambda e:e.x)
+    for staff in (0,1):
+        own=[e for e in ordered if e.staff==staff]
+        other=[e for e in ordered if e.staff!=staff]
+        full=[e for e in own if e.heads and e.on==0 and e.duration==length and max(e.values,key=e.values.get)==length]
+        full_other=[e for e in other if e.heads and e.on==0 and e.duration==length and max(e.values,key=e.values.get)==length]
+        if len(full)!=1 or len(full_other)!=1:continue
+        line=[e for e in own if e is not full[0]]
+        if len(line)!=length//Q-1 or any(not e.heads or e.beams or e.shake or max(e.values,key=e.values.get)!=Q or e.duration!=Q for e in line):continue
+        if line[0].on!=Q//2 or any(e.on!=(j+1)*Q for j,e in enumerate(line[1:],1)):continue
+        ok=True
+        for j,e in enumerate(line):
+            wanted=(j+1)*Q
+            left=[h for h in other if h.heads and h.on==wanted-Q//2]
+            right=[h for h in other if h.heads and h.on==wanted+Q//2]
+            if len(left)!=1 or len(right)!=1 or not left[0].x<e.x<right[0].x:
+                ok=False;break
+            gap=right[0].x-left[0].x
+            if abs(e.x-(left[0].x+right[0].x)/2)>.35*gap:
+                ok=False;break
+        if ok:
+            gaps=[b.x-a.x for a,b in zip(line,line[1:])]
+            if gaps and min(gaps)>.5*space and max(gaps)<1.5*min(gaps):
+                return line[0],Q
+
+
+def rhythmic_choice(events,length,space,C):
+    """Choose an existing K-best history only when independent optical timing anchors agree."""
+    import clock
+    anchor=suffix_anchor(events,length,space)
+    if not anchor:return
+    target,want=anchor
+    ordered=sorted(events,key=lambda e:e.x)
+    found=clock.decode_alternatives(ordered,length,space,C,k=5,beam=120,max_offers=200000)
+    paths=found['paths']
+    if not paths:return
+    def equal(e,p):
+        return e.skipped==p['skipped'] and (p['skipped'] or (e.on,e.duration,e.ratio)==(p['on'],p['duration'],p['ratio']))
+    if not all(equal(e,p) for e,p in zip(ordered,paths[0]['events'])):return
+    for path in paths[1:]:
+        if path['cost']>paths[0]['cost']+C['space']:continue
+        for e,p in zip(ordered,path['events']):
+            if e is target:
+                if p['skipped'] or p['on']!=want or (p['duration'],p['ratio'])!=(e.duration,e.ratio):break
+            elif not equal(e,p):break
+        else:
+            return target,want,path['cost'],paths[0]['cost']
+
+
+def rhythm_revisit(items,lengths,costs,C):
+    """Optional structural ranker. Explicitly bounded local change, all pitches stay fixed."""
+    import clock
+    edits={}
+    for n,(events,sp) in enumerate(items):
+        proposal=rhythmic_choice(events,round(lengths[n]*clock.Q),sp,C)
+        if proposal is None:continue
+        e,t,new,old=proposal
+        before=e.on;e.on=t
+        clock.number(events)
+        costs[n]=new
+        edits[n]=dict(kind='joint timing',old=old,new=new,why=['independent sustained voices and interleaved confirmed beat columns'],
+                      pitch=None,old_on=before,new_on=t)
+    return edits

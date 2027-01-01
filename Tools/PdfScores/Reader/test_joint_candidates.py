@@ -32,4 +32,18 @@ class Presence(unittest.TestCase):
         self.assertEqual(staff_pairs(props,[a,b],[],10)[0][1],[aa,bb])
         bb.pos=5
         self.assertFalse(staff_pairs(props,[a,b],[],10))
+    def test_held_voice_alignment(self):
+        from joint_candidates import suffix_anchor
+        from test_engraving import ev,SP
+        from clock import Q
+        a=ev(0,4,staff=0); b=ev(0,4,staff=1)
+        a.on=b.on=0;a.duration=b.duration=4*Q
+        rest=[ev(x,1,staff=0) for x in (20,60,100)]
+        for q,t in zip(rest,(Q//2,2*Q,3*Q)):q.on=t;q.duration=Q
+        melody=[ev(x,1,staff=1) for x in (10,40,80,120)]
+        for q,j in zip(melody,range(4)):q.on=(2*j+1)*Q//2;q.duration=Q
+        notes=[a,b,*rest,*melody]
+        self.assertEqual(suffix_anchor(notes,4*Q,SP),(rest[0],Q))
+        melody[1].x=15
+        self.assertIsNone(suffix_anchor(notes,4*Q,SP))
 if __name__=='__main__':unittest.main()
