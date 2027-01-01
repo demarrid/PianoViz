@@ -24,7 +24,7 @@
 #include "Misc/CommandLine.h"
 #include "Kismet/KismetSystemLibrary.h"
 
-namespace
+namespace VisionHudLacquer
 {
 using namespace Lacquer;
 using Vision::EAction;
@@ -89,6 +89,7 @@ float UMainMenuWidget::BarHeight() const
 }
 void UMainMenuWidget::BuildLacquerBar(UCanvasPanel* Root)
 {
+    using namespace Lacquer;
     LacquerHost=WidgetTree->ConstructWidget<UNativeWidgetHost>();
     auto* BarSlot=Root->AddChildToCanvas(LacquerHost);
     BarSlot->SetAnchors(FAnchors(0,0,1,0));
@@ -104,6 +105,9 @@ void UMainMenuWidget::BuildLacquerBar(UCanvasPanel* Root)
 
 void UMainMenuWidget::UpdateLacquerBar(float Width)
 {
+    using namespace Lacquer;
+    using namespace VisionHudLacquer;
+    using Vision::EAction;
     if(!LacquerHost||!LacquerOptions)return;
     if(auto* NM=GetNoteManager())LacquerOptions->Motion=NM->Studio.bMotion?EMotion::Full:EMotion::Off;
     const float DPI=FMath::Max(.2f,UWidgetLayoutLibrary::GetViewportScale(this));
