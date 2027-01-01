@@ -211,26 +211,32 @@ class Signs(unittest.TestCase):
 
 
 class Crosses(unittest.TestCase):
-    def test_double_sharp_is_its_mirror_image(self):
-        s = Sheet()
-        cross, two = s.glyph(1000, 560, CROSS), s.glyph(1100, 560, TWO)
-        self.assertTrue(twins.crossed(s.gray(), cross))
-        self.assertTrue(twins.crossed(s.gray(), [v+2 for v in cross]))
-        self.assertFalse(twins.crossed(s.gray(), two))
-        self.assertTrue(twins.crossed(s.gray(), [1200, 540, 1220, 560]))           # blank paper tells nothing
+    def page(self, dets, zoom=1):
+        return NS(dets=dets, zoom=zoom, systems=[NS(staves=[NS(space=SP*zoom)])])
 
-    def test_only_doubtful_signs_go(self):
+    def test_double_sharp_is_told_from_fingerings(self):
         s = Sheet()
-        for conf, want in ((.5, 0.), (.9, .9)):
+        for x, y in ((1000, 560), (1000, s.y(0, 0)), (1000, s.y(1, 1))):           # on paper, on a line, in a space
+            s = Sheet()
+            box = s.glyph(x, y, CROSS)
+            self.assertGreater(twins.crossed(s.gray(), box, SP), 0)
+        for k in range(2, 6):
+            box = s.glyph(1000+60*k, 560, chr(0xED10+k))
+            self.assertLess(twins.crossed(s.gray(), box, SP), 0, k)
+        self.assertGreater(twins.crossed(s.gray(), [1200, 540, 1220, 560], SP), 0)          # blank paper tells nothing
+
+    def test_certain_signs_stay(self):
+        s = Sheet()
+        for conf, want in ((.5, 0.), (.9, 0.), (.98, .98)):
             box = s.glyph(1100, 560, TWO)
-            page = NS(dets=[dict(cls='accid_dsharp', conf=conf, xyxy=box)], zoom=1)
+            page = self.page([dict(cls='accid_dsharp', conf=conf, xyxy=box)])
             clockread.crosses(page, s.gray)
             self.assertEqual(page.dets[0]['conf'], want)
 
     def test_enlarged_page_keeps_its_scale(self):
         s = Sheet()
         box = s.glyph(1000, 560, CROSS)
-        page = NS(dets=[dict(cls='accid_dsharp', conf=.5, xyxy=[2*v for v in box])], zoom=2)
+        page = self.page([dict(cls='accid_dsharp', conf=.5, xyxy=[2*v for v in box])], 2)
         clockread.crosses(page, s.gray)
         self.assertEqual(page.dets[0]['conf'], .5)
 

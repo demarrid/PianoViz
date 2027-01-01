@@ -118,6 +118,8 @@ def attach(mask, page, gray=None, reserve=()):
         if h.kind in ('whole', 'breve'):
             continue
         l, t, r, b = h.box
+        if r-l > 1.8*h.w:                                    # a box drawn around several heads. This one was measured
+            l, r = h.x-h.w/2, h.x+h.w/2
         unit = size*(.7 if h.grace else 1)
         near = []
         for side, edge in ((1, r), (-1, l)):

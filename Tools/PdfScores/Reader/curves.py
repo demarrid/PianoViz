@@ -227,6 +227,9 @@ def whole(held, ties, start, stop, share):
         # Small heads show what is held. A full-sized one among them is struck.
         small = max(z.head.w*z.head.h for _, z in seen)
         rest = [(a, z) for a, z in rest if z.head.w*z.head.h < 1.3*small]
+        # One curve, over the note that is not already held: the chord trades its voices, and the other note is struck.
+        if len(seen) <= len(rest) and not any(id(a) in stop for a, _ in seen):
+            rest = [(a, z) for a, z in rest if id(a) not in stop]
         if rest and len(seen) >= share*(len(seen)+len(rest)):
             out += [(a, z, .5) for a, z in rest]
     return out
