@@ -27,6 +27,17 @@ public:
 	/** Ends a download that still runs. What arrived is kept, and the next try carries on. */
 	void Shutdown();
 
+	// Local developer builds: the launcher persists only a directory choice, not arbitrary commands.
+	bool HasLocalSelection() const;
+	bool IsLocalSession() const;
+	bool CanChooseLocal() const;
+	FString LocalSelection() const;
+	bool ChooseLocalPackage(const FString& Folder);
+	bool ChooseLocalProject(const FString& Folder, const FString& Engine);
+	bool ClearLocal();
+	bool RestartLocal(bool bInstalled);
+	FString LocalProblem;
+
 	// Versions
 	/** Only an installed Vision can replace itself. A developer's folder follows Git. */
 	bool CanUpdate() const;
@@ -71,6 +82,10 @@ private:
 		bool IsOpen() const { return Read != nullptr; }
 	};
 
+	static FString ControlLauncher();
+	static FString LocalPreference();
+	bool LocalCommand(const FString& Arguments);
+	bool ChooseLocal(const FString& Arguments);
 	static bool Start(FRun& Run, const FString& Arguments);
 	/** The whole lines that arrived. bEnded is set once the process is gone and everything was read. */
 	static TArray<FString> Lines(FRun& Run, bool& bEnded);

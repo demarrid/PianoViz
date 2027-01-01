@@ -1,4 +1,5 @@
 #include "Updates.h"
+#include "LocalBuild.h"
 #include "System.h"
 
 #include <Velopack.hpp>
@@ -151,6 +152,7 @@ int Updates::Apply(bool bPreview, unsigned long Game)
 		if (!Ready) { Tell("Vision", "The update is not there any more. Open Vision and choose Check for updates."); return 1; }
 		// Nothing is ended here: a game that still saves gets its time, and if it stays open the update waits for another day.
 		if (!WaitFor(Game, 60)) { Tell("Vision", "Vision is still open, so it was not updated. Close it and try again."); return 1; }
+		if (LocalBuild::Read().IsLocal()) { Tell("Vision", "Local build mode was selected, so the downloaded release was not applied."); return 1; }
 		Close(Here(), "PianoHost.exe", 10);
 		From->WaitExitThenApplyUpdates(*Ready, false, true);
 		return 0;

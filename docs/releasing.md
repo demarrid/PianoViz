@@ -2,6 +2,29 @@
 
 How a version gets from the source code to a player. The real build needs the maintainer's Windows PC, because GitHub has no Unreal Engine. Nothing here publishes by itself: the last step is always a person pressing **Publish**.
 
+## Use the launcher with a local developer build
+
+Open **Settings → Updates & extras → Launch source (Developer)** in Vision.
+- **Choose packaged build**: select the package root that contains the built Vision game. The next start from the launcher opens that location directly.
+- On Windows, **Choose source project**: select the folder containing `Vision.uproject`, then the Unreal installation folder (for example `C:\Users\yourname\Epic Games\UE_5.9`). Compile the `VisionEditor` Development target first. The launcher runs the existing compiled game target in fullscreen mode, without opening the editor.
+- **Restart local build** saves the current settings, waits for Vision to close, and starts the currently selected local compiled files.
+- **Use release mode** clears the preference. If you are running a local session, close it or choose **Restart installed release** to return to the installed build.
+
+The choice is opt-in and is remembered in the per-user Vision Launcher preferences, outside the installation. Building again in the same local directory is your local update: the launcher uses those files on the next start. It does not compile, run an arbitrary build script, fetch GitHub releases, install over the checkout or copy saved work between the two locations. Source runs keep using the project's own Saved folder; an installed build keeps its existing data folder. The installed releases and extras remain independent.
+
+The same options can be set from the launcher executable (build it once with `Launcher\Build.ps1` if using a source copy):
+
+```powershell
+# Choose the project from an existing installed launcher
+& "$env:LOCALAPPDATA\demarrid.Vision\current\Vision.exe" --local-project "C:\Repositories\Vision" "$HOME\Epic Games\UE_5.9"
+# Or point it at a packaged build
+& "$env:LOCALAPPDATA\demarrid.Vision\current\Vision.exe" --local-package "C:\Repositories\Vision\Release\Stage\Windows"
+# Clear the choice, restoring normal GitHub release updates
+& "$env:LOCALAPPDATA\demarrid.Vision\current\Vision.exe" --local-clear
+```
+
+`--local-status` describes the active selection. If a selected build is moved or removed, Vision asks before opening the installed release as a one-time fallback on Windows. On any platform, `--installed` explicitly launches the installed release once without changing the remembered choice; use `--local-clear` to re-enable its release updater.
+
 ## How it fits together
 
 | Part | Does |

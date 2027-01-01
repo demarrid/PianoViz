@@ -36,6 +36,8 @@ function Wait-Until([scriptblock]$Ready, [int]$Seconds) { for ($i = 0; $i -lt $S
 if ($LASTEXITCODE) { throw 'Configure failed' }
 & $CMake --build "$work\build" --config Release
 if ($LASTEXITCODE) { throw 'Compile failed' }
+python (Join-Path $root 'Launcher/Tests/test_local_build.py') "$work\build\Release\Vision.exe"
+if ($LASTEXITCODE) { throw 'Local launch tests failed' }
 dotnet tool install vpk --version $VpkVersion --tool-path "$work\vpk"
 if ($LASTEXITCODE) { throw 'Could not get vpk' }
 

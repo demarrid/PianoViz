@@ -66,6 +66,7 @@ jobs:
           sudo apt-get install -y -q squashfs-tools zstd
           dotnet tool install vpk --version "$version" --tool-path /tmp/vpk
           python3 Launcher/Tests/test_launcher.py /tmp/launcher/VisionStart /tmp/feed /tmp/vpk/vpk
+          python3 Launcher/Tests/test_local_build.py /tmp/launcher/VisionStart
   # The sound program and the launcher on a real Mac with Apple Silicon, and on Linux. The sample bank is not in Git, so the
   # check plays the modelled voices. macOS and Linux are not supported yet (docs/mac-linux.md).
   sound:
@@ -94,3 +95,4 @@ jobs:
           cmake -S Launcher -B /tmp/launcher "-DVELOPACK_ROOT=$(echo $PWD/Launcher/Velopack/*/)" -DVISION_TEST=ON -DVISION_RELEASES=/tmp/feed
           cmake --build /tmp/launcher --parallel 4
           python3 Launcher/Tests/test_launcher.py /tmp/launcher/VisionStart /tmp/feed
+          python3 Launcher/Tests/test_local_build.py /tmp/launcher/VisionStart
