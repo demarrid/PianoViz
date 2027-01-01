@@ -76,6 +76,24 @@ class Groups(unittest.TestCase):
         self.assertIsNone(groups.opposed_middle(notes,SP,2))
         self.assertIsNone(groups.opposed_middle(notes,SP,3))
 
+    def test_independent_nine_against_eight(self):
+        a=[ev(320*k/9,.125,staff=0,group=(0,)) for k in range(9)]
+        b=[ev(320*k/8,.125,staff=1,group=(1,)) for k in range(8)]
+        tail=[ev(320,.5,staff=0),ev(320,.5,staff=1)]
+        notes=a+b+tail
+        clock.beamed(notes)
+        places, group = groups.nine_over_eight(notes,SP,3)
+        self.assertEqual(group,a)
+        self.assertEqual([t for e,t,r in places if r=='9/8'],[Q*k//9 for k in range(9)])
+        self.assertEqual([t for e,t,r in places if e in b],[Q*k//8 for k in range(8)])
+        a[0].tuplet={'9/8':1.}
+        self.assertIn((Q//9,'9/8'),[(d,r) for d,r,_,_ in clock.choices(a[0],clock.COST)])
+        tail[-1].x += SP
+        self.assertIsNone(groups.nine_over_eight(notes,SP,3))
+        tail[-1].x -= SP
+        a[0].beams=frozenset()
+        self.assertIsNone(groups.nine_over_eight(notes,SP,3))
+
     def test_octave_uses_heads_not_stem(self):
         line = [[ev(x,.5)] for x in (50,80,110,140)]
         for g in line:

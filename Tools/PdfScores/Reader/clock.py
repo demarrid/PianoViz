@@ -15,7 +15,7 @@ from pitch import nearest, unique
 Q = 1441440                                         # divides 128ths and tuplets of 3, 5, 6, 7, 9, 10, 11 and 13
 VALUE = dict(breve=8*Q, whole=4*Q, half=2*Q, quarter=Q, eighth=Q//2,
              **{'16th': Q//4, '32nd': Q//8, '64th': Q//16, '128th': Q//32})
-RATIO = {'none': (1, 1), '3/2': (2, 3), '2/3': (3, 2), '5/4': (4, 5), '6/4': (2, 3), '4/3': (3, 4), '7/4': (4, 7), '9/4': (4, 9)}
+RATIO = {'none': (1, 1), '3/2': (2, 3), '2/3': (3, 2), '5/4': (4, 5), '6/4': (2, 3), '4/3': (3, 4), '7/4': (4, 7), '9/4': (4, 9), '9/8': (8, 9)}
 TUPLETS = ['none', '3/2', '2/3', '5/4', '6/4', '4/3', '7/4', 'other']
 
 COST = dict(value=1.4, tuplet=0.468, onset=0.57, space=1.3, gap=4.94, enter=8.193, dangle=1.5, over=5.88, cross=1.2,

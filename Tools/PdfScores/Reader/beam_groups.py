@@ -161,6 +161,59 @@ def opposed_middle(events, space, length):
     return placements
 
 
+
+def nine_over_eight(events, space, length):
+    """Two separately printed 32nd-note beams fill the same initial quarter beat.
+
+    Count actual visible heads, not a prediction of the missing pitches. Require
+    both starts and the following beat's independent attacks to align in space.
+    """
+    if length < 2:
+        return
+    parts=[]
+    for staff in (0,1):
+        ordered=sorted((e for e in events if e.staff==staff and not e.skipped), key=lambda e:e.x)
+        if not ordered or ordered[0].group < 0:
+            return
+        group=[e for e in ordered if e.group==ordered[0].group]
+        if len(group) not in (8,9) or any(len(e.heads)!=1 or beam_sums.written(e)!=Q//8
+                                         or not e.beams or not e.beams & group[0].beams for e in group):
+            return
+        if any(b.x-a.x < .4*space for a,b in zip(group,group[1:])):
+            return
+        after=[e for e in ordered if e.x > group[-1].x+.3*space and e not in group]
+        if not after or not after[0].heads:
+            return
+        parts.append((group,after[0]))
+    (a,x),(b,y)=parts
+    if len(a)==len(b) or a[0].group==b[0].group or a[0].beams & b[0].beams:
+        return
+    if abs(a[0].x-b[0].x)>.5*space or abs(x.x-y.x)>.5*space:
+        return
+    places=[]
+    for line,anchor in parts:
+        ratio='9/8' if len(line)==9 else 'none'
+        places.extend((e,k*Q//len(line),ratio) for k,e in enumerate(line))
+        places.append((anchor,Q,'none'))
+    return places, a if len(a)==9 else b
+
+
+def numbered_nine(page, group, space):
+    """A visible tuplet-number candidate lies above/below this printed group.
+
+    The detector is not a numeral classifier. Its weak indication is enough only
+    with the independent nine-versus-eight geometry and a recurring identical run.
+    """
+    xs=[e.x for e in group]
+    ys=[h.y for e in group for h in e.heads]
+    for d in page.dets:
+        if d['cls']!='tupletNum' or d['conf']<.15:
+            continue
+        a,b,c,f=d['xyxy']; x,y=(a+c)/2,(b+f)/2
+        if min(xs)<x<max(xs) and min(ys)-6*space<y<max(ys)+6*space:
+            return True
+    return False
+
 def revise(pages, pngs, items, lengths, costs, C, settle, snapshot, restore):
     from marks import ink_of
     from functools import lru_cache
@@ -182,7 +235,15 @@ def revise(pages, pngs, items, lengths, costs, C, settle, snapshot, restore):
     if len(where) != len(items):
         return edits
     candidates = {}
+    nines = {n: found for n,(ev,sp) in enumerate(items)
+             if (found := nine_over_eight(ev,sp,lengths[n]))}
+    numbered = {n for n,(_,g) in nines.items() if numbered_nine(pages[where[n][0]],g,items[n][1])}
     for n,(ev,sp) in enumerate(items):
+        if n in nines and any(abs(n-k)==1 for k in nines) and any(abs(n-k)<=5 for k in numbered):
+            trial = offer(nines[n][0], ev, lengths[n], sp, C, costs[n], settle, snapshot, restore)
+            if trial is not None:
+                record(n, 'aligned nine-to-eight beams with recurring printed tuplet number', trial)
+                continue
         overlap = opposed_middle(ev, sp, lengths[n]) if len(ev) == 18 else None
         if overlap:
             trial = offer(overlap, ev, lengths[n], sp, C, costs[n], settle, snapshot, restore)
