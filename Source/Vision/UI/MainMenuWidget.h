@@ -103,7 +103,7 @@ public:
 	bool IsHearing(const FString& Id) const { return Hearing == Id; }
 	/** Show the panel that marks off virtual sheets and lists the saved ones. */
 	void ShowSections(bool bShow, bool bUseLoaded = true);
-	/** Pick a file. A long PDF goes to the sections panel, or any file when bSections is set. */
+	/** Pick a file. Scores open the import form; studio takes may open directly. */
 	void ChooseScore(bool bSections, bool bTakes=false);
 	/** Open a score. A PDF first asks which reader to use. */
 	void ImportSection(const FScoreSection& Section);

@@ -39,14 +39,19 @@ struct FScoreSection
 	FString GetName() const;
 	/** "s139, pages 29-39" */
 	FString Describe() const;
+	/** Clear both page and bar cuts, keeping the title, source, folder and reader. */
+	void MakeWhole();
+	/** Prepare an update without modifying the saved list on validation failure. */
+	static bool PrepareSave(const FScoreSection& Draft, int32 Editing, int32 PdfPages,
+		const TArray<FScoreSection>& Sheets, TArray<FScoreSection>& Next, int32& SavedIndex, FString& Error);
 
 	/** Every saved sheet on this machine, in the order they were made. */
 	static TArray<FScoreSection> LoadAll();
 	static bool SaveAll(const TArray<FScoreSection>& Sheets);
 
 	/** Folders (including empty ones) and sheets share the existing atomic library file. */
-	static void LoadScoreLibrary(TArray<FScoreSection>& Sheets, TArray<FString>& Folders);
-	static bool SaveLibrary(const TArray<FScoreSection>& Sheets, const TArray<FString>& Folders);
+	static void LoadScoreLibrary(TArray<FScoreSection>& Sheets, TArray<FString>& Folders, const FString& TestPath = FString());
+	static bool SaveLibrary(const TArray<FScoreSection>& Sheets, const TArray<FString>& Folders, const FString& TestPath = FString());
 	/** Virtual paths are independent of the file system. Empty is the unfiled collection. */
 	static bool NormalizeFolder(const FString& Input, FString& Result);
 	static bool IsInFolder(const FString& Folder, const FString& Parent);

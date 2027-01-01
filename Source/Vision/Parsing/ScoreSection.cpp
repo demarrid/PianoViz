@@ -32,6 +32,57 @@ FString FScoreSection::Describe() const
 	return FString::Printf(TEXT("%s, %ss %d-%d"), *File, Unit, FMath::Max(First, 1), Last);
 }
 
+void FScoreSection::MakeWhole()
+{
+	FirstPage = LastPage = FirstBar = LastBar = 0;
+	StartAt = 0.f;
+	EndAt = 1.f;
+}
+
+bool FScoreSection::PrepareSave(const FScoreSection& Draft, int32 Editing, int32 PdfPages,
+	const TArray<FScoreSection>& Sheets, TArray<FScoreSection>& Next, int32& SavedIndex, FString& Error)
+{
+	Error.Reset();
+	SavedIndex = INDEX_NONE;
+	FScoreSection Section = Draft;
+	Section.Title.TrimStartAndEndInline();
+	if (Section.Source.IsEmpty() || !FPaths::FileExists(Section.Source))
+		Error = TEXT("Choose a score file that is available on this computer.");
+	else if (Section.IsPdf() && (Section.FirstPage != 0 || Section.LastPage != 0)
+		&& (Section.FirstPage <= 0 || Section.LastPage < Section.FirstPage || (PdfPages > 0 && Section.LastPage > PdfPages)))
+		Error = TEXT("Choose a valid first and last page, or choose Whole score.");
+	else if (Section.IsPdf() && (!FMath::IsFinite(Section.StartAt) || !FMath::IsFinite(Section.EndAt)
+		|| Section.StartAt < 0.f || Section.EndAt > 1.f || (Section.FirstPage == Section.LastPage && Section.StartAt >= Section.EndAt)))
+		Error = TEXT("The start and end cuts must enclose part of the page.");
+	else if (!Section.IsPdf() && (Section.FirstBar < 0 || Section.LastBar < 0 || (Section.LastBar > 0 && Section.LastBar < Section.FirstBar)))
+		Error = TEXT("Choose a valid bar range, or choose Whole score.");
+	if (!Error.IsEmpty()) return false;
+	if (Section.Title.IsEmpty()) Section.Title = Section.Describe();
+	if (Section.FirstPage == 0 && Section.LastPage == 0 && Section.FirstBar == 0 && Section.LastBar == 0) Section.MakeWhole();
+	const int32 Same = Sheets.IndexOfByPredicate([&Section](const FScoreSection& Sheet)
+	{
+		return FPaths::IsSamePath(Sheet.Source, Section.Source) && Sheet.Title.Equals(Section.Title, ESearchCase::IgnoreCase);
+	});
+	if (Same != INDEX_NONE && Same != Editing)
+	{
+		const FScoreSection& Existing = Sheets[Same];
+		const bool bSameRange = Existing.FirstPage == Section.FirstPage && Existing.LastPage == Section.LastPage
+			&& Existing.FirstBar == Section.FirstBar && Existing.LastBar == Section.LastBar
+			&& FMath::IsNearlyEqual(Existing.StartAt, Section.StartAt) && FMath::IsNearlyEqual(Existing.EndAt, Section.EndAt);
+		if (Sheets.IsValidIndex(Editing) || !bSameRange || !Existing.Folder.Equals(Section.Folder, ESearchCase::IgnoreCase))
+		{
+			Error = TEXT("This file already has a saved score with that title. Choose a different title or edit the existing score.");
+			return false;
+		}
+	}
+	Next = Sheets;
+	if (Next.IsValidIndex(Editing)) SavedIndex = Editing;
+	else if (Same != INDEX_NONE) SavedIndex = Same;
+	else SavedIndex = Next.AddDefaulted();
+	Next[SavedIndex] = MoveTemp(Section);
+	return true;
+}
+
 static FString LibraryPath()
 {
 #if !UE_BUILD_SHIPPING
@@ -96,18 +147,19 @@ FString FScoreSection::EnsureFolder(TArray<FString>& Folders, const FString& Pat
 	return Canonical;
 }
 
-void FScoreSection::LoadScoreLibrary(TArray<FScoreSection>& Sheets, TArray<FString>& Folders)
+void FScoreSection::LoadScoreLibrary(TArray<FScoreSection>& Sheets, TArray<FString>& Folders, const FString& TestPath)
 {
+	const FString Path = TestPath.IsEmpty() ? LibraryPath() : TestPath;
 	Sheets.Reset();
 	Folders.Reset();
 	TArray<FScoreSection> Entries;
 	FString Text;
-	if (!FFileHelper::LoadFileToString(Text, *LibraryPath())) return;
+	if (!FFileHelper::LoadFileToString(Text, *Path)) return;
 	if (!FJsonObjectConverter::JsonArrayStringToUStruct(Text, &Entries))
 	{
 		// The next save would replace it, so keep what is there.
-		const FString Kept = LibraryPath() + TEXT(".unreadable");
-		IFileManager::Get().Move(*Kept, *LibraryPath());
+		const FString Kept = Path + TEXT(".unreadable");
+		IFileManager::Get().Move(*Kept, *Path);
 		UE_LOG(LogTemp, Warning, TEXT("Could not read the virtual sheets. The file is now %s"), *Kept);
 		return;
 	}
@@ -140,8 +192,9 @@ bool FScoreSection::SaveAll(const TArray<FScoreSection>& Sheets)
 	return SaveLibrary(Sheets, Folders);
 }
 
-bool FScoreSection::SaveLibrary(const TArray<FScoreSection>& Sheets, const TArray<FString>& Folders)
+bool FScoreSection::SaveLibrary(const TArray<FScoreSection>& Sheets, const TArray<FString>& Folders, const FString& TestPath)
 {
+	const FString Path = TestPath.IsEmpty() ? LibraryPath() : TestPath;
 	TArray<TSharedPtr<FJsonValue>> Values;
 	TArray<FString> AllFolders;
 	for (const FString& Folder : Folders) EnsureFolder(AllFolders, Folder);
@@ -170,9 +223,9 @@ bool FScoreSection::SaveLibrary(const TArray<FScoreSection>& Sheets, const TArra
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
 	if (!FJsonSerializer::Serialize(Values, Writer)) return false;
 	// Written beside the old file first, so a crash cannot leave half a library.
-	const FString Partial = LibraryPath() + TEXT(".partial");
+	const FString Partial = Path + TEXT(".partial");
 	return FFileHelper::SaveStringToFile(Text, *Partial, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)
-		&& IFileManager::Get().Move(*LibraryPath(), *Partial);
+		&& IFileManager::Get().Move(*Path, *Partial);
 }
 
 namespace

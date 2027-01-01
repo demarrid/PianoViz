@@ -1113,14 +1113,13 @@ void UMainMenuWidget::ChooseScore(bool bSections, bool bTakes)
 	if (GetOpenFileNameW(&Ofn))
 	{
 		const FString Path(FilePath);
-		if (bSections)
+		if (bSections || !bTakes)
 		{
 			FScoreSection Whole;
 			Whole.Source = Path;
 			ShowSections(true, false);
 			Sections->Edit(Whole);
 		}
-		else if (FPaths::GetExtension(Path).Equals(TEXT("pdf"), ESearchCase::IgnoreCase)) Sections->Offer(Path);
 		else ImportScore(Path);
 	}
 #else
@@ -1135,7 +1134,7 @@ void UMainMenuWidget::ChooseScore(bool bSections, bool bTakes)
 	}
 	const FString Path = VisionDialogs::File(bTakes ? TEXT("Vision takes\0*.mid;*.midi\0") : TEXT("Sheet music (MIDI, MusicXML)\0*.mid;*.midi;*.xml;*.musicxml\0"), false, FString(), Folder);
 	if (Path.IsEmpty()) return;
-	if (bSections)
+	if (bSections || !bTakes)
 	{
 		FScoreSection Whole;
 		Whole.Source = Path;
