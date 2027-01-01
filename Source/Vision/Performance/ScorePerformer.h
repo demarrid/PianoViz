@@ -95,6 +95,7 @@ struct FSheetNote
 	float Place = 99;                        // of a rest: staff spaces above where it usually stands, 99 if unknown
 	enum : uint8_t { TupletStart = 1, TupletStop = 2, TupletBracket = 4, TupletHidden = 8 };
 	uint8_t Tuplet = 0;
+	int RollNumber = 0;                  // shared MusicXML arpeggio across staves
 };
 
 struct FSheetSlur { int First = -1, Last = -1; int Above = 0; };   // sheet notes at both ends

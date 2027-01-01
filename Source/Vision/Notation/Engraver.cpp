@@ -75,6 +75,8 @@ struct FChord
 	int Type = 2, Dots = 0, Actual = 1, Normal = 1;
 	int Forced = 0;                       // stem direction when voices share the staff
 	bool bUp = true, bBeamed = false;
+	int RollNumber = 0;
+	bool bSix = false;                    // even six-note division on one staff
 	bool bCrosses = false;                // its beam holds notes of both staves
 	int Octave = 0;                       // 1 printed an octave low under 8va, -1 for 8vb
 	float X = 0, Shift = 0, StemEnd = 0;
@@ -238,6 +240,8 @@ class FEngraver
 	const std::vector<FBar>& Bars;
 	const FSetting& Setting;
 	const bool bPage;                     // the source's own clefs, stems, beams and numbers are kept
+	struct FDivision { double End = -1; int Type = -1, Count = 0, Normal = 0; };
+	std::map<std::pair<int, int>, FDivision> Divisions;
 	bool bTuplets = false;                // and it says where the numbers of its tuplets stand
 	std::vector<FBarPlan> Plans;
 	std::vector<std::pair<FChord*, int>> Places;                 // chord and head of every sheet note
@@ -330,6 +334,7 @@ private:
 			}
 			Same->Heads.push_back(int(i));
 			Same->Signs |= Note.Marks;
+			if (Note.RollNumber) Same->RollNumber = Note.RollNumber;
 			Same->Tuplet |= Note.Tuplet;
 			Same->bSlash |= Note.bSlash;
 			Same->Tremolo = std::max(Same->Tremolo, Note.Tremolo);
@@ -421,6 +426,39 @@ private:
 
 	bool ClosesBefore(int b) const { return b > 0 && Bars[b - 1].bRepeatEnd; }
 
+	// A converted score may reduce 6:4 to 3:2 and put the opening rest in
+	// another voice. Require a single uninterrupted staff and beam evidence
+	// across each pair of triplets before regrouping the display.
+	void Sixes(FBarPlan& Plan, int Staff)
+	{
+		std::vector<FChord*> Line;
+		for (FChord& C : Plan.Chords) if (C.Staff == Staff) Line.push_back(&C);
+		if (Line.empty() || Line.size() % 6) return;
+		const FChord& First = *Line.front();
+		if (First.Type != 3 && First.Type != 4) return;
+		// A rest exported to a different voice can leave partial brackets in
+		// the remaining line. Only override those on a single octave-marked beam.
+		const bool bSplitRest = First.bRest && First.Voice != Line[1]->Voice && Line[1]->Beam >= 0 &&
+			std::all_of(Line.begin() + 1, Line.end(), [&](const FChord* C) { return C->Beam == Line[1]->Beam && C->Voice == Line[1]->Voice; }) &&
+			std::any_of(Line.begin() + 1, Line.end(), [this](const FChord* C) { return !C->Heads.empty() && Notes[C->Heads.front()].Shift != 0; });
+		const double Step = Nominal(First.Type, 0) * 2 / 3;
+		for (size_t i = 0; i < Line.size(); ++i)
+		{
+			const FChord& C = *Line[i];
+			if (C.bGrace || C.bWholeBar || (C.bRest && i) || C.Dots || C.Type != First.Type ||
+				std::abs(C.Length - Step) > .002 || std::abs(C.Beat - First.Beat - i * Step) > .002) return;
+			if (C.Actual == 6 && C.Normal == 4) continue;
+			if (C.Actual != 3 || C.Normal != 2 || (C.Tuplet && !bSplitRest)) return;
+			if (!C.bRest && (C.Beam < 0 || C.Beam != Line[i / 6 * 6 + 1]->Beam)) return;
+		}
+		for (FChord* C : Line)
+		{
+			C->bSix = true;
+			C->Actual = 6;
+			C->Normal = 4;
+		}
+	}
+
 	void Prepare(int b)
 	{
 		FBarPlan& Plan = Plans[b];
@@ -469,7 +507,11 @@ private:
 				Places[Chord.Heads[k]] = {&Chord, int(k)};
 			}
 		}
-		if (!bPage) Octaves(Plan);
+		if (!bPage)
+		{
+			for (int Staff = 0; Staff < 2; ++Staff) Sixes(Plan, Staff);
+			Octaves(Plan);
+		}
 		Accidentals(Plan, Bar);
 		Stems(Plan, Bar);
 
@@ -551,6 +593,16 @@ private:
 			{
 				std::vector<FChord*> Line;
 				for (FChord& Chord : Plan.Chords) if (Chord.Staff == Staff && !Chord.bRest) Line.push_back(&Chord);
+				if (!Line.empty() && Line.front()->bSix && std::any_of(Line.begin(), Line.end(),
+					[this](const FChord* C) { return Notes[C->Heads.front()].Shift != 0; }))
+				{
+					if (Way == 1) for (FChord* C : Line)
+					{
+						C->Octave = Notes[C->Heads.front()].Shift;
+						for (int& Offset : C->Offsets) Offset -= C->Octave * 7;
+					}
+					continue;
+				}
 				int Open = -1;
 				for (int i = 0; i < int(Line.size()); ++i)
 				{
@@ -619,7 +671,7 @@ private:
 				if (Chord.bUp) Chord.Right = std::max(Chord.Right, 2 * HeadWidth + (Chord.Dots ? .8f : 0));
 				else Chord.Left = std::max(Chord.Left, HeadWidth);
 			}
-			if (Chord.Signs & (Performer::Arpeggio | Performer::ArpeggioDown)) Chord.Left += 1.05f;
+			if (Chord.Signs & (Performer::Arpeggio | Performer::ArpeggioDown)) Chord.Left += 1.35f;
 		}
 		for (std::vector<FChord*>& Group : Groups(Plan, Bar))
 		{
@@ -651,7 +703,7 @@ private:
 		{
 			if (Chord.bWholeBar) continue;
 			if ((bPage || Chord.bGrace) && Chord.Beam >= 0 && !Chord.bRest && Chord.Type >= 3) Printed[Chord.Beam].push_back(&Chord);
-			else if (!bPage && !Chord.bGrace) Voices[Chord.Staff * 100000 + Chord.Voice].push_back(&Chord);
+			else if (!bPage && !Chord.bGrace) Voices[Chord.Staff * 100000 + (Chord.bSix ? 0 : Chord.Voice)].push_back(&Chord);
 		}
 		for (auto& Group : Printed)
 		{
@@ -672,8 +724,9 @@ private:
 				if (!Group.empty())
 				{
 					const FChord* Last = Group.back();
-					const auto Slot = [&](double Beat) { return std::floor((Beat - Bar.Beat + Eps) / Unit); };
-					if (!bShort || std::abs(Last->Beat + Last->Length - Chord->Beat) > .03 || Slot(Last->Beat) != Slot(Chord->Beat) || Last->Octave != Chord->Octave) Close();
+					const double Span = Chord->bSix ? 6 * Chord->Length : Unit;
+					const auto Slot = [&](double Beat) { return std::floor((Beat - Bar.Beat + Eps) / Span); };
+					if (!bShort || std::abs(Last->Beat + Last->Length - Chord->Beat) > .03 || Slot(Last->Beat) != Slot(Chord->Beat) || (!Chord->bSix && Last->Octave != Chord->Octave)) Close();
 				}
 				if (bShort) Group.push_back(Chord);
 			}
@@ -770,7 +823,7 @@ private:
 	{
 		int Letters = 0;
 		for (char Byte : Text) Letters += (Byte & 0xC0) != 0x80;
-		return Letters * Size * .5f;
+		return Letters * Size * .55f;
 	}
 
 	void PutClef(FSystem& S, int Staff, int Clef, float X, float Size)
@@ -838,12 +891,14 @@ private:
 	{
 		Drop = 0;
 		FSystem S = Compose(First, Last, Width);
-		if (bPage)
+		for (int Pass = 0; Pass < 3; ++Pass)
 		{
 			// Give the staves more room where something printed between them would touch.
 			float Need = 0;
 			for (size_t i = 0; i < Sky[0].Down.size(); ++i) Need = std::max(Need, Sky[0].Down[i] + .7f - Sky[1].Up[i]);
-			if (Need > .05f) { Drop = std::min(Need, 12.f); S = Compose(First, Last, Width); }
+			if (Need <= .05f || Drop >= 12.f) break;
+			Drop = std::min(Drop + Need, 12.f);
+			S = Compose(First, Last, Width);
 		}
 		S.First = First; S.Last = Last;
 		S.Treble = MiddleOf(0); S.Bass = MiddleOf(1);
@@ -866,6 +921,7 @@ private:
 
 	FSystem Compose(int First, int Last, float Width)
 	{
+		Divisions.clear();
 		FSystem S;
 		S.Width = Width;
 		S.Start = Bars[First].Beat;
@@ -984,6 +1040,7 @@ private:
 			DrawBeams(S, Plan, Bar);
 			for (FChord& Chord : Plan.Chords) if (!Chord.bWholeBar) { On = Chord.Staff; DrawChord(S, Chord); }
 			On = -1;
+			DrawRolls(S, Plan);
 			if (bTuplets) SourceTuplets(S, Plan);
 			else DrawTuplets(S, Plan);
 			X += Size;
@@ -1024,7 +1081,7 @@ private:
 			{
 				FItem Count;
 				Count.Kind = FItem::Text; Count.Code = uint32_t(BarNumber(Bars, b)); Count.X = BarX[b - First] + .15f;
-				Count.Y = (bPage ? std::min(Top, Sky[0].Highest(Count.X, Count.X + 1.8f)) : Top) - 1.35f;
+				Count.Y = std::min(Top, Sky[0].Highest(Count.X, Count.X + 2.5f)) - 1.65f;
 				if (Count.Code) S.Items.push_back(Count);
 			}
 		return S;
@@ -1156,6 +1213,28 @@ private:
 		}
 	}
 
+	void DrawRolls(FSystem& S, const FBarPlan& Plan)
+	{
+		// Draw one continuous roll to the left of the widest accidental stack.
+		std::set<const FChord*> Done;
+		for (const FChord& C : Plan.Chords)
+		{
+			if (C.bRest || !(C.Signs & Performer::Arpeggio) || Done.count(&C)) continue;
+			float X = C.X - C.Left + .5f;
+			float High = YOf(C, C.Offsets.back()) - .55f, Low = YOf(C, C.Offsets.front()) + .55f;
+			if (C.RollNumber)
+				for (const FChord& D : Plan.Chords)
+				{
+					if (D.bRest || D.RollNumber != C.RollNumber || std::abs(C.Beat - D.Beat) > Eps || C.GraceOrder != D.GraceOrder) continue;
+					X = std::min(X, D.X - D.Left + .5f);
+					High = std::min(High, YOf(D, D.Offsets.back()) - .55f);
+					Low = std::max(Low, YOf(D, D.Offsets.front()) + .55f);
+					Done.insert(&D);
+				}
+			Stroke(S, X, High, X, Low, 1, C.Heads.front(), FItem::Wave);
+		}
+	}
+
 	void DrawChord(FSystem& S, FChord& Chord)
 	{
 		const int First = Chord.Heads.empty() ? -1 : Chord.Heads[0];
@@ -1197,8 +1276,6 @@ private:
 		}
 		Chord.Top = YOf(Chord, Chord.Offsets.back()) - .5f * Scale;
 		Chord.Bottom = YOf(Chord, Chord.Offsets.front()) + .5f * Scale;
-		if (Chord.Signs & (Performer::Arpeggio | Performer::ArpeggioDown))
-			Stroke(S, Chord.X - Chord.Left + .45f, Chord.Top - .3f, Chord.X - Chord.Left + .45f, Chord.Bottom + .3f, 1, First, FItem::Wave);
 		if (Chord.HasStem())
 		{
 			const float X = StemX(Chord);
@@ -1432,6 +1509,12 @@ private:
 	}
 
 	/** Dynamics, hairpins, words and pedal signs, clear of everything drawn before them. */
+	static float DirectionSize(const FSheetSign& Sign)
+	{
+		const float Limit = Sign.Text.size() > 10 ? 1.42f : 1.75f;
+		return Sign.Size > 0 ? std::min(Sign.Size, Limit) : Limit;
+	}
+
 	void DrawSigns(FSystem& S, int First, int Last)
 	{
 		struct FMark
@@ -1475,9 +1558,9 @@ private:
 				break;
 			case FSheetSign::Words:
 			{
-				const float Size = Sign.Size > 0 ? Sign.Size : 2.2f;
+				const float Size = DirectionSize(Sign);
 				M.X0 = std::max(Sign.Shift ? X + Sign.Shift : X - .5f, .2f); M.X1 = M.X0 + WordsWidth(Sign.Text, Size);
-				M.Up = Size * .45f; M.Down = Size * (Sign.Text.find_first_of("gjpqy") != std::string::npos ? .47f : .27f);
+				M.Up = Size * .55f; M.Down = Size * (Sign.Text.find_first_of("gjpqy") != std::string::npos ? .47f : .27f);
 				break;
 			}
 			case FSheetSign::Fermata:
@@ -1495,7 +1578,7 @@ private:
 			const float Mid = MiddleOf(M.Staff), Inner = M.bAbove ? Mid - 2 : Mid + 2;
 			const bool bBetween = M.Staff == 0 ? !M.bAbove : M.bAbove;
 			// Words name the line they stand on, other signs their middle.
-			const float Rise = Sign.Kind == FSheetSign::Words && Sign.Height ? (Sign.Size > 0 ? Sign.Size : 2.2f) * .27f : 0;
+			const float Rise = Sign.Kind == FSheetSign::Words && Sign.Height ? (DirectionSize(Sign)) * .27f : 0;
 			M.Y = Sign.Height ? Mid - Sign.Height - Rise : bBetween ? (MiddleOf(0) + MiddleOf(1)) / 2 : Inner + (M.bAbove ? -2.f : 2.f);
 			// Never farther from its own staff than room was made for.
 			const float Air = Rise > 0 ? .1f : .3f, Far = Sign.Kind == FSheetSign::Words ? 8.f : 5.f;
@@ -1526,7 +1609,7 @@ private:
 			for (size_t k = i; k < End; ++k)
 			{
 				const FMark& M = Marks[k];
-				const float Air = M.Sign->Kind == FSheetSign::Words ? .1f : .3f;
+				const float Air = M.Sign->Kind == FSheetSign::Words ? .5f : .35f;
 				Y = M.bAbove ? std::min(Y, Sky[M.Staff].Highest(M.X0, M.X1) - Air - M.Down) : std::max(Y, Sky[M.Staff].Lowest(M.X0, M.X1) + Air + M.Up);
 			}
 			for (size_t k = i; k < End; ++k)
@@ -1556,7 +1639,7 @@ private:
 					const bool bHeading = M.bAbove && M.Staff == 0;
 					const FItem::EStyle Style = Sign.Style == FSheetSign::Unknown ? bHeading ? FItem::Bold : FItem::Italic
 						: Sign.Style & FSheetSign::Italic ? FItem::Italic : Sign.Style & FSheetSign::Bold ? FItem::Bold : FItem::Upright;
-					Write(S, Sign.Text, M.X0, Y + (Sign.Size > 0 ? Sign.Size : 2.2f) * .27f, Sign.Size > 0 ? Sign.Size : 2.2f, Style);
+					Write(S, Sign.Text, M.X0, Y + (DirectionSize(Sign)) * .27f, DirectionSize(Sign), Style);
 					break;
 				}
 				case FSheetSign::Fermata: Put(S, M.bAbove ? 0xE4C0 : 0xE4C1, M.X0, Y + (M.bAbove ? .66f : -.66f)); break;
@@ -1635,14 +1718,27 @@ private:
 	void DrawTuplets(FSystem& S, FBarPlan& Plan)
 	{
 		std::map<int, std::vector<FChord*>> Voices;
-		for (FChord& Chord : Plan.Chords) if (!Chord.bGrace && !Chord.bWholeBar) Voices[Chord.Staff * 100000 + Chord.Voice].push_back(&Chord);
+		for (FChord& Chord : Plan.Chords) if (!Chord.bGrace && !Chord.bWholeBar) Voices[Chord.Staff * 100000 + (Chord.bSix ? 0 : Chord.Voice)].push_back(&Chord);
 		for (auto& Voice : Voices)
 		{
 			std::vector<FChord*> Set;
 			double Sum = 0, Target = 0;
 			const auto Close = [&]()
 			{
-				if (Set.size() > 1) Tuplet(S, Set, -1);
+				if (Set.size() > 1)
+				{
+					const FChord& A = *Set.front();
+					auto& Prev = Divisions[{A.Staff, Voice.first}];
+					// An unbroken pulse can be understood after its first complete group.
+					// Keep brackets on mixed values, rests and every new system.
+					const bool bEven = int(Set.size()) == A.Actual && (A.Actual == 3 || A.Actual == 6)
+						&& std::abs(Sum - Target) < .002 && std::all_of(Set.begin(), Set.end(), [&](const FChord* C)
+						{ return C->Type == A.Type && C->Normal == A.Normal && !C->Dots; });
+					const bool bRepeat = bEven && Prev.Type == A.Type && Prev.Count == A.Actual && Prev.Normal == A.Normal
+						&& std::abs(Prev.End - A.Beat) < .002 && std::all_of(Set.begin(), Set.end(), [](const FChord* C) { return C->bBeamed; });
+					if (!bRepeat) Tuplet(S, Set, -1);
+					Prev = bEven ? FDivision{Set.back()->Beat + Set.back()->Length, A.Type, A.Actual, A.Normal} : FDivision{};
+				}
 				Set.clear();
 				Sum = 0;
 			};
@@ -1711,7 +1807,8 @@ private:
 					Y = bUp ? std::min(Y, High - .4f) : std::max(Y, Low + 1.9f);
 				}
 				const float X0 = Run.front()->X, X1 = Run.back()->X + HeadWidth + .3f;
-				if (bPage) Y = bUp ? std::min(Y, Sky[Staff].Highest(X0, X1) - .35f) : std::max(Y, Sky[Staff].Lowest(X0, X1) + 1.9f);
+				const float Right = std::max(X1, X0 + 3.1f);
+				Y = bUp ? std::min(Y, Sky[Staff].Highest(X0 - .3f, Right) - .5f) : std::max(Y, Sky[Staff].Lowest(X0 - .3f, Right) + 1.9f);
 				On = Staff;
 				Put(S, std::abs(Way) > 1 ? (bUp ? 0xE514 : 0xE51D) : bUp ? 0xE511 : 0xE51C, X0 - .3f, Y, Run[0]->Heads[0], .85f);
 				if (X1 > X0 + 3.4f)

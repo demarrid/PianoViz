@@ -721,6 +721,10 @@ def rolls(P, rule):
             same = [q for q in boxes if q[0] < w[2] and w[0] < q[2] and q[1] < w[3] and w[1] < q[3]]
             if not same or w[3]-w[1] > 1.3*max(q[3]-q[1] for q in same):
                 boxes = [q for q in boxes if not any(q is o for o in same)]+[w]
+    for i, sy in enumerate(P.page.systems):
+        sp = sy.staves[0].space
+        for x in getattr(sy, 'rolls', []):
+            boxes.append((x-.3*sp, sy.staves[0].y(x, 6), x+.3*sp, sy.staves[-1].y(x, -6)))
     for l, t, r, b in boxes:
         x, y = (l+r)/2, (t+b)/2
         at = P.system_of(x, y)
@@ -728,7 +732,7 @@ def rolls(P, rule):
             continue
         i = at[0]
         sp = P.page.systems[i].staves[0].space
-        mine = [c for c in P.chords[i] if c.heads and not c.small and -.4*sp < c.x-x < 4.2*sp and c.low > t-.8*sp and c.top < b+.8*sp]
+        mine = [c for c in P.chords[i] if c.heads and not c.small and -.4*sp < c.x-x < 4.8*sp and c.low > t-.8*sp and c.top < b+.8*sp]
         if not mine:
             continue
         near = min(c.x for c in mine)

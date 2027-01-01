@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Notation/Engraver.h"
+#include "Notation/Harmony.h"
 #include "SheetMusicWidget.generated.h"
 
 class UNoteManagerSubsystem;
@@ -74,6 +75,9 @@ private:
 		const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, float Offset, float Inset, float RowHeight, float Alpha) const;
 	mutable std::vector<Engraver::FSystem> Systems;
 	mutable int32 Revision = -1;
+	mutable int32 LaidOutAnalysis = -1;
+	/** What the music does, worked out once a piece. */
+	mutable TSharedPtr<Harmony::FAnalysis> Analysis;
 	mutable FVector2f LaidOutSize = FVector2f::ZeroVector;
 	/** Pixels between two staff lines. */
 	mutable float Space = 10.f;

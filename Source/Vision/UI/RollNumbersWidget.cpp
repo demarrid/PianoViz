@@ -112,13 +112,13 @@ int32 URollNumbersWidget::NativePaint(
 	Notes->GetRollLines(Lines);
 	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", 15);
 	++LayerId;
-	for (const auto& Line : Lines)
+	for (const auto& RollLine : Lines)
 	{
-		if (!Line.bBar || Line.Number <= 0) continue;
+		if (!RollLine.bBar || RollLine.Number <= 0) continue;
 		FVector2D At;
-		if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Player, Notes->GetRollPoint(Line.Seconds), At, false)) continue;
+		if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(Player, Notes->GetRollPoint(RollLine.Seconds), At, false)) continue;
 		const FVector2f Corner(float(At.X) + 9.f, float(At.Y) - 25.f);
-		const FString Text = FString::FromInt(Line.Number);
+		const FString Text = FString::FromInt(RollLine.Number);
 		// The shadow keeps a number readable where a low note passes behind it.
 		for (int32 Pass = 0; Pass < 2; ++Pass)
 			FSlateDrawElement::MakeText(Out, LayerId + Pass, AllottedGeometry.ToPaintGeometry(FVector2f(80.f, 24.f),

@@ -34,7 +34,16 @@ struct FPlayedPage
 };
 
 /** One time a printed note sounds. */
-struct FSheetSpan { double On = 0, Off = 0; int32 Velocity = 80; };
+struct FSheetSpan
+{
+	double On = 0, Off = 0;
+	int32 Velocity = 80;
+	double From = 0;                         // when playback turned back toward this time, and the light of the last one ends
+};
+
+/** Marked notes struck together, and how brightly they light the whole page, 0 to 1. */
+struct FPageBurst { double Time = 0; float Force = 0; };
+
 
 /** A performance with everything the picture needs. It can be made on any thread and put on in one step. */
 struct FPreparedPlayback
@@ -47,6 +56,7 @@ struct FPreparedPlayback
 	TArray<FSheetSpan> SheetSpans;           // of every note on the sheet in turn, by time
 	TArray<int32> SheetFirst;                // where the spans of a note begin, with the end of the last
 	TArray<double> VisitOn;                  // first attack of each visit
+	TArray<FPageBurst> Bursts;               // by time
 	double Duration = 0;
 	int32 Lowest = 108, Highest = 21;
 	bool bReady = false;

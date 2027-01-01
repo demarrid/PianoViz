@@ -1,4 +1,10 @@
 #include "UI/RecitalSettings.h"
+#include "Async/Async.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Notation/Harmony.h"
+#include "Notation/ScoreText.h"
 
 #include "Actors/PianoManager.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -93,6 +99,63 @@ void URecitalSettings::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
 	Frame.Reset();
+}
+
+void URecitalSettings::ExportSheetPDF(UNoteManagerSubsystem* NM, bool bAnnotated)
+{
+	if (bExporting) return;
+	if (NM->GetBars().empty() || NM->GetSheet().empty())
+	{
+		PdfStatus = TEXT("Open a score first.");
+		Refresh();
+		return;
+	}
+	const FString Python = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Omr/env/Scripts/python.exe"));
+	const FString Tool = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/PdfScores/Reader/score_pdf.py"));
+	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Tool))
+	{
+		PdfStatus = TEXT("PDF export requires the local Vision PDF reader setup.");
+		Refresh();
+		return;
+	}
+	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SheetExports"));
+	IFileManager::Get().MakeDirectory(*Folder, true);
+	const FString Stem = Folder / (FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S")) +
+		(bAnnotated ? TEXT("_analysis_") : TEXT("_score_")) + FGuid::NewGuid().ToString().Left(6));
+	const FString Args = FString::Printf(TEXT("\"%s\" \"%s.items\" \"%s.pdf\" --consume --paper %s%s"),
+		*Tool, *Stem, *Stem, bLetter ? TEXT("letter") : TEXT("a4"), bPdfNumbers ? TEXT("") : TEXT(" --no-numbers"));
+	// Snapshot on the game thread so switching pieces cannot change the export.
+	const auto* Printed = NM->GetPrinted();
+	Performer::FScore Snapshot;
+	if (Printed) Snapshot = *Printed;
+	else { Snapshot.Sheet = NM->GetSheet(); Snapshot.Bars = NM->GetBars(); }
+	const int32 Detail = bAnnotated ? (NM->Look.Analysis > 0 ? NM->Look.Analysis : 3) : 0;
+	bExporting = true;
+	PdfStatus = TEXT("Writing PDF...");
+	Refresh();
+	Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<URecitalSettings>(this), Score = MoveTemp(Snapshot), Detail, Python, Stem, Args]()
+	{
+		auto Systems = Engraver::Layout(Score, 126.f);
+		static const int Shows[] = {0, Harmony::Numerals, Harmony::Numerals | Harmony::Symbols, Harmony::Numerals | Harmony::Symbols | Harmony::Rhythm};
+		if (Detail) Harmony::Annotate(Systems, Harmony::Analyse(Score.Sheet, Score.Bars), Shows[FMath::Clamp(Detail, 0, 3)]);
+		const FString Items = UTF8_TO_TCHAR(ScoreText::Items(Systems).c_str());
+		int32 Result = -1;
+		FString Errors;
+		if (!Items.IsEmpty() && FFileHelper::SaveStringToFile(Items, *(Stem + TEXT(".items")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+			FPlatformProcess::ExecProcess(*Python, *Args, &Result, nullptr, &Errors);
+		const bool bOk = Result == 0 && FPaths::FileExists(Stem + TEXT(".pdf"));
+		if (!bOk) UE_LOG(LogTemp, Warning, TEXT("PDF export failed (%d) %s"), Result, *Errors);
+		AsyncTask(ENamedThreads::GameThread, [Weak, Stem, bOk]()
+		{
+			if (auto* Self = Weak.Get())
+			{
+				Self->bExporting = false;
+				Self->PdfStatus = bOk ? TEXT("Saved to Saved/SheetExports/") + FPaths::GetCleanFilename(Stem) + TEXT(".pdf") :
+					TEXT("Export failed. Check the Vision log and the local PDF reader setup.");
+				Self->Refresh();
+			}
+		});
+	});
 }
 
 void URecitalSettings::Refresh()
@@ -216,10 +279,9 @@ void URecitalSettings::Refresh()
 		Heading(TEXT("Light on the page"));
 		Row(TEXT("Attack glow"), Slider(Look.NoteGlow,0,2,.05f,100,TEXT("%"),Apply));
 		Row(TEXT("Faded note strength"), Slider(Look.FadedInk,.08f,.7f,.02f,100,TEXT("%"),Apply));
-		Toggle(TEXT("Full glow on very loud attacks"), Look.bFullGlow);
+		Toggle(TEXT("Full glow on marked attacks"), Look.bFullGlow);
 		Row(TEXT("Full glow strength"), Slider(Look.FullGlow,.2f,2,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Full glow from velocity"), Slider(Look.FullGlowFrom,40,126,1,1,TEXT(""),Apply));
-		Hint(TEXT("Louder attacks glow wider and brighter. Full glow lights the staves, signs and title together. Lower its velocity if the piece never gets there."));
+		Hint(TEXT("Faded notes stay lit once played, until a repeat plays them again. Full glow lights the whole page on staccato, sforzando, tremolo and accents, in rising order. It grows with velocity and the number of notes struck."));
 	};
 
 	if (Page == 0)
@@ -274,6 +336,19 @@ void URecitalSettings::Refresh()
 			[&Look](){return int32(Look.bDarkSheet);}, [&Look,Apply](int32 I){Look.bDarkSheet = I == 1; Apply();}));
 		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Highlight sounding notes"), Look.bHighlight);
+		Row(TEXT("Music theory     H"), Choices({TEXT("Off"), TEXT("Numerals"), TEXT("With chords"), TEXT("With rhythm")},
+			[&Look](){return Look.Analysis;}, [&Look,Apply](int32 I){Look.Analysis = I; Apply();}));
+		Row(TEXT("PDF paper"), Choices({TEXT("A4"), TEXT("Letter")}, [this](){ return int32(bLetter); }, [this](int32 I){ bLetter = I == 1; }));
+		Row(TEXT("PDF measure numbers"), Choices({TEXT("Off"), TEXT("On")}, [this](){ return int32(bPdfNumbers); }, [this](int32 I){ bPdfNumbers = I == 1; }));
+		Row(TEXT("Export PDF"), SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Score only"), [this,NM](){ ExportSheetPDF(NM, false); })]
+			+SHorizontalBox::Slot().AutoWidth().Padding(8,0)[Button(TEXT("Annotated"), [this,NM](){ ExportSheetPDF(NM, true); })]
+			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Folder"), [](){
+				const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SheetExports"));
+				IFileManager::Get().MakeDirectory(*Folder, true);
+				FPlatformProcess::ExploreFolder(*Folder);
+			})]);
+		Hint(PdfStatus.IsEmpty() ? TEXT("Annotated uses the selected theory level, or all annotations when theory is off.") : *PdfStatus);
 		Score();
 	}
 	else if (Page == 2)

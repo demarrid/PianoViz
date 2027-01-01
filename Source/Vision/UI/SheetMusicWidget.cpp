@@ -1,5 +1,6 @@
 #include "UI/SheetMusicWidget.h"
 #include "UI/RecitalStyle.h"
+#include "Notation/Harmony.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/GameInstance.h"
@@ -60,9 +61,11 @@ bool USheetMusicWidget::Initialize()
 
 void USheetMusicWidget::Refresh(const UNoteManagerSubsystem& Notes, const FVector2f& Size) const
 {
-	if (Revision == Notes.GetSheetRevision() && LaidOutSize.Equals(Size, .1f)) return;
+	if (Revision == Notes.GetSheetRevision() && LaidOutSize.Equals(Size, .1f) && LaidOutAnalysis == Notes.Look.Analysis) return;
+	if (Revision != Notes.GetSheetRevision()) Analysis.Reset();
 	Revision = Notes.GetSheetRevision();
 	LaidOutSize = Size;
+	LaidOutAnalysis = Notes.Look.Analysis;
 	const double Before = FPlatformTime::Seconds();
 	const Performer::FScore* Page = Notes.GetPrinted();
 	Engraver::FSetting Setting;
@@ -75,6 +78,13 @@ void USheetMusicWidget::Refresh(const UNoteManagerSubsystem& Notes, const FVecto
 		Space = Print.System >= 0 ? Print.Space : Size.Y / Tall;
 		const float Width = (Size.X - 2 * Margin) / Space;
 		Systems = Page ? Engraver::Layout(*Page, Width, Setting) : Engraver::Layout(Notes.GetSheet(), Notes.GetBars(), Width);
+		// Keys, chords and the rhythmic habits of the piece, written under and above its lines (Notation/Harmony.cpp).
+		static const int Shows[] = {0, Harmony::Numerals, Harmony::Numerals | Harmony::Symbols, Harmony::Numerals | Harmony::Symbols | Harmony::Rhythm};
+		if (Notes.Look.Analysis > 0 && Print.System < 0)
+		{
+			if (!Analysis) Analysis = MakeShared<Harmony::FAnalysis>(Page ? Harmony::Analyse(Page->Sheet, Page->Bars) : Harmony::Analyse(Notes.GetSheet(), Notes.GetBars()));
+			Harmony::Annotate(Systems, *Analysis, Shows[FMath::Clamp(Notes.Look.Analysis, 0, 3)]);
+		}
 		if (Print.System >= 0) break;
 		float Most = Engraver::Height;
 		for (const Engraver::FSystem& System : Systems) Most = FMath::Max(Most, System.Bottom - System.Top + 1.f);
@@ -293,7 +303,11 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		const float Drop = (Measure->GetMaxCharacterHeight(Font, Zoom) + Measure->GetBaseline(Font, Zoom)) / Zoom;
 		return Fonts.Add(Key, {Font, Drop});
 	};
-	const FSlateFontInfo Small = Recital::Font(10, true);
+	static const TSharedRef<const FCompositeFont> Serif = MakeShared<FStandaloneCompositeFont>(NAME_None,
+		FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Fonts/SourceSerif4-Regular.ttf")), EFontHinting::None, EFontLoadingPolicy::LazyLoad);
+	static const TSharedRef<const FCompositeFont> Semi = MakeShared<FStandaloneCompositeFont>(NAME_None,
+		FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Fonts/SourceSerif4-Semibold.ttf")), EFontHinting::None, EFontLoadingPolicy::LazyLoad);
+	const FSlateFontInfo Small(Serif, Space * .91f);
 
 	// Light on the page. It is soft at the edge, so one piece serves a point, a line or a whole word.
 	const float Glow = bPrint ? 0.f : Notes->Look.NoteGlow;
@@ -317,6 +331,8 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 
 	const int32 View = bPrint ? int32(UNoteManagerSubsystem::Printed) : Notes->NoteView();
 	const bool bHidden = View == UNoteManagerSubsystem::Hidden, bFaded = View == UNoteManagerSubsystem::Faded;
+	// In the score view a note that was played stays lit.
+	const bool bKeep = bFaded && Notes->bCinema;
 	const auto& Sheet = Notes->GetSheet();
 	for (const Engraver::FItem& Item : System->Items)
 	{
@@ -329,7 +345,9 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		FLinearColor Color = bPrint ? FLinearColor::Black : Dark ? Recital::Ivory : Ink;
 		if (Dark && !bNote && Item.Kind == Engraver::FItem::Line) Color.A = .48f;
 		const double Off = bNote ? Notes->GetSheetOff(Item.Note) : 0.;
-		if (bFaded && bNote)
+		const float Kept = bKeep && bNote && !bAhead ? FMath::Max(Notes->GetSheetKept(Item.Note), Age < 0.f ? 1.f : 0.f) : 0.f;
+		if (bKeep && bNote) Color.A *= FMath::Lerp(Notes->Look.FadedInk, 1.f, Kept);
+		else if (bFaded && bNote)
 		{
 			// A short note stays lit long enough to be seen, and every note goes back slowly.
 			const float Over = float(Position - FMath::Max(Off, Position - Age + .16));
@@ -337,9 +355,10 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 			Color.A *= FMath::Lerp(Notes->Look.FadedInk, 1.f, Lit);
 		}
 		const bool Sounding = !bPrint && bNote && Item.bHead && (Notes->Look.bHighlight || bFaded) && !bAhead &&
-			Age >= 0.f && Position < Off;
+			Age >= 0.f && Position < Off && (!bKeep || Kept >= 1.f);
 		if (Sounding)
 			Color = Dark ? Recital::Brass : SoundingInk(Sheet[Item.Note].Hand);
+		else if (Kept > 0.f && Item.bHead) Color = FMath::Lerp(Color, Recital::Brass.CopyWithNewOpacity(Color.A), Kept);
 		// Score time keeps the bloom still on pause and repeatable after a seek.
 		const bool Appearing = bNote && !bPrint && !bAhead && Age >= 0.f && Age < .55f;
 		if (Appearing && bHidden && Notes->IsPlayingBack() && !Notes->IsWaiting()) Color.A *= .34f + .66f * FMath::SmoothStep(0.f, .13f, Age);
@@ -364,7 +383,7 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 				if (Item.Code == 0xE000) Light(A + FVector2f(.4f, -2.f * Item.Size) * Space, FVector2f(1.6f, 2.3f * Item.Size) * Space, Hot, .8f * Surge);
 				else Light(A + FVector2f(Clef ? 1.3f : .6f, 0.f) * Space * Item.Size, (Clef ? FVector2f(3.f, 4.6f) : FVector2f(2.2f)) * Space * Item.Size, Hot, .8f * Surge);
 			}
-			if (Item.bHead && Glow > 0.f && (Appearing || Sounding))
+			if (Item.bHead && Glow > 0.f && (Appearing || Sounding || Kept > 0.f))
 			{
 				// A loud attack throws its light further. The second half of a tie is not struck.
 				const float Force = Glow * FMath::Lerp(.45f, 1.4f, FMath::Square(Notes->GetSheetVelocity(Item.Note) / 127.f));
@@ -372,7 +391,11 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 				const FVector2f Center = A + FVector2f(.6f*Space, 0.f);
 				const auto Tint = Dark ? Recital::Brass : SoundingInk(Sheet[Item.Note].Hand);
 				const float Reach = (1.9f + 2.6f * Pulse * FMath::Sqrt(Force)) * Space;
-				Light(Center, FVector2f(Reach*1.15f, Reach), Tint, (Sounding ? (Dark ? .45f : .2f) * FMath::Min(Force, 1.f) : 0.f) + (Dark ? .8f : .5f) * Pulse * Force);
+				// After the key is let go, a played note settles to a low, even light.
+				constexpr float Rest = .16f;
+				const float Ring = (Dark ? .45f : .2f) * FMath::Min(Force, 1.f);
+				const float Held = bKeep ? Kept * FMath::Lerp(FMath::Max(Ring, Rest * Glow), Rest * Glow, FMath::SmoothStep(0.f, .5f, float(Position - Off))) : Sounding ? Ring : 0.f;
+				Light(Center, FVector2f(Reach*1.15f, Reach), Tint, Held + (Dark ? .8f : .5f) * Pulse * Force);
 				if (Pulse > 0.f)
 				{
 					// White hot at first, so that the head stands out from its own light.
@@ -431,15 +454,22 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		}
 		case Engraver::FItem::Wave:
 		{
-			TArray<FVector2f> Points;
-			for (float Y = FMath::Min(A.Y, B.Y); Y <= FMath::Max(A.Y, B.Y); Y += .125f * Space)
-				Points.Emplace(A.X + .22f * Space * FMath::Sin(2.f * PI * (Y - A.Y) / Space), Y);
-			FSlateDrawElement::MakeLines(Out, Lines, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true, Space * .17f);
+			// Tapered, overlapping curls with a heavier downstroke.
+			const int32 Count = FMath::Max(1, FMath::RoundToInt((B.Y - A.Y) / (.98f * Space)));
+			const float H = (B.Y - A.Y) / Count;
+			for (int32 K = 0; K < Count; ++K)
+			{
+				const FVector2f P(A.X - .14f * Space, A.Y + K * H);
+				for (float Weight : {-.09f, 0.f, .09f})
+					FSlateDrawElement::MakeCubicBezierSpline(Out, Lines, AllottedGeometry.ToPaintGeometry(), P,
+						P + FVector2f((.84f + Weight) * Space, .34f * H), P + FVector2f((-.41f + Weight) * Space, .58f * H),
+						P + FVector2f(0, H), FMath::Max(1.f, Space * .115f), ESlateDrawEffect::None, Color);
+			}
 			break;
 		}
 		case Engraver::FItem::Words:
 		{
-			static const TSharedPtr<const FCompositeFont> Faces[] = {Recital::Face(TEXT("times.ttf")), Recital::Face(TEXT("timesi.ttf")), Recital::Face(TEXT("timesbd.ttf"))};
+			static const TSharedPtr<const FCompositeFont> Faces[] = {Recital::Face(TEXT("times.ttf")), Recital::Face(TEXT("timesi.ttf")), Recital::Face(TEXT("timesbd.ttf")), Serif, Semi};
 			const auto& Face = Faces[Item.Style];
 			const float Points = Space * Item.Size * .75f;
 			const FSlateFontInfo Font = Face ? FSlateFontInfo(Face.ToSharedRef(), Points) : FCoreStyle::GetDefaultFontStyle(Item.Style == Engraver::FItem::Italic ? "Italic" : "Regular", Points);
@@ -459,7 +489,7 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 			for (float X = A.X; X < B.X; X += Space) Box(FVector2f(X, A.Y), FVector2f(FMath::Min(Space * .55f, B.X - X), 1.2f), Lines, Color);
 			break;
 		case Engraver::FItem::Text:
-			FSlateDrawElement::MakeText(Out, Heads, AllottedGeometry.ToPaintGeometry(FVector2f(60.f, 16.f), FSlateLayoutTransform(A - FVector2f(0.f, 3.f))),
+			FSlateDrawElement::MakeText(Out, Heads, AllottedGeometry.ToPaintGeometry(FVector2f(60.f, 16.f), FSlateLayoutTransform(A - FVector2f(0.f, Space * .22f))),
 				FString::FromInt(int32(Item.Code)), Small, ESlateDrawEffect::None, (Dark ? Recital::Mist : FLinearColor(.16f, .15f, .15f)).CopyWithNewOpacity(Alpha));
 			break;
 		}

@@ -29,6 +29,11 @@ def printed(e):
     return None, 0
 
 
+def printed_meter(shown, length):
+    """Preserve the majority sign even over pickups. Break ties with the decoded duration."""
+    return max(dict.fromkeys(shown), key=lambda m: (shown.count(m), abs(4*m[0]/m[1]-length) < 1e-6))
+
+
 def sign(length, meter):
     if meter and abs(4*meter[0]/meter[1]-length) < 1e-6:
         return meter
@@ -388,7 +393,7 @@ def document(L, info, out, pngs=None, looks=None):
             for j, (left, right) in enumerate(zip(sy.bars, sy.bars[1:])):
                 shown = [(a, b) for x, a, b, _ in page.meters.get(i, []) if left-sp <= x < right-sp]
                 if shown:
-                    meter = max(set(shown), key=shown.count)
+                    meter = printed_meter(shown, L[n])
                 B = drawn.bars[n]
                 m = tag(part, 'measure', number=str(n+1), width=str(round(10*B.width, 1)))
                 if j == 0:
@@ -417,6 +422,8 @@ def document(L, info, out, pngs=None, looks=None):
                                  box=[round(left), round(sy.staves[0].mid()-5*sp), round(right), round(sy.staves[-1].mid()+5*sp)]))
                 if n in info.get('edits', {}):
                     sure[-1]['edits'] = info['edits'][n]
+                if n in info.get('habits', {}):
+                    sure[-1]['habit'] = info['habits'][n]     # theory_repair.py: read again after the piece's own habits
                 pairs = shorthand(info['events'][n])
                 if pairs:
                     sure[-1]['tremolos'] = pairs

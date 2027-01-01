@@ -12,8 +12,17 @@ from clock import Q, Event
 PLAIN = {'none': 1.}
 
 
+class MeterVote(unittest.TestCase):
+    def test_conflicting_staves(self):
+        a, b = (2, 4), (3, 4)
+        for votes in ([a, b], [b, a]):
+            self.assertEqual(clock_score.printed_meter(votes, 3), b)
+        self.assertEqual(clock_score.printed_meter([a, b, a], 3), a)
+
+
+
 def note(x, value, staff=0, stem=1, tuplet=PLAIN, group=(), pitch=60, **k):
-    h = NS(midi=pitch, step=35, alter=0, shift=0, staff=staff, kind='quarter', grace=False, x=x, y=240., w=25., conf=1.)
+    h = NS(midi=pitch, step=35, alter=0, shift=0, staff=staff, kind='quarter', grace=False, x=x, y=240., w=25., h=20., conf=1.)
     return Event(x, staff, [h], {round(value*Q): 1.}, dict(tuplet), stem=stem, beams=frozenset(group), **k)
 
 
