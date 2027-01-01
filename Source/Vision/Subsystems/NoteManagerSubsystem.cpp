@@ -49,7 +49,7 @@ void UNoteManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		if (bNewScore && HasPerformance()) InterpretScore(SharedMidi ? *SharedMidi : TArray<FRecordedEvent>(), SourceClock);
 		Reinterpret();
 	};
-#if PLATFORM_WINDOWS
+#if PLATFORM_DESKTOP
 	const FString Exe = VisionPaths::PianoHost();
 	void* ReadEnd = nullptr;
 	// A test can have the real instrument write what it plays to a file. Nothing is heard then.
