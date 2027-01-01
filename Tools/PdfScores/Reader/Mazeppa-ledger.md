@@ -197,3 +197,23 @@ Eight bars acquired automatic warnings despite unchanged missing, extra and disp
 | Busoni | 12 / 1 | 175 | equal sextuplets under repeated beams | 8 → 0 |
 | Busoni | 12 / 2 | 177 | short octave bracket confirmed by adjacent beams | 12 → 0 |
 | Busoni | 12 / 2 | 178 | short octave bracket confirmed by adjacent beams | 8 → 4 |
+
+## Opening rolls, print and sound
+
+Worked out on the PC on 1 January 2027, after the tables above.
+
+- The opening has nine rolled chords in three measures. The reader took the waves for bar lines and wrote eleven bars.
+  `clockread.rolled_edges` now tells them apart by the width of the stroke, which pulses once a wave, and asks for two such
+  strokes in a row with chords on both staves behind them. The collection reads as three measures with two, three and four
+  rolls. The opening agrees with both transcriptions in the collection, Muzgiz and Busoni. Measures two and three of the
+  1852 edition still differ. A first version also fired in two other scores. The narrower rule lost none of the 7,508 bars.
+- A roll is one line of tapered curls through both staves (`RollNumber` carries the MusicXML number).
+- Even triplets and sextuplets are numbered once a line while they go on. Mixed groups keep their bracket. A page that
+  says which numbers it prints is followed.
+- Directions, octave lines and measure numbers keep clear of each other, and long directions are set smaller.
+- Numerals, chord symbols and measure numbers use Source Serif 4.
+- Settings, Score, Export PDF writes the sheet with or without the analysis, on A4 or Letter, with or without measure
+  numbers (`score_pdf.py`).
+
+The checks of the two exported PDFs and of the listening page (`C:/Real/Piano/mazeppa/listen.html`) were cut off. The
+engraving rules and the export are covered by `test_reflow.py` on made-up notes. Look at the real pages once more.

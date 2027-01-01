@@ -1,5 +1,7 @@
-"""Reflow tests using the game's standalone C++ engraver and synthetic notes."""
+"""Reflow and print tests using the game's standalone C++ engraver and synthetic notes."""
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 import engrave_view
@@ -54,6 +56,118 @@ class Reflow(unittest.TestCase):
         for items in (render(split=True), render(marked=False)):
             self.assertFalse(any(v['code'] == 0xE886 for v in items))
             self.assertTrue(any(v['code'] == 0xE883 for v in items))
+
+
+NUMBER, OCTAVE = 0xE883, 0xE511                      # the 3 of a triplet, and 8va
+THEORY = 3                                           # styles from here on belong to the analysis
+
+
+def triplets(bars=3, shifted=(), signs=(), mixed=(), page=0):
+    """Bars of 4/4 in triplet eighths over quarters, with an octave line over the second half of some."""
+    lines, k = [f'page {page}'], 0
+    lines += [f'bar {4*b} 4 4 0 4 0 0 2 0 0 0 0 0 {2*(b == bars-1)} 0 30 0 0' for b in range(bars)]
+    for b in range(bars):
+        for q in range(4):
+            up = int(b in shifted and q > 1)
+            parts = [(0, 2/3, 2), (2, 1/3, 3)] if (b, q) in mixed else [(t, 1/3, 3) for t in range(3)]
+            for t, length, kind in parts:
+                lines.append(f'note {4*b+q+t/3:.5f} {length:.5f} {72+12*up} 0 {5+up} 0 0 1 0 {kind} 0 3 2 0 0 0 0 0 {k} {b} 0 -1 0 0 0 0 0 0 0 0 {up} 0 0 99 0')
+                k += 1
+            lines.append(f'note {4*b+q} 1 {48+(q % 2)*7} {(q % 2)*4} 3 0 1 2 1 2 0 1 1 0 0 0 0 0 {k} {b} 0 -1 0 0 0 0 0 0 0 0 0 0 0 99 0')
+            k += 1
+    return '\n'.join([*lines, *signs])+'\n'
+
+
+def words(beat, bar, text, above=1, size=0):
+    """A direction. The sheet text carries no printed size, as in a score without a page."""
+    return f'sign 5 {beat} {beat} {bar} 0 {above} {size} {text}'
+
+
+def laid_out(text, width=120):
+    with TemporaryDirectory() as folder:
+        sheet = Path(folder)/'case.sheet'
+        sheet.write_text(text, encoding='ascii')
+        return engrave_view.layout(sheet, width)
+
+
+def analysed(text, folder, width=120):
+    """The items the game writes with the music theory on."""
+    import harmony_parity
+    harmony_parity.build()
+    sheet, out = Path(folder)/'case.sheet', Path(folder)/'case'
+    sheet.write_text(text, encoding='ascii')
+    subprocess.run([str(harmony_parity.EXE), str(sheet), str(out), 'items', str(width)], check=True)
+    return Path(f'{out}.items')
+
+
+class Directions(unittest.TestCase):
+    def test_even_triplets_are_numbered_once_a_line(self):
+        for line in laid_out(triplets(5), 60):
+            self.assertEqual(sum(i['code'] == NUMBER for i in line['items']), 1)
+
+    def test_number_returns_after_a_mixed_group(self):
+        line, = laid_out(triplets(2, mixed=[(0, 2)]), 120)
+        beats = sorted(round(i['x']) for i in line['items'] if i['code'] == NUMBER)
+        self.assertEqual(len(beats), 3)              # the first, the long and short one, and the next even one
+
+    def test_words_stand_clear_of_an_octave_line(self):
+        line, = laid_out(triplets(3, shifted=[1], signs=[words(6, 1, 'il canto marcato e')], page=1), 120)
+        octave = next(i for i in line['items'] if i['code'] == OCTAVE)
+        text = next(i for i in line['items'] if i['text'] == 'il canto marcato e')
+        self.assertLess(text['y']+.3*text['size'], octave['y']-1.5)
+
+    def test_long_directions_are_smaller(self):
+        line, = laid_out(triplets(3, signs=[words(0, 0, 'Allegro'), words(4, 1, 'il canto marcato e')]), 120)
+        size = {i['text']: i['size'] for i in line['items'] if i['kind'] == 8}
+        self.assertLess(size['il canto marcato e'], size['Allegro'])
+        self.assertLess(size['Allegro'], 2)
+
+
+class Print(unittest.TestCase):
+    def export(self, folder, sheet, *flags):
+        out = Path(folder)/'out.pdf'
+        tool = Path(engrave_view.__file__).with_name('score_pdf.py')
+        r = subprocess.run([sys.executable, str(tool), str(sheet), str(out), *flags], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        import pymupdf
+        with pymupdf.open(out) as doc:
+            pages = [(p.rect, p.get_text('words'), {f[4] for f in p.get_fonts()}) for p in doc]
+        for area, found, _ in pages:
+            for w in found:
+                if not w[4].isascii():               # the music font claims far more height than its signs have
+                    continue
+                self.assertTrue(-1 < w[0] and w[2] < area.width+1 and -1 < w[1] and w[3] < area.height+1, w[4])
+        return pages
+
+    def test_with_and_without_the_analysis(self):
+        with TemporaryDirectory() as folder:
+            items = analysed(triplets(24), folder)
+            lines = engrave_view.parse(items.read_text(encoding='utf-8'))
+            self.assertTrue(any(i['style'] >= THEORY for l in lines for i in l['items']))
+            pages = self.export(folder, items)
+            self.assertGreater(len(pages), 1)
+            self.assertIn('C:', [w[4] for w in pages[0][1]])
+            self.assertTrue({'SourceSerif', 'SourceSemi'} <= pages[0][2])
+            plain = Path(folder)/'plain.items'
+            exe = engrave_view.EXE
+            engrave_view.build()
+            subprocess.run([str(exe), str(Path(folder)/'case.sheet'), str(plain), '120'], check=True)
+            self.assertNotIn('C:', [w[4] for _, found, _ in self.export(folder, plain) for w in found])
+
+    def test_paper_and_measure_numbers(self):
+        with TemporaryDirectory() as folder:
+            sheet = Path(folder)/'case.sheet'
+            sheet.write_text(triplets(6), encoding='ascii')
+            items = Path(folder)/'case.items'
+            engrave_view.build()
+            subprocess.run([str(engrave_view.EXE), str(sheet), str(items), '120'], check=True)
+            (area, found, _), = self.export(folder, items)
+            self.assertEqual((round(area.width), round(area.height)), (595, 842))
+            self.assertIn('2', [w[4] for w in found if w[1] < area.height-40])
+            (area, found, _), = self.export(folder, items, '--paper', 'letter', '--no-numbers', '--consume')
+            self.assertEqual((round(area.width), round(area.height)), (612, 792))
+            self.assertNotIn('2', [w[4] for w in found if w[1] < area.height-40])
+            self.assertFalse(items.exists())
 
 
 if __name__ == '__main__':
