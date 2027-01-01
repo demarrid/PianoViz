@@ -103,6 +103,15 @@ def alternatives(events, heads, rests, faint, missing, length, sp, used):
                 any(r.staff == h.staff and r.rest_box and r.rest_box[0] < h.x < r.rest_box[2]
                     and r.rest_box[1] < h.y < r.rest_box[3] for r in rests + missing)):
             yield 'drop', h, 2+5*h.conf, [g for g in heads if g is not h], rests
+    # Two quick notes a step apart can stand as close as the two heads of a second.
+    for h in heads:
+        g = next((g for g in heads if g is not h and h.line and g.line is h.line and g.staff == h.staff), None)
+        if (g is None or h.box in used or h.grace or sum(o.line is h.line for o in heads) != 2 or abs(g.pos-h.pos) != 1
+                or not {g.kind, h.kind} <= {'16th', '32nd', '64th'} or abs(g.x-h.x) < 1.2*sp or (h.line.x-h.x)*h.line.way > 0):
+            continue
+        other = copy(h)
+        other.line, other.apart = None, True
+        yield 'part', h, 2., [other if o is h else o for o in heads], rests
     for h in faint:
         if not h.line or h.box in used or any(abs(h.x-g.x) < .5*sp and abs(h.y-g.y) < .4*sp for g in heads):
             continue

@@ -11,7 +11,7 @@ constexpr float TrebleMiddle = 7, BassMiddle = 18;
 struct FItem
 {
 	enum EKind : uint8_t { Glyph, Line, Beam, Tie, Dash, Text, Slur, Wave, Words };
-	enum EStyle : uint8_t { Upright, Italic, Bold };
+	enum EStyle : uint8_t { Upright, Italic, Bold, Analysis, AnalysisBold };
 	EKind Kind = Glyph;
 	EStyle Style = Upright;           // of Words
 	bool bHead = false;               // lights up while its note sounds

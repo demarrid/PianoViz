@@ -760,6 +760,7 @@ void APianoManager::PollTransportKeys(APlayerController* PC)
 	if (Pressed(EKeys::RightBracket)) NM->SetLoopPoint(true);
 	if (Pressed(EKeys::R)) NM->ToggleLoop();
 	if (Pressed(EKeys::P)) { NM->Look.Practice = NM->Look.Practice ? 0 : 1; NM->ApplyPreferences(); }
+	if (Pressed(EKeys::H) && (NM->bCinema ? NM->Look.bScoreLine : NM->Look.bSheet)) { NM->Look.Analysis = (NM->Look.Analysis + 1) % 4; NM->QueueSave(); }
 	if (Pressed(EKeys::Backslash)) NM->ClearLoop();
 	if (Pressed(EKeys::Z) || Pressed(EKeys::X))
 	{
@@ -897,7 +898,9 @@ void APianoManager::PollKeyboardInput()
 	for (const FKeyNote& KN : Map)
 	{
 		const int32 Note = BaseNote + KN.Offset;
-		if (!Blocked && PC->WasInputKeyJustPressed(KN.Key) && !KeyboardHeldNotes.Contains(KN.Offset))
+		// H belongs to the visible score except during recording.
+		const bool bAnalysisKey = KN.Key == EKeys::H && !NM->IsRecording() && (NM->bCinema ? NM->Look.bScoreLine : NM->Look.bSheet);
+		if (!Blocked && !bAnalysisKey && PC->WasInputKeyJustPressed(KN.Key) && !KeyboardHeldNotes.Contains(KN.Offset))
 		{
 			KeyboardHeldNotes.Add(KN.Offset,Note);
 			UE_LOG(LogTemp, Log, TEXT("[Vision] Keyboard on %d"),Note);

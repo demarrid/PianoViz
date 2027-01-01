@@ -1,0 +1,82 @@
+"""Synthetic beam, compound division and octave-bracket checks."""
+import unittest
+
+import cv2
+import numpy as np
+import beam_groups as groups
+import clock
+from clock import Q
+from test_engraving import ev, staff, SP
+from theory_repair import snapshot, restore
+
+
+class Groups(unittest.TestCase):
+    def test_chord_fragments_are_one_column(self):
+        notes = [ev(40*k, .25, group=(0,)) for k in range(6)]
+        notes[0].heads.clear()
+        notes.append(ev(42, .25, group=(0,)))
+        clock.beamed(notes)
+        line = groups.columns(notes, 0, SP)
+        self.assertEqual(len(line[1]), 2)
+        self.assertEqual(groups.division(line, 1, SP), Q//4)
+        self.assertIsNone(groups.division(line, 1.5, SP))
+        line[3][0].heads.clear()
+        self.assertIsNone(groups.division(line, 1, SP))
+
+    def test_bad_trial_restores_every_input(self):
+        e = ev(20, .25)
+        def trial(*args):
+            e.on, e.group, e.free, e.skipped = Q, 3, ((1,2),), True
+            return 0.
+        self.assertIsNone(groups.offer([(e, 0, '6/4')], [e], 1, SP, {}, 10., trial, snapshot, restore, Q//2))
+        self.assertEqual((e.on,e.group,e.free,e.skipped,e.onset,e.tuplet,e.values),
+                         (0,-1,(),False,None,{'none':1.},{Q//4:1.}))
+
+    def test_nested_triplets(self):
+        notes = []
+        for k in range(3):
+            x = 160*k
+            pause = ev(x+60, .5, staff=1)
+            pause.heads.clear()
+            chord = ev(x, .5, staff=1)
+            chord.heads.extend(ev(x, .5, 48, staff=1).heads)
+            notes.extend([chord,pause,ev(x,1),ev(x+1,.5),ev(x+40,.5),ev(x+80,.5)])
+        tree = groups.nested(notes,SP,2)
+        self.assertEqual([tick for e,tick,r in tree if r=='9/4'], [2*k*Q//9 for k in range(9)])
+        e = notes[3]
+        e.tuplet = {'9/4':1.}
+        self.assertIn((2*Q//9,'9/4'),[(d,r) for d,r,_,_ in clock.choices(e,clock.COST)])
+        notes[0].x -= SP
+        self.assertIsNone(groups.nested(notes,SP,2))
+
+    def test_octave_uses_heads_not_stem(self):
+        line = [[ev(x,.5)] for x in (50,80,110,140)]
+        for g in line:
+            g[0].heads[0].x += 8
+        self.assertEqual(groups.span(line,75,147,SP),(1,2))
+        self.assertEqual(groups.centre(line[2]),118)
+
+    def test_ossia_needs_five_rules(self):
+        ink = np.zeros((220,220),np.uint8)
+        for i in range(4):
+            ink[40+15*i:42+15*i,:] = 1
+        self.assertFalse(groups.intervening_staff(ink,100,20,190,SP))
+        ink[100:102,:] = 1
+        self.assertTrue(groups.intervening_staff(ink,100,20,190,SP))
+
+    def test_digit_dashes_and_hook(self):
+        ink = np.zeros((220,220),np.uint8)
+        for y in (52,65):
+            cv2.circle(ink,(50,y),7,1,2)
+        for x in (62,78,94):
+            ink[45:48,x:x+10] = 1
+        self.assertFalse(groups.hooked_eight(ink,staff(),60,100))
+        ink[45:66,105:108] = 1
+        self.assertTrue(groups.hooked_eight(ink,staff(),60,100))
+        ink[:,:60] = 0
+        self.assertFalse(groups.hooked_eight(ink,staff(),60,100))
+
+
+if __name__ == '__main__':
+    unittest.main()
+
