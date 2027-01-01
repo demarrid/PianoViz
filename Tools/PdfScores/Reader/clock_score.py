@@ -535,19 +535,78 @@ def publish_pages(out, L, info, release, pngs=None, looks=None):
     return n
 
 
+def reset_preparation(out, digest):
+    """Retire only the active, content-addressed intermediate caches for a UI reset.
+
+    A pending marker persists until each stage has been moved. A second marker
+    then allows an interrupted fresh read to resume. Both are removed from the
+    active result when publish_pages successfully replaces the old directory.
+    Nothing is deleted: keep the old stage data and output for inspection.
+    """
+    if len(digest) != 32 or any(c not in '0123456789abcdef' for c in digest):
+        raise ValueError('Invalid Clock cache identity')
+    saved = ROOT/'Saved'
+    expected = saved/'PdfScores'/(digest+'_clock')
+    if out != expected:
+        raise ValueError('Unexpected Clock reading directory')
+    pending = out/'reset-requested.txt'
+    if not pending.exists() and not pending.is_symlink():
+        return
+
+    def checked(path):
+        # Never move data through a symlink/junction to another location.
+        # ROOT itself may be selected by the player; all descendants must resolve
+        # to their exact expected location under that Saved directory.
+        relative = path.relative_to(saved)
+        if path.resolve() != saved.resolve()/relative:
+            raise ValueError('Clock cache path points outside its expected directory')
+        return path
+
+    in_progress = checked(out/'reset-in-progress.txt')
+    checked(pending)
+    checked(out)
+    clock_folder = saved/'Omr/clock'
+    stages = ['pdf', clockread.CACHE.name, clockread.GEOMETRY.name, clockread.WORDS.name, clockread.ENDS.name]
+    found = []
+    for stage in dict.fromkeys(stages):
+        path = checked(clock_folder/stage/digest)
+        if path.exists():
+            if not path.is_dir():
+                raise ValueError('Unexpected file in Clock cache')
+            found.append((stage, path))
+
+    if found:
+        archive = checked(clock_folder/'previous-readings'/f'{digest}_clock-reset-{time.time_ns()}')
+        archive.mkdir(parents=True)
+        for stage, source in found:
+            source.rename(archive/stage)
+
+    # Failed moves leave the original invalidation marker so the next attempt
+    # also retires any remaining old cache. Already moved directories stay safe.
+    pending.replace(in_progress)
+
+
 def publish(what):
     t = time.monotonic()
     release = Path(__file__).with_name('clock-release.txt').read_text(encoding='ascii').strip()
     if not release:
         raise ValueError('Missing Clock release name')
     pdf = Path(what) if what.lower().endswith('.pdf') else SHEETS/(what+'.pdf')
-    pngs = render(pdf) if what.lower().endswith('.pdf') else clockread.sources(what)
+    digest = hashlib.md5(pdf.read_bytes()).hexdigest()
+    out = ROOT/'Saved/PdfScores'/(digest+'_clock')
+    # An explicit reset also takes precedence over the developer's named-piece
+    # shortcuts: read the real PDF, not a separate precomputed benchmark cache.
+    reset = any((out/name).exists() for name in ('reset-requested.txt', 'reset-in-progress.txt'))
+    if reset:
+        reset_preparation(out, digest)
+    pngs = render(pdf) if what.lower().endswith('.pdf') or reset else clockread.sources(what)
     collect(pngs)
     measure(pngs)
     tell(3, 0)
     _, L, info = clockread.read(pngs, tell=lambda share: tell(3, share))
     tell(4, 0)
-    out = ROOT/'Saved/PdfScores'/(hashlib.md5(pdf.read_bytes()).hexdigest()+'_clock')
+    if hashlib.md5(pdf.read_bytes()).hexdigest() != digest:
+        raise ValueError('PDF changed during reading; reopen it')
     if len(info['pages']) != len(pngs) or not pngs:
         raise ValueError('Incomplete Clock reading')
     n = publish_pages(out, L, info, release, pngs, looked(pngs, info['pages']))

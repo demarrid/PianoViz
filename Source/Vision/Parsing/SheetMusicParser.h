@@ -52,6 +52,9 @@ struct VISION_API FParsedScore
 	int32 FirstNumber = 1;
 };
 
+/** The published Clock result is reusable, stale, absent or deliberately invalidated. */
+enum class EClockCacheState : uint8 { Missing, Stored, Ready, ResetPending };
+
 /**
  * Static library.  Parses Standard MIDI Files (.mid) and MusicXML (.xml / .musicxml)
  * into a flat array of FNoteEvent sorted by start beat.
@@ -78,8 +81,14 @@ public:
 	using FProgress = TFunction<void(const FString& Step, float Share)>;
 	static FParsedScore ParseFileWithProgress(const FString& AbsoluteFilePath, const FProgress& Progress);
 
-	/** The Clock reader has already read this PDF. */
+	/** The Clock reader has already read this PDF with the current release. */
 	static bool HasClockReading(const FString& Pdf);
+	static EClockCacheState ClockCacheState(const FString& Pdf);
+
+	/** Invalidates the content-addressed reading. The next Clock import rebuilds all stages.
+	 * Returns an error on failure (including a reader that is still using the files), or nothing on success.
+	 * The existing reading is retained for comparison until the replacement is complete. */
+	static FString QueueClockReset(const FString& Pdf);
 
 	/** Parse part of a file. Only the pages of the section are recognized. */
 	static FParsedScore ParseSection(const FScoreSection& Section, const FProgress& Progress, const TAtomic<bool>* Cancel = nullptr);
