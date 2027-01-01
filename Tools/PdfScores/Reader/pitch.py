@@ -300,8 +300,10 @@ def seconds(owned, keys, accs):
                 f = [v for x, v in keys if x <= h.x][-1]; n = h.step % 7
                 before = [o for o in hs if o.printed is not None and o.step == h.step and o.bar == h.bar and o.x < h.x - .3 * sp]
                 now = max(before, key=lambda o: o.x).printed if before else 1 if n in SHARPS[:max(0, f)] else -1 if n in FLATS[:max(0, -f)] else 0
-                return 2 * abs(h.y - y) / sp + .25 * (now == a) + .15 * (not namesakes(h, a, owned))
-            if doubt(w) < doubt(u): u.printed, w.printed = None, a
+                return 2 * abs(h.y - y) / sp, .25 * (now == a) + .15 * (not namesakes(h, a, owned))
+            far, other = doubt(u); near, more = doubt(w)
+            # height alone has to be clear: old plates and faint scans place a sign a tenth of a space off
+            if near + more < far + other and (more < other or near < far - .2): u.printed, w.printed = None, a
 
 
 TRACE = .1                                           # a sign this doubtful counts where the same note has it in another octave

@@ -1,5 +1,5 @@
 """Read whole documents with the clock decoder. Works from evidence caches, so experiments need no GPU."""
-import json, os, pickle, sys, time
+import copy, json, os, pickle, sys, time
 for k in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):   # one core per worker process
     os.environ.setdefault(k, '1')
 from collections import Counter, defaultdict
@@ -13,7 +13,7 @@ from pitch import name_all, signs as page_signs
 import second_look, twins
 from evidence import CACHE, ROOT, OLIMPIC
 
-GEOMETRY = ROOT/'Saved/Omr/clock/pages30'
+GEOMETRY = ROOT/'Saved/Omr/clock/pages31'
 WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
 
 
@@ -279,6 +279,17 @@ def old_rests(page, gray=None):
     page.reserve = [h for h in page.reserve if not any(h is o for o in out)]
 
 
+def unlike(page, sure):
+    """Take out the doubtful half notes on the stem of a head that looks just like the certain solid ones of the page.
+
+    The notes of one stem are all solid or all hollow. What is read as a half there is often a fingering."""
+    out = [h for h in page.heads if h.kind == 'half' and h.conf < .6 and h.line and any(
+        b.kind in twins.SOLID and b.look > .9 and b.system == h.system and abs(b.line.x-h.line.x) < .25*h.w
+        and min(b.line.low, h.line.low) > max(b.line.top, h.line.top) for b in sure)]
+    page.heads = [h for h in page.heads if not any(h is o for o in out)]
+    return out
+
+
 def page_of(png, cache):
     """(page geometry with heads, evidence tokens, curve ends), computed once."""
     import cv2
@@ -299,13 +310,17 @@ def page_of(png, cache):
     # Measure reserves separately so their boxes cannot displace a stronger head or turn its stem.
     faint = [h for h in heads(ink, systems, data['dets'], floor=.08) if h.conf < FAINT and not h.grace]
     reserve = refine(ink, Page(systems, faint, [], page.dets)).heads
-    plain = refine(ink, Page(systems, twins.vouched(gray, ink, systems, page.heads, reserve+[h for h in page.heads if h.conf < .3]), [], page.dets)).heads
-    attach(ink.m, refine(ink, page), gray, reserve)
+    # Copies of the heads of the page: where a measured place has no stem, the detector's own box still counts.
+    weak = [(h, copy.copy(h)) for h in page.heads if h.conf < .3]
+    plain = refine(ink, Page(systems, twins.vouched(gray, ink, systems, page.heads, reserve+[c for _, c in weak]), [], page.dets)).heads
+    attach(ink.m, refine(ink, page), gray, reserve+[c for _, c in weak if any(c is h for h in plain)])
     across(ink, page)
-    back = [h for h in plain if h.line and h.core > .9 and not any(
-        o is h or o.system == h.system and abs(o.x-h.x) < .6*o.w and abs(o.y-h.y) < .6*o.h for o in page.heads)]
+    back = [h for h in plain if h.line and h.core > .9]
+    page.heads = [h for h in page.heads if not any(h is o and any(c is b for b in back) for o, c in weak)]
+    back = [h for h in back if not any(o.system == h.system and abs(o.x-h.x) < .6*o.w and abs(o.y-h.y) < .6*o.h for o in page.heads)]
     page.heads = sorted(page.heads+back, key=lambda h: (h.system, h.bar, h.x))
     reserve = [h for h in reserve if not any(h is b for b in back)]
+    reserve += unlike(page, back)
     page.reserve = reserve + [h for h in page.heads if not h.grace and not standing(h, page.dets)]
     page.heads = [h for h in page.heads if standing(h, page.dets)]
     page.dets = page.dets+twins.missed_signs(gray, page)

@@ -288,6 +288,9 @@ class CloseNotes(unittest.TestCase):
     def test_between_them_a_sign_that_changes_something_is_likelier(self):
         self.assertEqual(self.second(1.45, keys=-3), 'E')             # no D flat in this key
 
+    def test_a_hair_of_height_alone_decides_nothing(self):
+        self.assertEqual(self.second(1.55), 'D')
+
     def trace(self, mate):
         owned = self.owned([(100, 1, None)], [(60, -6, mate)])
         pitch.traces(owned, [(-1, 60., -10., 75., .15)])
@@ -685,6 +688,40 @@ class Passages(unittest.TestCase):
         tones, measures = self.score((16, 4), (16, 3))
         self.assertEqual(T.passages(tones, measures, [(0, 15), (15, 32)])[0][1], 15)
 
+
+class DoubtfulHalves(unittest.TestCase):
+    """What is read as a half note on the stem of a proven quarter is a fingering."""
+    def kept(self, conf=.5, look=.95, kind='quarter', x=100):
+        stem = lambda x: NS(x=x, top=200., low=270.)
+        half, other = head(110, -2, 'half', line=stem(100)), head(110, 1, kind, line=stem(x))
+        half.conf, other.look = conf, look
+        p = NS(heads=[half, other])
+        out = clockread.unlike(p, [other])
+        self.assertEqual(len(out)+len(p.heads), 2)
+        return half in p.heads
+
+    def test_one_stem_holds_one_kind(self):
+        self.assertFalse(self.kept())
+
+    def test_it_stays_without_proof(self):
+        self.assertTrue(self.kept(conf=.9))
+        self.assertTrue(self.kept(look=.75))
+        self.assertTrue(self.kept(kind='half'))
+        self.assertTrue(self.kept(x=130))                            # another stem
+
+
+class NoTie(unittest.TestCase):
+    def test_the_arc_of_a_fermata_is_no_curve(self):
+        self.assertTrue(curves.same([2079, 2226, 2130, 2254], [2077, 2226, 2130, 2255]))
+        self.assertFalse(curves.same([2079, 2226, 2230, 2254], [2077, 2226, 2130, 2255]))
+        self.assertFalse(curves.same([0, 0, 10, 10], [20, 0, 30, 10]))
+
+    def test_a_note_printed_between_two_others_is_passed(self):
+        held = lambda x, beams: NS(head=NS(x=x), event=NS(beams=frozenset(beams)))
+        a, mid, z = held(100, {1}), held(150, {1}), held(190, {1})
+        self.assertTrue(curves.passed(a, z, [a, mid, z], SP))
+        self.assertFalse(curves.passed(a, z, [a, held(150, {2}), z], SP))      # another voice
+        self.assertFalse(curves.passed(a, z, [a, held(185, {1}), z], SP))      # struck with the second note
 
 if __name__ == '__main__':
     unittest.main()

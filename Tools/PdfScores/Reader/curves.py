@@ -71,12 +71,19 @@ def gather(pages, ends, L, evs):
             system += 1
         if not p.systems:
             continue
+        holds = [d for d in p.dets if d['cls'] == 'fermata']
         for k, d in enumerate(p.dets):
-            if d['cls'] == 'curve':
+            if d['cls'] == 'curve' and not any(o['conf'] > d['conf'] and same(o['xyxy'], d['xyxy']) for o in holds):
                 y = (d['xyxy'][1]+d['xyxy'][3])/2
                 i = int(np.argmin([min(abs(s.mid()-y) for s in sy.staves) for sy in p.systems]))
                 arcs.append((q, first+i, d['xyxy'], d['conf'], ends[q].get(k)))
     return held, arcs, spaces, edges
+
+
+def same(p, q):
+    """Whether two boxes hold the same ink: the arc of a fermata is no slur."""
+    w, h = min(p[2], q[2])-max(p[0], q[0]), min(p[3], q[3])-max(p[1], q[1])
+    return w > 0 and h > 0 and w*h > .6*((p[2]-p[0])*(p[3]-p[1])+(q[2]-q[0])*(q[3]-q[1])-w*h)
 
 
 def articulated(heads, marks, sp):
@@ -151,7 +158,8 @@ def candidates(held, arcs, spaces, right_edges, rule=RULE):
                     abs(y1-y0)/sp, a.event.stem == z.event.stem, partners/max(1, len(a.event.heads)), a.bar != z.bar, over,
                     ca, cz, (z.head.x-a.head.x)/sp if not over else 0.,
                     max(0., z.at-a.end), max(0., a.end-z.at), next_in(voices[a.event.staff], a, z),
-                    z.struck[bow < 0], z.at-a.end > .05 and any(a.at+.01 < u < z.at-.01 for u in lines[a.event.staff, a.event.stem])], a, z)
+                    z.struck[bow < 0], z.at-a.end > .05 and any(a.at+.01 < u < z.at-.01 for u in lines[a.event.staff, a.event.stem])
+                    or not over and passed(a, z, here, sp)], a, z)
         out += [([float(v) for v in f], c, a, z) for _, f, a, z in best.values()]
     # How many curves lead from one chord to the next, and how many notes they have in common. Each tie has a curve of its own.
     drawn = {}
@@ -332,6 +340,13 @@ def skips(a, z, here, right):
     return a.bar == z.bar and z.at-a.end > .05 and any(
         o.event.staff == a.event.staff and o.event.stem == a.event.stem and a.end-.01 <= o.at < z.at-.01
         and abs(o.head.x-right) < abs(z.head.x-right) for o in here)
+
+
+def passed(a, z, here, sp):
+    """Another note of the same beam is printed between the two, whatever time it was read at."""
+    return bool(a.event.beams & z.event.beams) and any(
+        o.event is not a.event and o.event is not z.event and o.event.beams & a.event.beams
+        and a.head.x+.8*sp < o.head.x < z.head.x-.8*sp for o in here)
 
 
 def carry(a, z):

@@ -246,6 +246,10 @@ On the 112 reference scores, run on the PC on 1 January 2027, the branch with th
     python exact_bars.py plain.json --no-copies            the same without the copies
     python exact_bars.py --compare plain.json new.json     what was won and lost
 
+## Corrections from a census of wrong bars
+
+`census.py` sorts every wrong bar of the labelled scores by the mistake behind it. [CENSUS.md](CENSUS.md) has the ranking, the cause and the measured gain of each family corrected so far, the bars lost, the bars whose reference differs from the print, and what is left. Page geometry is now stored in `pages31`, so the first reading after this measures every page again. The release name has not changed, so a saved reading stays as it is until it is cleared or the name is changed.
+
 ## Meter-guided second look
 
 The default Clock path now revisits strained bars before naming pitches or linking ties. It never consults an edition, reference notes, a piece identifier or a bar number. The page cache is `Saved/Omr/clock/pages26` (`pages20` before 1 January 2027, `pages21` to `pages25` for the readings measured that day). The original geometry in `pages19` and the frozen reader in `frozen-b` are still available.
