@@ -63,6 +63,12 @@ void APianoManager::BeginPlay()
 	FParse::Value(Args,TEXT("PianoRender="),Mode);
 	auto* Session = GetNoteManager();
 	if (Mode.IsEmpty() && Session && Session->Studio.Lighting >= 0) SetRenderMode(Session->Studio.Lighting);
+	else if (Mode.IsEmpty() && !GRHISupportsRayTracing)
+	{
+		// A lighter start for a graphics card without ray tracing. Lighting on the Light & effects page changes it, and that choice is kept.
+		SetRenderMode(ScreenGI);
+		if (auto* Size = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"))) Size->Set(85.f, ECVF_SetByCode);
+	}
 	else SetRenderMode(Mode.Equals(TEXT("ReSTIR"),ESearchCase::IgnoreCase) ? Reservoirs :
 		Mode.Equals(TEXT("SSGI"),ESearchCase::IgnoreCase) ? ScreenGI :
 		Mode.Equals(TEXT("SSAO"),ESearchCase::IgnoreCase) ? ScreenAO : Studio);
@@ -804,7 +810,8 @@ void APianoManager::UpdateTour()
 		else
 		{
 			if (Kind != 'p') NM->PausePlayback();
-			NM->Look.bReveal = Kind == 'r';
+			NM->Look.SetScoreNotes(Kind == 'r' ? UNoteManagerSubsystem::Hidden : UNoteManagerSubsystem::Printed);
+			NM->Look.bScoreLine = Kind != 'r';
 			NM->Seek(Value);
 			if (Kind == 'p') NM->StartPlayback();
 		}

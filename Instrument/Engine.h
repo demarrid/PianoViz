@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <vector>
-#include <immintrin.h>
+#include "Simd.h"
 #include "Patches.h"
 #include "AcousticBank.h"
 
@@ -25,21 +25,16 @@ constexpr int MaxHarmonics = 48;
 inline float clamp(float x, float lo, float hi) { return std::min(hi, std::max(lo, x)); }
 inline float dbGain(float db) { return std::pow(10.f, db * .05f); }
 
-inline float sum(__m256 v) {
-    __m128 q = _mm_add_ps(_mm256_castps256_ps128(v), _mm256_extractf128_ps(v, 1));
-    q = _mm_add_ps(q, _mm_movehl_ps(q, q));
-    return _mm_cvtss_f32(_mm_add_ss(q, _mm_shuffle_ps(q, q, 1)));
-}
 // Advance n oscillators (a multiple of eight) and mix them to two outputs.
 inline void turn(float* re, float* im, const float* cr, const float* ci, const float* wa, const float* wb, int n, float& x, float& y) {
-    __m256 sa = _mm256_setzero_ps(), sb = sa;
+    f256 sa = zero8(), sb = sa;
     for (int i = 0; i < n; i += 8) {
-        const __m256 r = _mm256_load_ps(re + i), m = _mm256_load_ps(im + i), c = _mm256_load_ps(cr + i), s = _mm256_load_ps(ci + i);
-        const __m256 nm = _mm256_fmadd_ps(r, s, _mm256_mul_ps(m, c));
-        _mm256_store_ps(re + i, _mm256_fmsub_ps(r, c, _mm256_mul_ps(m, s)));
-        _mm256_store_ps(im + i, nm);
-        sa = _mm256_fmadd_ps(nm, _mm256_load_ps(wa + i), sa);
-        sb = _mm256_fmadd_ps(nm, _mm256_load_ps(wb + i), sb);
+        const f256 r = load8(re + i), m = load8(im + i), c = load8(cr + i), s = load8(ci + i);
+        const f256 nm = madd8(r, s, mul8(m, c));
+        store8(re + i, msub8(r, c, mul8(m, s)));
+        store8(im + i, nm);
+        sa = madd8(nm, load8(wa + i), sa);
+        sb = madd8(nm, load8(wb + i), sb);
     }
     x = sum(sa); y = sum(sb);
 }
@@ -508,16 +503,16 @@ class Engine {
             alignas(32) float out[MaxPlayers];
             for (int h = 0; h < H; ++h) v.amp[h] += dh[h];
             for (int i = 0; i < L; i += 8) {
-                const __m256 r = _mm256_load_ps(v.zr + i), m = _mm256_load_ps(v.zi + i), c = _mm256_load_ps(v.rr + i), q = _mm256_load_ps(v.ri + i);
-                const __m256 zr = _mm256_fmsub_ps(r, c, _mm256_mul_ps(m, q)), zi = _mm256_fmadd_ps(r, q, _mm256_mul_ps(m, c));
-                _mm256_store_ps(v.zr + i, zr); _mm256_store_ps(v.zi + i, zi);
-                __m256 wr = zr, wi = zi, acc = _mm256_setzero_ps();
+                const f256 r = load8(v.zr + i), m = load8(v.zi + i), c = load8(v.rr + i), q = load8(v.ri + i);
+                const f256 zr = msub8(r, c, mul8(m, q)), zi = madd8(r, q, mul8(m, c));
+                store8(v.zr + i, zr); store8(v.zi + i, zi);
+                f256 wr = zr, wi = zi, acc = zero8();
                 for (int h = 0; h < H; ++h) {
-                    acc = _mm256_fmadd_ps(_mm256_set1_ps(v.amp[h]), wi, acc);
-                    const __m256 t = _mm256_fmsub_ps(wr, zr, _mm256_mul_ps(wi, zi));
-                    wi = _mm256_fmadd_ps(wr, zi, _mm256_mul_ps(wi, zr)); wr = t;
+                    acc = madd8(all8(v.amp[h]), wi, acc);
+                    const f256 t = msub8(wr, zr, mul8(wi, zi));
+                    wi = madd8(wr, zi, mul8(wi, zr)); wr = t;
                 }
-                _mm256_store_ps(out + i, acc);
+                store8(out + i, acc);
             }
             // Bow and breath noise breathes with the waveform instead of sitting on top of it.
             const float white = rng.bi();
@@ -689,7 +684,7 @@ class Engine {
         M.level.to = std::sqrt(before / after); M.send.to = send * M.level.to;
     }
     // Two or three strings a few cents apart. Together they start as one, then they beat.
-    __declspec(noinline) void tuned(StruckVoice& v, float* a, float* b, int n, float ratio, float level) {
+    FELT_APART void tuned(StruckVoice& v, float* a, float* b, int n, float ratio, float level) {
         ratio *= std::exp2(made.drift * 13.f * keyed(v.key, 700) / 1200.f);
         const float much = std::min(1.f, made.strings * 7);
         if (much == 0 && v.apart == 0) { v.acoustic.mix(a, b, n, ratio, level, v.acoustic.blend); return; }
@@ -732,8 +727,8 @@ class Engine {
             const float in = a[s] + b[s];
             float x, y;
             turn(sr_, si_, board.sc, board.ss, sa, sb, Sym, x, y);
-            const __m256 q = _mm256_set1_ps(in);
-            for (int i = 0; i < Sym; i += 8) _mm256_store_ps(sr_ + i, _mm256_fmadd_ps(q, _mm256_load_ps(board.sg + i), _mm256_load_ps(sr_ + i)));
+            const f256 q = all8(in);
+            for (int i = 0; i < Sym; i += 8) store8(sr_ + i, madd8(q, load8(board.sg + i), load8(sr_ + i)));
             a[s] += x * out; b[s] += y * out;
         }
         float e = 0;

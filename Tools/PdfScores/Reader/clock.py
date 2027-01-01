@@ -497,10 +497,14 @@ def library():
     global LIBRARY
     if LIBRARY is None:
         import ctypes
+        import os
         from pathlib import Path
         import sys
         name = 'clocksearch.dll' if sys.platform == 'win32' else 'libclocksearch.so'
-        LIBRARY = ctypes.CDLL(str(Path(__file__).resolve().parents[3]/'Saved/Omr/clock/bin'/name)).clock_decode
+        # A release brings the compiled search beside this file. A developer builds it with build_clock.py.
+        beside = Path(__file__).with_name(name)
+        found = beside if beside.exists() else Path(os.environ.get('VISION_HOME') or Path(__file__).resolve().parents[3])/'Saved/Omr/clock/bin'/name
+        LIBRARY = ctypes.CDLL(str(found)).clock_decode
         LIBRARY.restype = ctypes.c_double
         i, d, l, f = (np.ctypeslib.ndpointer(t, flags='C') for t in (np.int32, np.float64, np.int64, np.float32))
         LIBRARY.argtypes = [ctypes.c_int, d, i, i, i, i, d, i, l, i, d, d, f, i, l, ctypes.c_int64, ctypes.c_double, d,

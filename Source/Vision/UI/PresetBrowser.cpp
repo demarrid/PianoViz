@@ -1,4 +1,5 @@
 #include "UI/RecitalSettings.h"
+#include "UI/RecitalTooltips.h"
 #include "Subsystems/NoteManagerSubsystem.h"
 #include "UI/MainMenuWidget.h"
 #include "UI/RecitalWidgets.h"
@@ -103,7 +104,7 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 			const auto P=FPianoPreferences::Factory(I);
 			const auto Chosen = [Matches,P](){ return Matches(P); };
 			auto Card = Button(TEXT(""),[Select,P,I](){ Select(P, FPianoPreferences::FactoryName(I)); },Chosen);
-			Card->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Apply"), Vision::EAction(int32(Vision::EAction::Preset1) + I))));
+			Card->SetToolTip(Recital::Tip(FText::FromString(Vision::Hint(TEXT("Apply"), Vision::EAction(int32(Vision::EAction::Preset1) + I)))));
 			Card->SetContentPadding(FMargin(9));
 			Card->SetHAlign(HAlign_Fill);
 			Card->SetContent(SNew(SVerticalBox)
@@ -124,7 +125,7 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 		const FString Name = HUD->AppliedPresetName;
 		auto Back = Button(TEXT("Undo changes"), [Select, Applied, Name](){ Select(Applied, Name); });
 		Back->SetEnabled(TAttribute<bool>::CreateLambda([Matches, Applied](){ return !Matches(Applied); }));
-		Back->SetToolTipText(FText::FromString(FString::Printf(TEXT("Go back to %s as it was applied"), *Name)));
+		Back->SetToolTip(Recital::Tip(FText::FromString(FString::Printf(TEXT("Go back to %s as it was applied"), *Name))));
 		Body->AddSlot().AutoHeight().Padding(0,0,0,6)[SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Mist)
 				.Text_Lambda([Matches, Applied, Name](){ return FText::FromString(Matches(Applied) ? FString::Printf(TEXT("%s is applied"), *Name) : FString::Printf(TEXT("Changed since you applied %s"), *Name)); })]
@@ -152,7 +153,7 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 			const bool Found = NM->Studio.Presets.ContainsByPredicate([&Name](const FPianoPreset& Item){return Item.Name.Equals(Name,ESearchCase::IgnoreCase);});
 			return FText::FromString(Found ? TEXT("Save as (replace)") : TEXT("Save as"));
 		}));
-	Save->SetToolTipText(FText::FromString(TEXT("Keep the present look under this name. A preset with the same name is replaced.")));
+	Save->SetToolTip(Recital::Tip(FText::FromString(TEXT("Keep the present look under this name. A preset with the same name is replaced."))));
 	Body->AddSlot().AutoHeight().Padding(0,0,0,12)
 		[SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1).Padding(0,0,10,0)
@@ -186,7 +187,7 @@ TSharedRef<SWidget> URecitalSettings::PresetBrowser(UNoteManagerSubsystem* NM)
 		{
 			auto Load = Button(Entry.Name,[Select,Entry](){ Select(Entry.Settings, Entry.Name); },[Matches,Entry](){ return Matches(Entry.Settings); });
 			Load->SetHAlign(HAlign_Left);
-			Load->SetToolTipText(FText::FromString(TEXT("Apply")));
+			Load->SetToolTip(Recital::Tip(FText::FromString(TEXT("Apply"))));
 			Name = Load;
 		}
 		Body->AddSlot().AutoHeight().Padding(0,0,0,6)[SNew(SHorizontalBox)

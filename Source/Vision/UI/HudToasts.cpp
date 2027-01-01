@@ -1,4 +1,5 @@
 #include "UI/MainMenuWidget.h"
+#include "UI/RecitalTooltips.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Blueprint/WidgetTree.h"
@@ -39,8 +40,10 @@ const TCHAR* VisionToastGlyph(EVisionToast Kind)
 	}
 }
 
-double VisionToastLife(EVisionToast Kind)
+double VisionToastLife(EVisionToast Kind, FName Topic = NAME_None)
 {
+	// Long enough to be read after the eyes come back from the keys, and it is on the page afterwards.
+	if (Topic == TEXT("Update")) return 30.;
 	return Kind == EVisionToast::Error ? TNumericLimits<double>::Max() : Kind == EVisionToast::Warning ? 8. : 4.5;
 }
 }
@@ -106,7 +109,9 @@ void UMainMenuWidget::ClearPassingToasts()
 void UMainMenuWidget::DismissToast(int32 Row)
 {
 	const int32 Index = Toasts.Num() - 1 - Row;
+	const bool bUpdate = Toasts.IsValidIndex(Index) && Toasts[Index].Topic == TEXT("Update");
 	if (Toasts.IsValidIndex(Index)) Toasts.RemoveAt(Index);
+	if (bUpdate) OpenPage(9);
 	for (int32& Shown : ToastShown) Shown = FMath::Min(Shown, -2);
 }
 
@@ -119,7 +124,7 @@ void UMainMenuWidget::UpdateToasts(const UNoteManagerSubsystem& NM)
 	if (!ToastList) return;
 	const double Now = FPlatformTime::Seconds();
 	const int32 Before = Toasts.Num();
-	Toasts.RemoveAll([Now](const FToast& One) { return Now - One.Born > VisionToastLife(One.Kind); });
+	Toasts.RemoveAll([Now](const FToast& One) { return Now - One.Born > VisionToastLife(One.Kind, One.Topic); });
 	if (Toasts.Num() != Before) for (int32& Shown : ToastShown) Shown = FMath::Min(Shown, -2);
 	static const FName CinemaHint(TEXT("CinemaHint"));
 	const bool bError = Toasts.ContainsByPredicate([](const FToast& One) { return One.Kind == EVisionToast::Error || One.Topic == CinemaHint; });
@@ -148,7 +153,7 @@ void UMainMenuWidget::UpdateToasts(const UNoteManagerSubsystem& NM)
 			Item->SetStyle(Style);
 			ToastIcons[Row]->SetText(FText::FromString(VisionToastGlyph(One.Kind)));
 			ToastIcons[Row]->SetColorAndOpacity(FSlateColor(Tint));
-			Item->SetToolTipText(FText::FromString(TEXT("Click to dismiss")));
+			Recital::SetTip(Item, FText::FromString(TEXT("Click to dismiss")));
 			ToastDrawn[Row] = One.Kind;
 		}
 		const FString Words = One.Hint.IsEmpty() ? One.Message : One.Message + TEXT("     ") + One.Hint;
@@ -156,13 +161,13 @@ void UMainMenuWidget::UpdateToasts(const UNoteManagerSubsystem& NM)
 		if (ToastShown[Row] < 0) Item->SetVisibility(ESlateVisibility::Visible);
 		ToastShown[Row] = Index;
 		// The last half second fades.
-		const double Left = VisionToastLife(One.Kind) - (Now - One.Born);
+		const double Left = VisionToastLife(One.Kind, One.Topic) - (Now - One.Born);
 		Item->SetRenderOpacity(float(FMath::Clamp(Left / .5, 0., 1.)));
 	}
 	if (auto* Place = Cast<UCanvasPanelSlot>(ToastList->Slot))
 	{
 		const bool bStrip = IsOpen(SheetMusic) && !NM.bCinema;
-		Place->SetPosition(FVector2D(0.f, bStrip ? 150.f + USheetMusicWidget::PanelHeight * NM.Look.SheetScale : 146.f));
+		Place->SetPosition(FVector2D(0.f, bStrip ? 150.f + USheetMusicWidget::StripHeight(NM, GetCachedGeometry().GetLocalSize().Y) : 146.f));
 	}
 }
 

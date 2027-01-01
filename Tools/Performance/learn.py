@@ -12,7 +12,7 @@ from scipy import ndimage
 import engine, hear, match, score as sc
 
 VERSION = 2
-MODEL = sc.ROOT/'Content/Performance/Interpretation.model'
+MODEL = Path(__file__).resolve().parents[2]/'Private/Content/Performance/Interpretation.model'      # learned from recordings, so never in the repository
 PROFILES = sc.HOME/'profiles'
 TRAITS, WIDTH, BLOCKS, HIDDEN = 4, 32, 5, 48
 DROP, DECAY, STEPS = .5, 1., 700          # chosen on works left out

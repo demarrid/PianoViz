@@ -19,6 +19,8 @@
 #include "UI/RecitalSettings.h"
 #include "UI/RecitalWidgets.h"
 #include "UI/SheetMusicWidget.h"
+#include "VisionDialogs.h"
+#include "VisionPaths.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -446,6 +448,10 @@ void UMainMenuWidget::ChooseMedia(bool bMatch)
 	Dialog.nMaxFile = UE_ARRAY_COUNT(FilePath);
 	Dialog.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
 	if (GetOpenFileNameW(&Dialog)) OpenMedia(FilePath, bMatch);
+#else
+	PauseForPicker();
+	const FString Path = VisionDialogs::File(TEXT("Video or audio\0*.mp4;*.mov;*.m4v;*.wav;*.flac;*.m4a;*.mp3;*.ogg;*.aac\0"));
+	if (!Path.IsEmpty()) OpenMedia(Path, bMatch);
 #endif
 }
 
@@ -590,7 +596,7 @@ void UMainMenuWidget::OpenClip(FMediaClip& Clip, const FString& Path, bool bMatc
 			Menu->StartClip(Menu->Track, Ready);
 			if (Ready.IsEmpty())
 			{
-				Menu->MediaStatus = TEXT("Cannot read this file. Install FFmpeg, or use M4A or WAV.");
+				Menu->MediaStatus = TEXT("Cannot read this file. Use M4A or WAV, or get the recording matcher under Settings, Updates & extras.");
 				Menu->Toast(Menu->MediaStatus, EVisionToast::Error);
 			}
 		});
@@ -606,7 +612,7 @@ bool UMainMenuWidget::IsPlainSound(const FString& Path)
 FString UMainMenuWidget::Convert(const FString& Path)
 {
 	// The name follows the file and its date, so choosing the same recording again costs nothing.
-	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Cinematic"));
+	const FString Folder = VisionPaths::Data(TEXT("Cinematic"));
 	IFileManager::Get().MakeDirectory(*Folder, true);
 	const FString Key = FMD5::HashAnsiString(*(Path + LexToString(IFileManager::Get().GetTimeStamp(*Path).GetTicks())));
 	const FString Out = Folder / Key + TEXT(".wav"), Part = Folder / Key + FGuid::NewGuid().ToString() + TEXT(".part.wav");
@@ -614,7 +620,8 @@ FString UMainMenuWidget::Convert(const FString& Path)
 	int32 Code = -1;
 	FString Said, Wrong;
 	const FString Args = FString::Printf(TEXT("-v error -nostdin -y -i \"%s\" -vn -c:a pcm_s16le \"%s\""), *Path, *Part);
-	if (FPlatformProcess::ExecProcess(TEXT("ffmpeg.exe"), *Args, &Code, &Said, &Wrong) && Code == 0 && IFileManager::Get().Move(*Out, *Part)) return Out;
+	const FString Decoder = VisionPaths::FFmpeg();
+	if (!Decoder.IsEmpty() && FPlatformProcess::ExecProcess(*Decoder, *Args, &Code, &Said, &Wrong) && Code == 0 && IFileManager::Get().Move(*Out, *Part)) return Out;
 	UE_LOG(LogTemp, Warning, TEXT("[Vision] FFmpeg could not convert %s (%d): %s"), *FPaths::GetCleanFilename(Path), Code, *Wrong);
 	IFileManager::Get().Delete(*Part, false, false, true);
 	return IFileManager::Get().FileExists(*Out) ? Out : FString();

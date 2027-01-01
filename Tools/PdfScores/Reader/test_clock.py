@@ -39,6 +39,102 @@ def at(events):
     return [round(e.on/Q, 3) for e in events]
 
 
+class ResetClockReading(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        root = patch.object(clock_score, 'ROOT', self.root)
+        root.start()
+        self.addCleanup(root.stop)
+        self.digest = 'a'*32
+        self.other = 'b'*32
+        self.saved = self.root/'Saved'
+        self.clock = self.saved/'Omr/clock'
+        self.out = self.saved/'PdfScores'/(self.digest+'_clock')
+        self.pending = self.out/'reset-requested.txt'
+        self.resetting = self.out/'reset-in-progress.txt'
+        self.stages = ('pdf', clockread.CACHE.name, clockread.GEOMETRY.name, clockread.WORDS.name, clockread.ENDS.name)
+        self.fill(self.out/'001.musicxml', 'old reading')
+        self.fill(self.out/'count.txt', '1')
+        self.fill(self.saved/'PdfScores'/(self.digest+'_pages')/'001.xml', 'basic result')
+        self.fill(self.saved/'PdfScores'/(self.other+'_clock')/'001.musicxml', 'unrelated reading')
+        self.fill(self.root/'my-score.pdf', 'original')
+        for stage in self.stages:
+            self.fill(self.clock/stage/self.digest/'001.cache', stage+' old')
+            self.fill(self.clock/stage/self.other/'001.cache', stage+' unrelated')
+
+    @staticmethod
+    def fill(file, text):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding='utf8')
+
+    def test_no_reset_without_marker(self):
+        clock_score.reset_preparation(self.out, self.digest)
+        self.assertFalse(self.resetting.exists())
+        self.assertTrue(all((self.clock/s/self.digest/'001.cache').exists() for s in self.stages))
+
+    def test_reset_keeps_source_other_readers_and_old_score(self):
+        self.pending.touch()
+        clock_score.reset_preparation(self.out, self.digest)
+        self.assertFalse(self.pending.exists())
+        self.assertTrue(self.resetting.exists())
+        old, = (self.clock/'previous-readings').iterdir()
+        self.assertEqual((self.root/'my-score.pdf').read_text(), 'original')
+        self.assertEqual((self.out/'001.musicxml').read_text(), 'old reading')
+        self.assertEqual((self.saved/'PdfScores'/(self.digest+'_pages')/'001.xml').read_text(), 'basic result')
+        self.assertEqual((self.saved/'PdfScores'/(self.other+'_clock')/'001.musicxml').read_text(), 'unrelated reading')
+        for s in self.stages:
+            self.assertFalse((self.clock/s/self.digest).exists())
+            self.assertEqual((old/s/'001.cache').read_text(), s+' old')
+            self.assertEqual((self.clock/s/self.other/'001.cache').read_text(), s+' unrelated')
+
+        # Interrupted fresh reads resume; don't keep retiring freshly rebuilt data.
+        fresh = self.clock/self.stages[0]/self.digest/'002.cache'
+        self.fill(fresh, 'new')
+        clock_score.reset_preparation(self.out, self.digest)
+        self.assertEqual(fresh.read_text(), 'new')
+        self.assertTrue(self.resetting.exists())
+
+        def document(L, info, path, pngs=None):
+            path.mkdir()
+            (path/'001.musicxml').write_text('new reading')
+            return 1
+
+        with patch.object(clock_score, 'document', document):
+            clock_score.publish_pages(self.out, [], {'pages': [None]}, 'new')
+        self.assertFalse(self.resetting.exists())
+        self.assertEqual((self.out/'001.musicxml').read_text(), 'new reading')
+        old_reading, = [p for p in (self.clock/'previous-readings').iterdir() if (p/'001.musicxml').exists()]
+        self.assertTrue((old_reading/'reset-in-progress.txt').exists())
+        self.assertEqual((old_reading/'001.musicxml').read_text(), 'old reading')
+
+    def test_failed_move_leaves_reset_pending(self):
+        self.pending.touch()
+        rename = Path.rename
+
+        def deny(path, target):
+            if path == self.clock/self.stages[1]/self.digest:
+                raise PermissionError('busy')
+            return rename(path, target)
+
+        with patch.object(Path, 'rename', deny), self.assertRaises(PermissionError):
+            clock_score.reset_preparation(self.out, self.digest)
+        self.assertTrue(self.pending.exists())
+        self.assertFalse(self.resetting.exists())
+        clock_score.reset_preparation(self.out, self.digest)
+        self.assertTrue(self.resetting.exists())
+        self.assertTrue(all(not (self.clock/s/self.digest).exists() for s in self.stages))
+
+    def test_unexpected_cache_identity_is_rejected(self):
+        self.pending.touch()
+        with self.assertRaises(ValueError):
+            clock_score.reset_preparation(self.out, '../bad')
+        with self.assertRaises(ValueError):
+            clock_score.reset_preparation(self.out, self.other)
+        self.assertTrue(self.pending.exists())
+
+
 class PublishPages(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()

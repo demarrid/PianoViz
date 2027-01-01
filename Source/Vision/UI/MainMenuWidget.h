@@ -58,6 +58,12 @@ class UPianoButton : public UButton
 	GENERATED_BODY()
 public:
 	UPianoButton() { InitIsFocusable(false); }
+	virtual void PostInitProperties() override
+	{
+		Super::PostInitProperties();
+		if (!IsTemplate()) OnPressed.AddUniqueDynamic(this, &UPianoButton::ClickSound);
+	}
+	UFUNCTION() void ClickSound();
 };
 
 UCLASS()
@@ -103,13 +109,15 @@ public:
 	bool IsHearing(const FString& Id) const { return Hearing == Id; }
 	/** Show the panel that marks off virtual sheets and lists the saved ones. */
 	void ShowSections(bool bShow, bool bUseLoaded = true);
-	/** Pick a file. A long PDF goes to the sections panel, or any file when bSections is set. */
+	/** Pick a file. Scores open the import form; studio takes may open directly. */
 	void ChooseScore(bool bSections, bool bTakes=false);
 	/** Open a score. A PDF first asks which reader to use. */
 	void ImportSection(const FScoreSection& Section);
 	void CancelImport();
 	void StartImport(const FScoreSection& Section);
 	bool IsImporting() const { return bImporting; }
+	/** Confirm invalidating the current piece's cached accurate reader result. */
+	void AskClockReset();
 	/** What is open now, the bars its file has, and how many of them come before it. */
 	FScoreSection Loaded;
 	int32 LoadedBars = 0, LoadedCut = 0, LoadedNumber = 1;
@@ -327,7 +335,6 @@ private:
 	UFUNCTION() void OnPresetsClicked();
 	UFUNCTION() void OnShortcutsClicked();
 	UFUNCTION() void OnLoopClicked();
-	void OpenPage(int32 Index);
 #if !UE_BUILD_SHIPPING
 	void ProbeControls();
 	/** Chooses, changes, saves, renames and deletes sounds, and looks for them again after a restart. */
@@ -357,6 +364,15 @@ private:
 	/** Info and success go away, warnings and errors stay. Used when playback starts, for a clean frame. */
 	void ClearPassingToasts();
 	void DismissToast(int32 Row);
+	/** Runs the daily check, tells about a new version or a finished extra, and redraws the page that shows them. */
+	void UpdateRelease(class UNoteManagerSubsystem& NM);
+public:
+	/** "Update and restart". Waits for the download, saves, then closes Vision for the launcher. */
+	void UpdateAndRestart();
+	/** Opens Settings on a page. The numbers are in RecitalSettings.h. */
+	void OpenPage(int32 Index);
+private:
+	double ReleaseDrawn = 0.;
 	UFUNCTION() void OnToast0Clicked();
 	UFUNCTION() void OnToast1Clicked();
 	UFUNCTION() void OnToast2Clicked();

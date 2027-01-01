@@ -9,8 +9,8 @@
 class UNoteManagerSubsystem;
 
 /**
- * The sheet music strip under the transport. It shows one line of a grand staff at a
- * time and turns to the next line when playback gets there.
+ * The sheet music strip under the transport and the cinematic overlay share a notation
+ * layout and turn to the next page as playback progresses.
  *
  * A line can cross the page at the current beat. Notes are printed from the start, wait
  * faded until they are played, or appear at that moment. Clicking the page moves playback there.
@@ -25,6 +25,7 @@ class VISION_API USheetMusicWidget : public UUserWidget
 public:
 	virtual bool Initialize() override;
 	static constexpr float PanelHeight = 258.f;
+	static float StripHeight(const UNoteManagerSubsystem& Notes, float ViewportHeight);
 	FString Title;
 	void UpdateScene(const UNoteManagerSubsystem& Notes);
 	UPROPERTY(Transient) FSlateBrush Film;
@@ -79,13 +80,14 @@ private:
 	mutable std::vector<Engraver::FSystem> Systems;
 	mutable int32 Revision = -1;
 	mutable int32 LaidOutAnalysis = -1;
+	mutable int32 LaidOutMeasures = -1;
 	/** What the music does, worked out once a piece. */
 	mutable TSharedPtr<Harmony::FAnalysis> Analysis;
 	mutable FVector2f LaidOutSize = FVector2f::ZeroVector;
 	/** Pixels between two staff lines. */
 	mutable float Space = 10.f;
 	/** The mouse over the sheet, or below zero. */
-	float HoverX = -1.f;
+	float HoverX = -1.f, HoverY = -1.f;
 	/** The tooltip that says a click seeks stays until the first click. */
 	bool bSeekExplained = false;
 };

@@ -9,6 +9,7 @@
 #include "PianoPreferences.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "VisionPaths.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "../../../Instrument/Sound.h"
@@ -38,13 +39,18 @@ void FPianoSounds::Load()
 	Factory.Reset();
 	Factory.Add({TEXT("neutral"), TEXT("Neutral"), TEXT("The piano as it has always sounded here, untouched."), TEXT("1")});
 	TArray<FString> Files;
-	const FString Folder = FPaths::ProjectContentDir() / TEXT("Performance/Sounds");
-	IFileManager::Get().FindFiles(Files, *(Folder / TEXT("*.json")), true, false);
+	// The sounds made by hand come with Vision. Those fitted to recordings are for the maintainer alone.
+	for (const FString& Folder : {VisionPaths::Content(TEXT("Performance/Sounds")), VisionPaths::Private(TEXT("Content/Performance/Sounds"))})
+	{
+		TArray<FString> Names;
+		if (!Folder.IsEmpty()) IFileManager::Get().FindFiles(Names, *(Folder / TEXT("*.json")), true, false);
+		for (const FString& Name : Names) Files.Add(Folder / Name);
+	}
 	for (const FString& File : Files)
 	{
 		FString Data;
 		TSharedPtr<FJsonObject> J;
-		if (!FFileHelper::LoadFileToString(Data, *(Folder / File)) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Data), J) || !J) continue;
+		if (!FFileHelper::LoadFileToString(Data, *File) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Data), J) || !J) continue;
 		FPianoSound S;
 		S.Id = FPaths::GetBaseFilename(File);
 		if (!J->TryGetStringField(TEXT("name"), S.Name) || !J->TryGetStringField(TEXT("sound"), S.Text)) continue;
@@ -55,6 +61,7 @@ void FPianoSounds::Load()
 		J->TryGetNumberField(TEXT("recording_loudness"), S.RecordingLoudness);
 		J->TryGetNumberField(TEXT("felt_loudness"), S.FeltLoudness);
 		S.bPlace = S.Recording.IsEmpty();
+		if (!S.bPlace && !VisionPaths::bExperiments) continue;
 		Factory.Add(S);
 	}
 	Factory.StableSort([](const auto& A, const auto& B) { return A.Order < B.Order; });
@@ -71,6 +78,20 @@ void FPianoSounds::Load()
 	}
 	for (const auto& S : Factory) Book.Trims.Add(Bare(S.Text), Read(S.Text)[felt::Trim]);
 	Collect();
+	if (VisionPaths::bExperiments) return;
+	// A saved choice may name a sound that this Vision does not have. Neutral takes its place, and what was changed by hand stays.
+	bool bLost = false;
+	const auto Check = [&](FSoundChoice& C)
+	{
+		if (!C.Second.IsEmpty() && !Find(C.Second)) { C.Second.Reset(); C.Mix = 0.f; bLost = true; }
+		if (!C.Id.IsEmpty() && !Find(C.Id)) { C.Id = TEXT("neutral"); bLost = true; }
+	};
+	Check(Book.Everywhere);
+	for (auto& Pair : Book.Pieces) Check(Pair.Value);
+	if (!bLost) return;
+	const FString Kept = FPianoStudio::Directory() / TEXT("Sounds.with-recordings.json");
+	if (!FPaths::FileExists(Kept)) IFileManager::Get().Copy(*Kept, *Path);
+	Notice = TEXT("A saved piano sound is not part of this Vision. Neutral is used instead.");
 }
 
 bool FPianoSounds::Save()
@@ -296,7 +317,7 @@ FString FPianoSounds::Tell()
 /** A second instrument plays a few bars that nobody hears, and says how loud they were. */
 void FPianoSounds::Weigh(const FString& Sound)
 {
-	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Instrument/Bin/PianoHost.exe"));
+	const FString Exe = VisionPaths::PianoHost();
 	if (!FPaths::FileExists(Exe)) { Book.Trims.Add(Sound, 0.f); return; }
 	bWeighing = true;
 	Async(EAsyncExecution::Thread, [this, Exe, Sound, Here = TWeakPtr<bool>(Alive)]()

@@ -13,11 +13,17 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/SecureHash.h"
+#include "Misc/ScopeExit.h"
+#include "HAL/FileManager.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeLock.h"
+#include "Serialization/Archive.h"
 #include "XmlFile.h"
 #include "XmlNode.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "VisionPaths.h"
 
 #include <algorithm>
 
@@ -27,6 +33,22 @@
 
 namespace
 {
+// A cancelled import may still be releasing its files. Reset only between PDF readers.
+FCriticalSection ReaderLock;
+
+FString ClockReadingRoot(const FString& Pdf)
+{
+	if (!FPaths::GetExtension(Pdf).Equals(TEXT("pdf"), ESearchCase::IgnoreCase)) return FString();
+	const FMD5Hash Hash = FMD5Hash::HashFile(*Pdf);
+	return Hash.IsValid() ? VisionPaths::Data(TEXT("PdfScores")) / (LexToString(Hash) + TEXT("_clock")) : FString();
+}
+
+bool ClockResetPending(const FString& Root)
+{
+	return FPaths::FileExists(Root / TEXT("reset-requested.txt"))
+		|| FPaths::FileExists(Root / TEXT("reset-in-progress.txt"));
+}
+
 FParsedScore ParsePages(const TArray<const FXmlNode*>& Roots, bool bRecognized, TArray<int32>* FirstBars = nullptr);
 
 /**
@@ -207,14 +229,21 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
 		ParseFailure.ErrorMessage = TEXT("Cannot read PDF.");
 		return ParseFailure;
 	}
-	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/Audiveris/Audiveris/Audiveris.exe"));
+	const FString Exe = VisionPaths::Audiveris();
 	// Precomputed visual readings must never mix with Audiveris pages.
 	const bool bPulse = FParse::Param(FCommandLine::Get(), TEXT("PulseScore"));
 	const bool bJoint = FParse::Param(FCommandLine::Get(), TEXT("JointScore"));
 	const bool bVisual = bClock || bJoint || bPulse || FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bClock ? TEXT("_clock") : bJoint ? TEXT("_joint") : bPulse ? TEXT("_pulse") : bVisual ? TEXT("_visual") : TEXT("_pages"))));
+	const FString Root = (VisionPaths::Data(TEXT("PdfScores")) / (LexToString(Hash) + (bClock ? TEXT("_clock") : bJoint ? TEXT("_joint") : bPulse ? TEXT("_pulse") : bVisual ? TEXT("_visual") : TEXT("_pages"))));
 	const auto PageFile = [&Root](int32 Page, const TCHAR* Extension) { return Root / FString::Printf(TEXT("%03d.%s"), Page, Extension); };
 	IFileManager& Files = IFileManager::Get();
+
+	// Explicit precomputed imports must not bypass a reset requested by the player.
+	if (bClock && ClockResetPending(Root))
+	{
+		ParseFailure.ErrorMessage = TEXT("The saved Clock reading has been cleared. Open this PDF normally to read it again.");
+		return ParseFailure;
+	}
 
 	// Each finished page is kept, so an interrupted import picks up where it left off.
 	int32 PageCount = 0;
@@ -230,7 +259,7 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
 		PageCount = 0;
 		if (!FPaths::FileExists(Exe))
 		{
-			ParseFailure.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
+			ParseFailure.ErrorMessage = TEXT("This needs the basic PDF reader. Get it under Settings, Updates & extras.");
 			return ParseFailure;
 		}
 		if (!Files.MakeDirectory(*Root, true))
@@ -359,7 +388,7 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
 	}
 	if (!Waiting.IsEmpty() && !FPaths::FileExists(Exe))
 	{
-		ParseFailure.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
+		ParseFailure.ErrorMessage = TEXT("This needs the basic PDF reader. Get it under Settings, Updates & extras.");
 		return ParseFailure;
 	}
 
@@ -581,9 +610,8 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
  */
 FString PrepareClock(const FString& Pdf, const USheetMusicParser::FProgress& Progress, const TAtomic<bool>* Cancel)
 {
-	const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-	const FString Python = Project / TEXT("Saved/Omr/env/Scripts/python.exe");
-	const FString Folder = Project / TEXT("Tools/PdfScores/Reader");
+	const FString Python = VisionPaths::ReaderPython();
+	const FString Folder = VisionPaths::App(TEXT("Tools/PdfScores/Reader"));
 	const FString Script = Folder / TEXT("clock_score.py");
 	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script))
 		return TEXT("The Clock reader is not set up on this computer.");
@@ -771,18 +799,42 @@ int32 ProgramFromName(const FString& Name)
 }
 }
 
-bool USheetMusicParser::HasClockReading(const FString& Pdf)
+EClockCacheState USheetMusicParser::ClockCacheState(const FString& Pdf)
 {
-	const FMD5Hash Hash = FMD5Hash::HashFile(*Pdf);
-	if (!Hash.IsValid()) return false;
-	const FString Root = FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + TEXT("_clock"));
+	const FString Root = ClockReadingRoot(Pdf);
+	if (Root.IsEmpty() || !FPaths::DirectoryExists(Root)) return EClockCacheState::Missing;
+	if (ClockResetPending(Root)) return EClockCacheState::ResetPending;
 	// A completed score can still belong to an older Clock reader.
 	FString Current, Published;
-	return FPaths::FileExists(Root / TEXT("count.txt"))
-		&& FFileHelper::LoadFileToString(Current, *(FPaths::ProjectDir() / TEXT("Tools/PdfScores/Reader/clock-release.txt")))
+	const bool bReady = FPaths::FileExists(Root / TEXT("count.txt"))
+		&& FFileHelper::LoadFileToString(Current, *VisionPaths::App(TEXT("Tools/PdfScores/Reader/clock-release.txt")))
 		&& FFileHelper::LoadFileToString(Published, *(Root / TEXT("release.txt")))
 		&& !Current.TrimStartAndEnd().IsEmpty()
 		&& Current.TrimStartAndEnd().Equals(Published.TrimStartAndEnd(), ESearchCase::CaseSensitive);
+	return bReady ? EClockCacheState::Ready : EClockCacheState::Stored;
+}
+
+bool USheetMusicParser::HasClockReading(const FString& Pdf)
+{
+	return ClockCacheState(Pdf) == EClockCacheState::Ready;
+}
+
+FString USheetMusicParser::QueueClockReset(const FString& Pdf)
+{
+	if (!ReaderLock.TryLock()) return TEXT("A PDF reader is still working. Try again when it is done.");
+	ON_SCOPE_EXIT { ReaderLock.Unlock(); };
+	const FString Root = ClockReadingRoot(Pdf);
+	if (Root.IsEmpty() || !FPaths::DirectoryExists(Root)) return TEXT("There is no saved Clock reading for this PDF.");
+	if (ClockResetPending(Root)) return FString();
+
+	// A marker invalidates the reading on disk without deleting the source PDF or any user data.
+	// Clock consumes it before rendering, and retires the old output only after a successful reread.
+	const FString Marker = Root / TEXT("reset-requested.txt");
+	TUniquePtr<FArchive> File(IFileManager::Get().CreateFileWriter(*Marker, FILEWRITE_NoReplaceExisting));
+	if (File) File->Close();
+	if (!FPaths::FileExists(Marker))
+		return TEXT("Could not clear the stored reading. Check that the reading folder is writable.");
+	return FString();
 }
 
 FParsedScore USheetMusicParser::ParseFile(const FString& AbsoluteFilePath)
@@ -810,7 +862,6 @@ FParsedScore USheetMusicParser::ParseSection(const FScoreSection& Section, const
 
 	if (Ext == TEXT("pdf")) {
 		// A cancelled worker may still be releasing page files when the same PDF is reopened.
-		static FCriticalSection ReaderLock;
 		FScopeLock Lock(&ReaderLock);
 		if (Cancel && Cancel->Load()) return {};
 		return RecognizePdf(Section, Progress, Cancel);
@@ -1241,10 +1292,11 @@ void FindRhythm(std::vector<Rhythm::FBar>& Bars)
 {
 	Rhythm::FDecoder Decoder;
 	TArray<uint8> Model;
-	const FString ModelPath = FPaths::ProjectDir() / TEXT("Tools/PdfScores/rhythm-model.bin");
-	if (!FFileHelper::LoadFileToArray(Model, *ModelPath) || !Decoder.Load(Model.GetData(), (size_t)Model.Num()))
+	const FString ModelPath = VisionPaths::Private(TEXT("Tools/PdfScores/rhythm-model.bin"));
+	// The model was trained on performances under a non-commercial licence, so only the maintainer's own build has it.
+	if (ModelPath.IsEmpty() || !FFileHelper::LoadFileToArray(Model, *ModelPath) || !Decoder.Load(Model.GetData(), (size_t)Model.Num()))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("No rhythm model at %s. Using the simpler repair."), *ModelPath);
+		if (VisionPaths::bExperiments) UE_LOG(LogTemp, Warning, TEXT("No rhythm model in Private/Tools/PdfScores. Using the simpler repair."));
 		Rhythm::Repair(Bars);
 		return;
 	}

@@ -165,7 +165,7 @@ void UMainMenuWidget::RunAction(EAction Action)
 	}
 	case EAction::Style:
 		NM->SetMLPlayback(!NM->UsesML());
-		Toast(NM->UsesML() ? TEXT("Expressive: played as a pianist might") : TEXT("As written: the timing in the file"), EVisionToast::Info, FString(), TEXT("Style"));
+		Toast(NM->UsesML() ? TEXT("Expressive: phrased and pedalled from the score") : TEXT("As written: the timing in the file"), EVisionToast::Info, FString(), TEXT("Style"));
 		break;
 	case EAction::OctaveDown:
 	case EAction::OctaveUp:
@@ -242,8 +242,9 @@ void UMainMenuWidget::RunAction(EAction Action)
 		break;
 	case EAction::Analysis:
 	{
-		// Music theory under the sheet (Notation/Harmony.cpp): off, numerals, with chords, with rhythm.
-		static const TCHAR* Levels[] = {TEXT("Off"), TEXT("Numerals"), TEXT("With chords"), TEXT("With rhythm")};
+		// Cycle all eight independent combinations, starting with Off.
+		static const TCHAR* Levels[] = {TEXT("Off"), TEXT("Numerals"), TEXT("Chord symbols"), TEXT("Numerals + chords"),
+			TEXT("Rhythm"), TEXT("Numerals + rhythm"), TEXT("Chords + rhythm"), TEXT("All")};
 		NM->Look.Analysis = (NM->Look.Analysis + 1) % UE_ARRAY_COUNT(Levels);
 		NM->QueueSave();
 		Toast(FString::Printf(TEXT("Music theory: %s"), Levels[NM->Look.Analysis]), EVisionToast::Info, Vision::Hint(TEXT("Next"), EAction::Analysis), TEXT("Analysis"));

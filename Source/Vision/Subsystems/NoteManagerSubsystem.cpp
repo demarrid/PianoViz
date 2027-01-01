@@ -3,6 +3,7 @@
 #include "Actors/FallingNoteActor.h"
 #include "Actors/PianoKeyActor.h"
 #include "Engine/World.h"
+#include "AudioDevice.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Notation/Engraver.h"
@@ -10,6 +11,8 @@
 #include "Tickable.h"
 #include "Algo/BinarySearch.h"
 #include "Misc/ScopeExit.h"
+#include "Release/VisionRelease.h"
+#include "VisionPaths.h"
 #include <algorithm>
 
 // A piece starts after a count-in that lets its first notes fall. Anywhere else the
@@ -32,6 +35,7 @@ static double ClockNow()
 void UNoteManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	VisionPaths::TellScripts();
 	if (!FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
 		bExplicitMode = GConfig->GetBool(PlaybackSection, TEXT("UseML"), bUseML, GGameUserSettingsIni);
 	Studio.Load();
@@ -46,8 +50,8 @@ void UNoteManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		if (bNewScore && HasPerformance()) InterpretScore(SharedMidi ? *SharedMidi : TArray<FRecordedEvent>(), SourceClock);
 		Reinterpret();
 	};
-#if PLATFORM_WINDOWS
-	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Instrument/Bin/PianoHost.exe"));
+#if PLATFORM_DESKTOP
+	const FString Exe = VisionPaths::PianoHost();
 	void* ReadEnd = nullptr;
 	// A test can have the real instrument write what it plays to a file. Nothing is heard then.
 	FString Capture;
@@ -61,12 +65,32 @@ void UNoteManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 #endif
 
+	ApplyVolume();
 	ResetLiveClock();
 
 	// Register a global tick via FTSTicker so we don't rely on the actor tick.
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UNoteManagerSubsystem::TickInternal),
 		0.f);
+}
+
+static TWeakObjectPtr<UNoteManagerSubsystem> ButtonAudio;
+
+void PlayVisionClick()
+{
+	if (auto* NM = ButtonAudio.Get()) NM->ButtonClick();
+}
+
+void UNoteManagerSubsystem::ApplyVolume()
+{
+	Studio.MasterVolume = FMath::Clamp(Studio.MasterVolume, 0.f, 1.f);
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))) return;
+	ButtonAudio = this;
+	// The OS resets FApp's multiplier on focus changes. Leave it in charge of focus.
+	if (UWorld* World = GetWorld())
+		if (FAudioDevice* Device = World->GetAudioDeviceRaw())
+			Device->SetTransientPrimaryVolume(Studio.MasterVolume);
+	SendLine(FString::Printf(TEXT("M %.3f\n"), Studio.MasterVolume));
 }
 
 void UNoteManagerSubsystem::SendNote(int32 Note, int32 Velocity)
@@ -97,6 +121,7 @@ void UNoteManagerSubsystem::SendLine(const FString& Line)
 void UNoteManagerSubsystem::Deinitialize()
 {
 	if (bIsRecording) StopRecording();
+	FVisionRelease::Get().Shutdown();
 	if (bSavePending) SaveStudio();
 	if (Interpreter.SaveAt > 0) Interpreter.Save();
 	if (Sounds.SaveAt > 0) Sounds.Save();
@@ -975,16 +1000,13 @@ void UNoteManagerSubsystem::FollowMedia(double Error, double DeltaTime)
 
 void UNoteManagerSubsystem::CycleNoteView()
 {
-	if (bCinema) Look.ScoreNotes = (Look.ScoreNotes + 1) % 3;
-	else if (!Look.bReveal) { Look.bReveal = true; Look.bFaded = false; }
-	else if (!Look.bFaded) Look.bFaded = true;
-	else Look.bReveal = Look.bFaded = false;
+	Look.SetScoreNotes((Look.ScoreNotes + 1) % 3);
 	QueueSave();
 }
 
 float UNoteManagerSubsystem::GetSurge() const
 {
-	if (!Look.bFullGlow || CurrentMode != EVisionMode::Playback || Position <= 0) return 0;
+	if (!bCinema || !Look.bFullGlow || CurrentMode != EVisionMode::Playback || Position <= 0) return 0;
 	// Taken from the performance itself, so a pause holds the light and a jump brings it back.
 	constexpr double Tail = 1.8;
 	float Best = 0;

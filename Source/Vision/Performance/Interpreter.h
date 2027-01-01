@@ -2,6 +2,7 @@
 
 #include "Performance/Interpretation.h"
 #include "Performance/PlaybackPlan.h"
+#include "VisionPaths.h"
 #include "Interpreter.generated.h"
 
 /** One way of playing: where it started from, what was changed, and which recordings it listens to. */
@@ -55,7 +56,7 @@ struct FInterpretationBook
 	UPROPERTY() bool bLockSeed = false;
 	UPROPERTY() bool bAdvanced = false;
 	UPROPERTY() TArray<FString> Folded;
-	UPROPERTY() FString RecordingFolder = TEXT("C:/Real/Piano/audio");
+	UPROPERTY() FString RecordingFolder;
 };
 
 /** A recording that was compared with the score. */
@@ -92,6 +93,8 @@ public:
 
 	void Load();
 	bool Save();
+	/** What the player should know about settings that were just loaded, once. */
+	FString Notice;
 	/** Settings changed: play accordingly and save soon. */
 	TFunction<void(bool bNewScore)> Changed;
 	void Touch(bool bNewScore = false);
@@ -169,7 +172,7 @@ public:
 	/** For music the interpreter does not play, such as an orchestral score. */
 	Performer::FOptions Simple() const;
 
-	static FString Home() { return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Performance")); }
+	static FString Home() { return VisionPaths::Data(TEXT("Performance")); }
 	static FString Own();                       // what the player made, apart from what can be worked out again
 private:
 	bool bWantsMap = false, bTriedMap = false;
@@ -179,4 +182,6 @@ private:
 	void SaveEdits() const;
 	std::vector<Interpretation::FPick> Picks(const FInterpretationChoice& Choice) const;
 	void Remember(const FString& Id);
+	/** Settings that followed a recording play the natural style where that recording cannot be used. Returns whether it did. */
+	static bool Neutralise(FInterpretationChoice& Choice);
 };

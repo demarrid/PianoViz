@@ -17,6 +17,9 @@ struct FScoreSection
 	UPROPERTY() FString Title;
 	UPROPERTY() FString Source;
 
+	/** A virtual folder in the local score library, not a directory on disk. */
+	UPROPERTY() FString Folder;
+
 	/** Who reads a PDF: 0 is Clock, 1 is Audiveris. */
 	UPROPERTY() int32 Reader = 0;
 
@@ -36,10 +39,24 @@ struct FScoreSection
 	FString GetName() const;
 	/** "s139, pages 29-39" */
 	FString Describe() const;
+	/** Clear both page and bar cuts, keeping the title, source, folder and reader. */
+	void MakeWhole();
+	/** Prepare an update without modifying the saved list on validation failure. */
+	static bool PrepareSave(const FScoreSection& Draft, int32 Editing, int32 PdfPages,
+		const TArray<FScoreSection>& Sheets, TArray<FScoreSection>& Next, int32& SavedIndex, FString& SaveProblem);
 
 	/** Every saved sheet on this machine, in the order they were made. */
 	static TArray<FScoreSection> LoadAll();
 	static bool SaveAll(const TArray<FScoreSection>& Sheets);
+
+	/** Folders (including empty ones) and sheets share the existing atomic library file. */
+	static void LoadScoreLibrary(TArray<FScoreSection>& Sheets, TArray<FString>& Folders, const FString& TestPath = FString());
+	static bool SaveLibrary(const TArray<FScoreSection>& Sheets, const TArray<FString>& Folders, const FString& TestPath = FString());
+	/** Virtual paths are independent of the file system. Empty is the unfiled collection. */
+	static bool NormalizeFolder(const FString& Input, FString& Result);
+	static bool IsInFolder(const FString& Folder, const FString& Parent);
+	/** Add a folder and every parent, returning the canonical display path. */
+	static FString EnsureFolder(TArray<FString>& Folders, const FString& Path);
 };
 
 /**

@@ -332,7 +332,7 @@ PASSAGES = [
     ('s139', 8, 0, 'Liszt, Ricordanza, S. 139 No. 9'), ('s139', 10, 0, 'Liszt, Harmonies du soir, S. 139 No. 11'), ('s139', 2, 0, 'Liszt, Paysage, S. 139 No. 3'),
     ('s137', 2, 0, 'Liszt, S. 137 No. 3'), ('s137', 8, 0, 'Liszt, S. 137 No. 9'), ('s137', 10, 0, 'Liszt, S. 137 No. 11'),
     ('op10no4', None, 0, 'Chopin, Op. 10 No. 4'), ('op10no1', None, 0, 'Chopin, Op. 10 No. 1'), ('op25no5', None, 44, 'Chopin, Op. 25 No. 5, middle section'),
-    ('v331', None, 0, 'Mozart and Volodos, Turkish March'), ('op23no5', None, 34, 'Rachmaninoff, Op. 23 No. 5, middle section'), ('op39no6', None, 0, 'Rachmaninoff, Op. 39 No. 6'), ('s141no6', None, 0, 'Liszt, Paganini Study No. 6'),
+    ('v331', None, 0, 'Mozart, Turkish March, a concert arrangement'), ('op23no5', None, 34, 'Rachmaninoff, Op. 23 No. 5, middle section'), ('op39no6', None, 0, 'Rachmaninoff, Op. 39 No. 6'), ('s141no6', None, 0, 'Liszt, Paganini Study No. 6'),
     ('op13no8', 1, 0, 'Beethoven, Op. 13, Adagio cantabile'), ('s541no3', None, 0, 'Liszt, Liebestraum No. 3'),
 ]
 FEW = ('romantic', 'delicate', 'dramatic', 'precise')

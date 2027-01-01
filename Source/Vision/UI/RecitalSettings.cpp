@@ -1,10 +1,12 @@
 #include "UI/RecitalSettings.h"
+#include "UI/RecitalTooltips.h"
 #include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Notation/Harmony.h"
-#include "Notation/ScoreText.h"
+#include "Notation/ScorePdf.h"
 
 #include "Actors/PianoManager.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -28,6 +30,8 @@
 #include "Widgets/SLeafWidget.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/Text/STextBlock.h"
+#include "VisionPaths.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 namespace Recital
 {
@@ -87,7 +91,7 @@ static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Ste
 			SNew(SBox).WidthOverride(110).HAlign(HAlign_Right)
 			[
 				SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Brass)
-				.ToolTipText_Lambda([&Value, Tip]() { return Tip ? FText::FromString(Tip(Value)) : FText::GetEmpty(); })
+				.ToolTip(Recital::Tip(TAttribute<FText>::CreateLambda([&Value, Tip]() { return Tip ? FText::FromString(Tip(Value)) : FText::GetEmpty(); })))
 				.Text_Lambda([&Value, Display, Unit, Decimals, Format]()
 				{
 					if (Format) return FText::FromString(Format(Value));
@@ -132,48 +136,55 @@ void URecitalSettings::ExportSheetPDF(UNoteManagerSubsystem* NM, bool bAnnotated
 		Refresh();
 		return;
 	}
-	const FString Python = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Omr/env/Scripts/python.exe"));
-	const FString Tool = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/PdfScores/Reader/score_pdf.py"));
-	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Tool))
-	{
-		PdfStatus = TEXT("PDF export requires the local Vision PDF reader setup.");
-		Refresh();
-		return;
-	}
-	const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SheetExports"));
+	const FString Folder = VisionPaths::Data(TEXT("SheetExports"));
 	IFileManager::Get().MakeDirectory(*Folder, true);
 	const FString Stem = Folder / (FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S")) +
 		(bAnnotated ? TEXT("_analysis_") : TEXT("_score_")) + FGuid::NewGuid().ToString().Left(6));
-	const FString Args = FString::Printf(TEXT("\"%s\" \"%s.items\" \"%s.pdf\" --consume --paper %s%s"),
-		*Tool, *Stem, *Stem, bLetter ? TEXT("letter") : TEXT("a4"), bPdfNumbers ? TEXT("") : TEXT(" --no-numbers"));
 	// Snapshot on the game thread so switching pieces cannot change the export.
 	const auto* Printed = NM->GetPrinted();
 	Performer::FScore Snapshot;
 	if (Printed) Snapshot = *Printed;
 	else { Snapshot.Sheet = NM->GetSheet(); Snapshot.Bars = NM->GetBars(); }
-	const int32 Detail = bAnnotated ? (NM->Look.Analysis > 0 ? NM->Look.Analysis : 3) : 0;
+	const int32 Detail = bAnnotated ? (NM->Look.Analysis > 0 ? NM->Look.Analysis : 7) : 0;
 	bExporting = true;
 	PdfStatus = TEXT("Writing PDF...");
 	Refresh();
-	Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<URecitalSettings>(this), Score = MoveTemp(Snapshot), Detail, Python, Stem, Args]()
+	Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<URecitalSettings>(this), Score = MoveTemp(Snapshot), Detail, Stem, bPaper = bLetter, bBarNumbers = bPdfNumbers]()
 	{
 		auto Systems = Engraver::Layout(Score, 126.f);
-		static const int Shows[] = {0, Harmony::Numerals, Harmony::Numerals | Harmony::Symbols, Harmony::Numerals | Harmony::Symbols | Harmony::Rhythm};
-		if (Detail) Harmony::Annotate(Systems, Harmony::Analyse(Score.Sheet, Score.Bars), Shows[FMath::Clamp(Detail, 0, 3)]);
-		const FString Items = UTF8_TO_TCHAR(ScoreText::Items(Systems).c_str());
-		int32 Result = -1;
-		FString Errors;
-		if (!Items.IsEmpty() && FFileHelper::SaveStringToFile(Items, *(Stem + TEXT(".items")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-			FPlatformProcess::ExecProcess(*Python, *Args, &Result, nullptr, &Errors);
-		const bool bOk = Result == 0 && FPaths::FileExists(Stem + TEXT(".pdf"));
-		if (!bOk) UE_LOG(LogTemp, Warning, TEXT("PDF export failed (%d) %s"), Result, *Errors);
+		if (Detail) Harmony::Annotate(Systems, Harmony::Analyse(Score.Sheet, Score.Bars), Detail);
+		const auto Font = [](const TCHAR* Name)
+		{
+			TArray<uint8> Bytes;
+			FFileHelper::LoadFileToArray(Bytes, *(VisionPaths::Content(TEXT("Fonts")) / Name));
+			return std::string(reinterpret_cast<const char*>(Bytes.GetData()), size_t(Bytes.Num()));
+		};
+		ScorePdf::FFonts Fonts;
+		Fonts.Music = Font(TEXT("Bravura.otf"));
+		const TCHAR* Names[] = {TEXT("Tinos-Regular.ttf"), TEXT("Tinos-Italic.ttf"), TEXT("Tinos-Bold.ttf"), TEXT("SourceSerif4-Regular.ttf"), TEXT("SourceSerif4-Semibold.ttf")};
+		for (int32 I = 0; I < 5; ++I) Fonts.Faces[I] = Font(Names[I]);
+		ScorePdf::FOptions Options;
+		if (bPaper) { Options.Width = 612; Options.Height = 792; }
+		Options.bNumbers = bBarNumbers;
+		Options.Deflate = [](const std::string& Data)
+		{
+			int32 Size = FCompression::CompressMemoryBound(NAME_Zlib, int32(Data.size()));
+			std::string Packed(size_t(Size), 0);
+			if (!FCompression::CompressMemory(NAME_Zlib, Packed.data(), Size, Data.data(), int32(Data.size()))) return std::string();
+			Packed.resize(size_t(Size));
+			return Packed;
+		};
+		const std::string Pdf = ScorePdf::Write(Systems, Fonts, Options);
+		TArray<uint8> Bytes;
+		Bytes.Append(reinterpret_cast<const uint8*>(Pdf.data()), int32(Pdf.size()));
+		const bool bOk = !Pdf.empty() && FFileHelper::SaveArrayToFile(Bytes, *(Stem + TEXT(".pdf")));
+		if (!bOk) UE_LOG(LogTemp, Warning, TEXT("PDF export failed. %s"), Pdf.empty() ? TEXT("There is no music, or a font is missing.") : TEXT("The file could not be written."));
 		AsyncTask(ENamedThreads::GameThread, [Weak, Stem, bOk]()
 		{
 			if (auto* Self = Weak.Get())
 			{
 				Self->bExporting = false;
-				Self->PdfStatus = bOk ? TEXT("Saved to Saved/SheetExports/") + FPaths::GetCleanFilename(Stem) + TEXT(".pdf") :
-					TEXT("Export failed. Check the Vision log and the local PDF reader setup.");
+				Self->PdfStatus = bOk ? TEXT("Saved as ") + Stem + TEXT(".pdf") : FString(TEXT("Could not save the PDF. Check that the disk has room, then try again."));
 				Self->Refresh();
 			}
 		});
@@ -196,26 +207,27 @@ void URecitalSettings::Refresh()
 	static const FSlateRoundedBoxBrush Left(Panel, FVector4(19,0,0,19));
 	static const FSlateColorBrush Scrim(FLinearColor(.001f,.002f,.006f,.62f));
 	const TCHAR* Pages[] = { TEXT("Piano roll"), TEXT("Sheet music"), TEXT("Playback"), TEXT("Cinematic"),
-		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Hands & takes"),TEXT("Shortcuts") };
+		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Hands & takes"),TEXT("Shortcuts"),TEXT("Updates & extras") };
 	const TCHAR* Icons[] = {TEXT("\uE9D2"),TEXT("\uE8A5"),TEXT("\uE768"),TEXT("\uE714"),
-		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9")};
+		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9"),TEXT("\uE896")};
 	const TCHAR* Help[] = {
 		TEXT("Shape the ribbons and choose how notes move across the stage."),
-		TEXT("The strip above the keyboard and the cinematic score view each show the notes in their own way."),
+		TEXT("Choose the notation shared by the keyboard strip and the cinematic score overlay."),
 		TEXT("Mark a passage with [ and ] or repeat the entire piece with R."),
 		TEXT("Watch a rendered piano, or the score in front of a room, a video or a recording of your own."),
 		TEXT("Choose a starting point or save your own. Use 1 to 6 while playing."),
 		TEXT("Label the keys and ribbons independently. Fit follows the range of the current piece."),
 		TEXT("Tune the light cast by the notes and the spark at each strike, and the size of the interface."),
 		TEXT("How loud each hand plays back, and where your takes are kept."),
-		TEXT("Use these while playing. Press Escape to close a panel or leave cinema.")
+		TEXT("Use these while playing. Press Escape to close a panel or leave cinema."),
+		TEXT("Vision is free. New versions and extras are downloaded only when you ask for them.")
 	};
 
 	auto Nav = SNew(SVerticalBox);
 	Nav->AddSlot().AutoHeight().Padding(13,0,0,4)[TextLabel(TEXT("VISION"),12,Brass,true,180)];
 	Nav->AddSlot().AutoHeight().Padding(12,0,0,24)[Label(TEXT("Settings"),31,Ivory)];
 	// Most used first. The numbers stay the same, so -ProbeSettings=N and OpenPage still name the same pages.
-	for (int32 Index : {2,1,0,5,4,6,3,7,8})
+	for (int32 Index : {2,1,0,5,4,6,3,7,8,9})
 	{
 		const bool Here = Index==Page;
 		auto Tab = Button(Pages[Index], [this,Index](){ Page=Index; PendingDelete=-1; Renaming=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
@@ -224,7 +236,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(Pages[Index],13,Here ? Brass : Ivory,Here)]);
 		Tab->SetHAlign(HAlign_Fill);
 		Tab->SetBorderBackgroundColor(Here ? Color(TEXT("493C31")) : Panel);
-		Nav->AddSlot().AutoHeight().Padding(0,2)[SNew(SBox).HeightOverride(48)[Tab]];
+		Nav->AddSlot().AutoHeight().Padding(0,2)[SNew(SBox).HeightOverride(44)[Tab]];
 	}
 	Nav->AddSlot().FillHeight(1)[SNew(SBox)];
 	Nav->AddSlot().AutoHeight().Padding(2,8,2,14)[SNew(SHorizontalBox)
@@ -245,14 +257,20 @@ void URecitalSettings::Refresh()
 		bRestore = !bRestore;
 		Refresh();
 	});
-	Restore->SetToolTipText(FText::FromString(TEXT("Puts the roll, keyboard, sheet, light and cinematic settings back to how Vision comes. Your presets, files and sounds stay.")));
+	Restore->SetToolTip(Recital::Tip(FText::FromString(TEXT("Puts the roll, keyboard, sheet, light and cinematic settings back to how Vision comes. Your presets, files and sounds stay."))));
 	Nav->AddSlot().AutoHeight()[Restore];
 
 	auto Content = SNew(SVerticalBox);
 	Content->AddSlot().AutoHeight()[SNew(SHorizontalBox)
 		+SHorizontalBox::Slot().FillWidth(1)[Label(Pages[Page],30,Ivory)]
+		+SHorizontalBox::Slot().AutoWidth().Padding(0,0,12,0).VAlign(VAlign_Center)[Button(TEXT("Quit Vision"),[HUD](){
+			UKismetSystemLibrary::QuitGame(HUD, HUD->GetOwningPlayer(), EQuitPreference::Quit, false);
+		})]
 		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("    Done    "),CloseSettings,{},true)]];
 	Content->AddSlot().AutoHeight().Padding(0,7,0,19)[TextLabel(Help[Page],12,Mist)];
+	Content->AddSlot().AutoHeight().Padding(0,0,0,12)[SNew(SHorizontalBox)
+		+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(TEXT("Master volume"),14,Ivory)]
+		+SHorizontalBox::Slot().AutoWidth()[Slider(NM->Studio.MasterVolume,0,1,.01f,100,TEXT("%"),[NM](){ NM->ApplyVolume(); NM->QueueSave(); })]];
 	Content->AddSlot().AutoHeight()[Rule()];
 	auto Body = SNew(SVerticalBox);
 	Content->AddSlot().FillHeight(1).Padding(0,12,0,0)[SNew(SScrollBox)
@@ -294,23 +312,66 @@ void URecitalSettings::Refresh()
 		return List;
 	};
 
-	// What the score view draws. It is the same for the page about notation and the one about cinema.
+	// Both settings pages use the very same controls and saved values. Cinematic
+	// effects are deliberately outside this section; the regular view never glows.
 	const auto Score = [&]()
 	{
-		const auto Heading = [&](const TCHAR* Name) { Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(Name,20,Brass))]; };
-		Heading(TEXT("Cinematic score view"));
-		// Shown in the same order as on the strip. ScoreNotes keeps its saved values: 0 appear, 1 faded, 2 always.
+		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Sheet appearance (shared)"),20,Brass))];
+		Hint(TEXT("Changes here apply to both the main sheet and cinematic score. Only cinematic mode adds light effects."));
 		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
-			[&Look](){return (Look.ScoreNotes + 1) % 3;}, [&Look,Apply](int32 I){Look.ScoreNotes = (I + 2) % 3; Apply();}));
-		Row(*Vision::Hint(TEXT("Moving line"), Vision::EAction::ToggleLine), Switch([&Look](){return Look.bScoreLine;}, [&Look,Apply](){Look.bScoreLine = !Look.bScoreLine; Apply();}));
-		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
-		Toggle(TEXT("Show piece title"), Look.bTitle);
-		Heading(TEXT("Light on the page"));
-		Row(TEXT("Attack glow"), Slider(Look.NoteGlow,0,2,.05f,100,TEXT("%"),Apply));
+			[&Look](){return (Look.ScoreNotes + 1) % 3;}, [&Look,Apply](int32 I){Look.SetScoreNotes((I + 2) % 3); Apply();}));
 		Row(TEXT("Faded note strength"), Slider(Look.FadedInk,.08f,.7f,.02f,100,TEXT("%"),Apply));
+		Hint(TEXT("In Faded, then lit, waiting notes are pale. Once struck they stay lit until a repeat comes round to them again."));
+		Row(TEXT("Moving line"), Switch([&Look](){return Look.bScoreLine;}, [&Look,Apply](){Look.bScoreLine = !Look.bScoreLine; Apply();}));
+		Row(TEXT("Paper / overlay"), Choices({TEXT("Adaptive"), TEXT("Parchment"), TEXT("Midnight")},
+			[&Look](){return Look.SheetTheme;}, [&Look,Apply](int32 I){Look.SheetTheme = I; Look.bDarkSheet = I == 2; Apply();}));
+		Hint(TEXT("Adaptive keeps light paper in the main view and ivory ink over the cinematic background."));
+		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));
+		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
+		const auto MeasureLimit = [&](const TCHAR* Caption, int32& Value)
+		{
+			Row(Caption, SNew(SHorizontalBox)
+				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,6,0)[Button(TEXT("Auto"), [&Value,Apply](){Value = 0; Apply();}, [&Value](){return Value == 0;})]
+				+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("\u2212"), [&Value,Apply](){Value = FMath::Max(1, Value - 1); Apply();})]
+				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(52).HAlign(HAlign_Center)
+					[SNew(STextBlock).Font(Recital::UI(13,true)).ColorAndOpacity(Brass).Text_Lambda([&Value](){return Value == 0 ? FText::FromString(TEXT("Auto")) : FText::AsNumber(Value);})]]
+				+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("+"), [&Value,Apply](){Value = FMath::Min(8, Value + 1); Apply();})]);
+		};
+		MeasureLimit(TEXT("Main view: measures / system"), Look.MainMeasures);
+		MeasureLimit(TEXT("Cinematic: measures / system"), Look.CinemaMeasures);
+		Hint(TEXT("Auto fits to the available width. A number caps the measures in each system; dense music can still wrap earlier. Two systems show up to twice that number per page."));
+		Toggle(TEXT("Show piece title"), Look.bTitle);
+		Toggle(TEXT("Colour played noteheads"), Look.bHighlight);
+		Row(TEXT("Played-note colour"), Choices({TEXT("Adaptive"), TEXT("Piano palette"), TEXT("Custom")},
+			[&Look](){return Look.PlayedInk;}, [&Look,Apply](int32 I){Look.PlayedInk = I; Look.bHighlight = true; Apply();}));
+		const auto Custom = [&Look,Apply](){ Look.PlayedInk = 2; Look.bHighlight = true; Apply(); };
+		static const FSlateRoundedBoxBrush Swatch(FLinearColor::White, 5.f);
+		Row(TEXT("Custom hue"), SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,10,0)
+			[SNew(SBox).WidthOverride(24).HeightOverride(24)[SNew(SBorder).BorderImage(&Swatch)
+				.BorderBackgroundColor_Lambda([&Look](){return Look.CustomPlayedInk();})]]
+			+SHorizontalBox::Slot().AutoWidth()[Slider(Look.PlayedHue,0,360,1,1,TEXT("\u00B0"),Custom)]);
+		Row(TEXT("Custom saturation"), Slider(Look.PlayedSaturation,0,1,.02f,100,TEXT("%"),Custom));
+		Row(TEXT("Custom brightness"), Slider(Look.PlayedBrightness,0,1,.02f,100,TEXT("%"),Custom));
+		Hint(TEXT("Adaptive uses the original contrast-aware tints. Select the piano palette to match the roll, or adjust a custom colour. The custom swatch is the same in both views."));
+		auto Theory = SNew(SHorizontalBox);
+		const TCHAR* TheoryNames[] = {TEXT("Numerals"), TEXT("Chord symbols"), TEXT("Rhythm")};
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const int32 Flag = 1 << I;
+			Theory->AddSlot().AutoWidth().Padding(4,0,0,0)[Button(TheoryNames[I], [&Look,Apply,Flag](){Look.Analysis ^= Flag; Apply();},
+				[&Look,Flag](){return (Look.Analysis & Flag) != 0;})];
+		}
+		Row(*Vision::Hint(TEXT("Music theory"), Vision::EAction::Analysis), Theory);
+		Hint(TEXT("Choose any combination. Deselect all three to turn theory off."));
+	};
+	const auto CinemaScoreEffects = [&]()
+	{
+		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Light on the page (cinematic only)"),20,Brass))];
+		Row(TEXT("Attack glow"), Slider(Look.NoteGlow,0,2,.05f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Full glow on marked attacks"), Look.bFullGlow);
 		Row(TEXT("Full glow strength"), Slider(Look.FullGlow,.2f,2,.05f,100,TEXT("%"),Apply));
-		Hint(TEXT("Faded notes stay lit once played, until a repeat plays them again. Full glow lights the whole page on staccato, sforzando, tremolo and accents, in rising order. It grows with velocity and the number of notes struck."));
+		Hint(TEXT("Faded notes keep a soft afterglow in cinema only. Full glow lights played notes and the staff, not waiting faded notes, on staccato, sforzando, tremolo and accents, in rising order. It grows with velocity and the number of notes struck."));
 	};
 
 	if (Page == 0)
@@ -358,29 +419,24 @@ void URecitalSettings::Refresh()
 	}
 	else if (Page == 1)
 	{
-		Toggle(*Vision::Hint(TEXT("Show the sheet music"), Vision::EAction::ToggleSheet), Look.bSheet);
-		// The one order and the one set of names of the note display, as in UI_TEXT.md.
-		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
-			[&Look](){return !Look.bReveal ? 0 : Look.bFaded ? 2 : 1;}, [&Look,Apply](int32 I){Look.bReveal = I > 0; Look.bFaded = I == 2; Apply();}));
-		Hint(TEXT("Always shown prints every note and moves a line along them. The other two hide or fade each note until it is played."));
-		Row(TEXT("Paper"), Choices({TEXT("Parchment"), TEXT("Midnight")},
-			[&Look](){return int32(Look.bDarkSheet);}, [&Look,Apply](int32 I){Look.bDarkSheet = I == 1; Apply();}));
-		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));
-		Toggle(TEXT("Highlight sounding notes"), Look.bHighlight);
-		Row(*Vision::Hint(TEXT("Music theory"), Vision::EAction::Analysis), Choices({TEXT("Off"), TEXT("Numerals"), TEXT("With chords"), TEXT("With rhythm")},
-			[&Look](){return Look.Analysis;}, [&Look,Apply](int32 I){Look.Analysis = I; Apply();}));
+		Toggle(*Vision::Hint(TEXT("Show sheet above the keyboard"), Vision::EAction::ToggleSheet), Look.bSheet);
+		Score();
 		Row(TEXT("PDF paper"), Choices({TEXT("A4"), TEXT("Letter")}, [this](){ return int32(bLetter); }, [this](int32 I){ bLetter = I == 1; }));
 		Row(TEXT("PDF measure numbers"), Choices({TEXT("Off"), TEXT("On")}, [this](){ return int32(bPdfNumbers); }, [this](int32 I){ bPdfNumbers = I == 1; }));
 		Row(TEXT("Export PDF"), SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Score only"), [this,NM](){ ExportSheetPDF(NM, false); })]
 			+SHorizontalBox::Slot().AutoWidth().Padding(8,0)[Button(TEXT("Annotated"), [this,NM](){ ExportSheetPDF(NM, true); })]
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Folder"), [](){
-				const FString Folder = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("SheetExports"));
+				const FString Folder = VisionPaths::Data(TEXT("SheetExports"));
 				IFileManager::Get().MakeDirectory(*Folder, true);
 				FPlatformProcess::ExploreFolder(*Folder);
 			})]);
-		Hint(PdfStatus.IsEmpty() ? TEXT("Annotated uses the selected theory level, or all annotations when theory is off.") : *PdfStatus);
-		Score();
+		Hint(PdfStatus.IsEmpty() ? TEXT("Annotated uses the selected theory options, or all annotations when theory is off.") : *PdfStatus);
+		if (HUD->Loaded.IsPdf())
+		{
+			Row(TEXT("Clock reader"), Button(TEXT("Clear Clock reading\u2026"), [HUD](){ HUD->AskClockReset(); }));
+			Hint(TEXT("Clears the cached Clock reading of the current PDF, so its next open reads it afresh. Your current score and original file stay."));
+		}
 	}
 	else if (Page == 2)
 	{
@@ -424,7 +480,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear"),[NM](){NM->ClearLoop();})]);
 		Heading(TEXT("Playing style"));
 		Row(*Vision::Hint(TEXT("How Expressive plays"), Vision::EAction::Interpretation), Button(TEXT("Open Interpretation"), [HUD](){ HUD->ShowInterpretation(true); }));
-		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) plays the way pianists play, shaped under Interpretation. Switch with B or in the header."));
+		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) adds phrasing, timing and pedal worked out from the score, shaped under Interpretation. Switch with B or in the header."));
 		Toggle(TEXT("Visual metronome"),Look.bPulse);
 	}
 	else if (Page==6)
@@ -453,6 +509,10 @@ void URecitalSettings::Refresh()
 	else if (Page==3)
 	{
 		Row(TEXT("Cinematic mode     F9"), Switch([NM](){return NM->bCinema;},[HUD](){HUD->ToggleCinema();}));
+		Row(TEXT("Sheet appearance (shared)"), Button(TEXT("Notes, colour & layout"), [this](){
+			Page = 1; PendingDelete = -1; Renaming = -1; bRestore = false; Refresh();
+		}));
+
 		auto Select = [NM,HUD](int32 I)
 		{
 			NM->Look.Scene = I;
@@ -466,7 +526,7 @@ void URecitalSettings::Refresh()
 			for (int32 I=0; I<4; ++I)
 			{
 				const FString File = FString(Names[I]).Replace(TEXT(" "),TEXT("")) + TEXT(".png");
-				auto* Photo = FImageUtils::ImportFileAsTexture2D(FPaths::ProjectContentDir()/TEXT("RecitalScenes")/File);
+				auto* Photo = FImageUtils::ImportFileAsTexture2D(VisionPaths::Content(TEXT("RecitalScenes"))/File);
 				Previews[I].SetResourceObject(Photo);
 				Previews[I].DrawAs = ESlateBrushDrawType::Image;
 			}
@@ -496,10 +556,10 @@ void URecitalSettings::Refresh()
 		auto Pick = Button(TEXT("Video or audio"), [HUD](){HUD->ChooseMedia(false);});
 		Pick->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return !NM->IsRecording() && !NM->bMatching;}));
 		auto Match = Button(TEXT("Follow a recording"), [HUD](){HUD->ChooseMedia(true);});
-		Match->SetToolTipText(FText::FromString(TEXT("Choose a video or audio recording of this piece. The notes then follow its timing (matching a performance).")));
+		Match->SetToolTip(Recital::Tip(FText::FromString(TEXT("Choose a video or audio recording of this piece. The notes then follow its timing (matching a performance)."))));
 		Match->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return NM->HasPerformance() && !NM->bMatching && !NM->IsRecording();}));
 		auto Clear = Button(TEXT("Clear"), [HUD](){HUD->RemoveMedia();});
-		Clear->SetToolTipText(FText::FromString(TEXT("Remove the video and audio, go back to the timing of the file and unlock As written and Expressive.")));
+		Clear->SetToolTip(Recital::Tip(FText::FromString(TEXT("Remove the video and audio, go back to the timing of the file and unlock As written and Expressive."))));
 		Clear->SetEnabled(TAttribute<bool>::CreateLambda([HUD,NM](){return !NM->IsRecording() && (HUD->HasMedia() || NM->IsMatched() || NM->bMatching);}));
 		Row(TEXT("Local media"), SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth()[Pick]
@@ -519,6 +579,7 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Media offset"), Slider(HUD->VideoOffset,-2,2,.01f,1000,TEXT(" ms"),{}));
 		Row(TEXT("Hide controls after"),Slider(Look.HideDelay,1,10,.5f,1,TEXT(" s"),Apply,1));
 		Score();
+		CinemaScoreEffects();
 	}
 	else if (Page==4)
 	{
@@ -562,8 +623,12 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Save MIDI"),[NM](){NM->SaveMidi();})]);
 		Body->AddSlot().AutoHeight().Padding(0,13)[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Jade)
 			.Text_Lambda([NM](){return FText::FromString(NM->MidiStatus.IsEmpty() ? FString(TEXT("Takes update every five seconds and when recording ends.")) : NM->MidiStatus);})];
-		Hint(TEXT("Saved in Vision / Takes under the project Saved folder. Reopen MIDI files with F2."));
+		Hint(TEXT("Open a take again with F2, or from the list above."));
 		Hint(TEXT("Velocity controls affect the monitor. Recordings keep the original touch."));
+	}
+	else if (Page==9)
+	{
+		Body->AddSlot().AutoHeight().Padding(0,5)[ReleasePage(NM)];
 	}
 	else
 	{

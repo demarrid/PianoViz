@@ -2,14 +2,14 @@
 
 The detector runs at several scales. The evidence network then reads each pass on its own, so a symbol
 ends up with up to four independent opinions of its onset, tuplet, voice, chord and tie."""
-import gzip, json, pickle, sys, time
+import gzip, json, os, pickle, sys, time
 from pathlib import Path
 import numpy as np
 from fuse import fuse, SCALES
 from layout import Ink, staff_space
 from setup_reader import TARGET
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(os.environ.get('VISION_HOME') or Path(__file__).resolve().parents[3])        # the folder that holds Saved. The installed game says where it is
 KEEP = ('voice', 'chord', 'tie', 'tup_p', 'onset_beat_p', 'onset_frac_p', 'alter', 'grace', 'dots')
 
 

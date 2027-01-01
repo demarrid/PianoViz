@@ -105,6 +105,8 @@ def passages():
 
 
 def main(files):
+    build()
+    subprocess.run([str(EXE), '--appearance'], check=True)
     cases = passages()
     for f in files:
         cases[f] = T.read_xml_measures(f)
