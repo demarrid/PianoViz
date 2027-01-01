@@ -893,9 +893,9 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     for p in pages:
         grace_tail(p)
     name_all(pages, *naming)
-    borne = False
+    borne, old = False, twins.worn(pages)
     for p, png in zip(pages, pngs):
-        more = twins.seconded(lru_cache(1)(lambda png=png: cv2.imread(str(png), 0)), p)
+        more = twins.seconded(lru_cache(1)(lambda png=png: cv2.imread(str(png), 0)), p, old)
         p.dets = p.dets+more
         borne = borne or bool(more)
     if borne:

@@ -30,6 +30,8 @@ A mistake is put down to the first thing that went wrong, as far as the page can
   bar lines           bars joined, split or not read at all
   silent bar          no mistake: the reference strikes nothing in this bar, and bars are aligned by their notes, so it
                       cannot be counted as exact however it is read
+  small print         no mistake either, as far as can be told: the reference marks only the first note of its small
+                      chords as a cue. bench.py leaves cues out, and with them the time of the chord's other notes
 
 A bar with one kind only is the gain to expect from curing that kind. Differences from a reference are not always the
 reader's fault: references follow other editions, and see CENSUS.md for those looked up on the page."""
@@ -44,7 +46,7 @@ from pathlib import Path
 import exact_bars
 
 KINDS = ('not a head', 'faint head', 'lost head', 'false head', 'false chord', 'tie invented', 'tie missed', 'grace', 'clef or staff',
-         'ledger', 'height', 'octave', 'accidental', 'meter', 'beam or flag', 'dot', 'tuplet', 'rest or voice', 'bar lines', 'silent bar')
+         'ledger', 'height', 'octave', 'accidental', 'meter', 'beam or flag', 'dot', 'tuplet', 'rest or voice', 'bar lines', 'silent bar', 'small print')
 LETTER = dict(C=0, D=1, E=2, F=3, G=4, A=5, B=6)
 WRITTEN = dict(breve=8, whole=4, half=2, quarter=1, eighth=Fraction(1, 2), **{'16th': Fraction(1, 4), '32nd': Fraction(1, 8), '64th': Fraction(1, 16),
                '128th': Fraction(1, 32)})
@@ -73,6 +75,7 @@ def spelled(path):
             while len(out) <= mi:
                 out.append([])
             t = on = 0.
+            cue = False
             for c in m:
                 if c.tag == 'attributes':
                     div = float(c.findtext('divisions') or div)
@@ -86,6 +89,7 @@ def spelled(path):
                     if c.find('chord') is None and c.find('grace') is None:
                         on = t
                         t += d
+                        cue = c.find('cue') is not None
                     p = c.find('pitch')
                     tm = c.find('time-modification')
                     ratio = Fraction(int(tm.findtext('normal-notes')), int(tm.findtext('actual-notes'))) if tm is not None else Fraction(1)
@@ -94,7 +98,8 @@ def spelled(path):
                     ties = {x.get('type') for x in c.findall('tie')+c.findall('notations/tied')}
                     row = dict(on=on if c.find('grace') is None else t, dur=d, staff=int(c.findtext('staff') or 1)-1, voice=c.findtext('voice') or '1',
                                value=value and float(value*(2-Fraction(1, 2**dots))), dots=dots, ratio=float(ratio), small=small,
-                               stop='stop' in ties, start='start' in ties, rest=p is None, sign=c.findtext('accidental'))
+                               stop='stop' in ties, start='start' in ties, rest=p is None, sign=c.findtext('accidental'),
+                               lost=cue and not small)
                     if p is not None:
                         alter = round(float(p.findtext('alter') or 0))
                         step = 7*int(p.findtext('octave'))+LETTER[p.findtext('step').strip()]
@@ -374,6 +379,8 @@ def examine(path):
             kinds = Counter(k for k, *_ in found)
             if (a, b) != (1, 1):
                 kinds = Counter({'bar lines': sum(kinds.values()) or 1})
+            if any(r.get('lost') for r in rs):
+                kinds = Counter({'small print': sum(bool(r.get('lost')) for r in rs)})
             kinds = kinds or Counter({'rest or voice': 1})
             for k in range(i, i+a):
                 rows.append(dict(score=name, bar=f'{label}{k}', read=first+j, page=number[id(page)], system=system, place=bar, kinds=dict(kinds), cost=info['cost'][first+j],
@@ -381,7 +388,8 @@ def examine(path):
                                  found=[dict(kind=k, ref=brief(r), read=brief(h)) for k, r, h in found]))
         for k in sorted(set(range(len(ref[0])))-seen):
             total['unaligned'] += 1
-            rows.append(dict(score=name, bar=f'{label}{k}', read=None, kinds=unread(ref[0][k]), notes=len(ref[0][k]), heads=0, tight=0, same=0,
+            gone = sum(bool(r.get('lost')) for r in spelling[k]) if spelling and k < len(spelling) else 0
+            rows.append(dict(score=name, bar=f'{label}{k}', read=None, kinds={'small print': gone} if gone else unread(ref[0][k]), notes=len(ref[0][k]), heads=0, tight=0, same=0,
                              found=[]))
     return name, dict(total), rows
 

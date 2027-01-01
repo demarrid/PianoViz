@@ -190,11 +190,18 @@ GLYPHS = {1: ('sharp', '\ue262', 2.75), 0: ('natural', '\ue261', 2.75), -1: ('fl
 SECOND = .94                                         # likeness to the page's own sign and to a drawn one, added up
 
 
-def seconded(gray, page):
+def worn(pages):
+    """Whether the plates of this piece were worn: the detector doubts one sign in ten."""
+    c = [d['conf'] for p in pages for d in p.dets if d['cls'].startswith('accid_') and d['conf'] > .15 and not d.get('twin')]
+    return len(c) > 20 and sum(v < .7 for v in c) > .1*len(c)
+
+
+def seconded(gray, page, old=True):
     """Detections for worn signs that an octave bears out.
 
     Where the other hand strikes the same note in another octave with a certain sign, what is left of a sign in front of
-    this head is enough. Without any such trace the head keeps its reading. Needs the names of pitch.name_all."""
+    this head is enough. Without any such trace the head keeps its reading, and on plates that are not `old` the detector
+    must have half seen it too. Needs the names of pitch.name_all."""
     zoom = getattr(page, 'zoom', 1) or 1
     groups = {}
     for h in page.heads:
@@ -217,6 +224,9 @@ def seconded(gray, page):
     for h, alter, sp in asked:
         kind, char, height = GLYPHS[alter]
         tall, wide, rise = SIGNS[kind]
+        if not old and not any(d['cls'] == 'accid_'+kind and d['conf'] >= .1 and abs(middle(d)[1]-h.y-rise*sp) < .6*sp
+                               and .3*sp < h.x-h.w/2-middle(d)[0] < 2.1*sp for d in page.dets):
+            continue
         sp, x, y = sp/zoom, (h.x-h.w/2)/zoom, (h.y+rise*sp)/zoom
         H, W = int(tall*sp), int(wide*sp)
         own = [tuple(int(round(v/zoom)) for v in middle(d)) for d in page.dets if d['cls'] == 'accid_'+kind and d['conf'] > .9]

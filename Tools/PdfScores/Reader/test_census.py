@@ -115,6 +115,18 @@ class Parts(unittest.TestCase):
         self.assertEqual(held, census.held_out(names[::-1]))
 
 
+class SmallPrint(unittest.TestCase):
+    def test_a_chord_whose_first_note_is_a_cue_loses_its_time(self):
+        note = '<note>{}<pitch><step>{}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>'
+        text = ''.join(note.format(*n) for n in (('', 'C'), ('<cue/>', 'D'), ('<chord/>', 'F'), ('', 'E'), ('<chord/>', 'G')))
+        with TemporaryDirectory() as d:
+            f = Path(d)/'a.xml'
+            f.write_text(f'<score-partwise><part id="P1"><measure number="1">{text}</measure></part></score-partwise>')
+            bar = census.spelled(f)[0]
+        self.assertEqual([r['lost'] for r in bar], [False, False, True, False, False])
+        self.assertEqual([r['on'] for r in bar], [0, 1, 1, 2, 2])
+
+
 def xml(bars):
     """Each bar a list of (on, dur, step, alter) in one voice per note."""
     out = ['<score-partwise><part id="P1">']

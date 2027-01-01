@@ -322,6 +322,30 @@ class WornSigns(unittest.TestCase):
         self.assertEqual(self.read(1., mate=None), [])
 
 
+class CleanPlates(WornSigns):
+    """The same on a plate that is not worn: the detector would have seen at least something of a sign."""
+    def read(self, trace, mate=0, conf=.98, seen=None, old=False):
+        real, asked = twins.seconded, []
+
+        def call(gray, page):
+            if seen:
+                x, y = page.heads[1].x-1.45*SP-.2*SP, page.heads[1].y
+                page.dets.append(dict(cls='accid_natural', conf=seen, xyxy=[x-.4*SP, y-1.4*SP, x+.4*SP, y+1.4*SP]))
+            return real(gray, page, old)
+        with patch.object(twins, 'seconded', call):
+            return super().read(trace, mate, conf)
+
+    def test_what_is_left_of_a_sign_is_enough(self):
+        self.assertEqual(self.read(1.), [])
+        self.assertEqual(self.read(.75, seen=.2), ['accid_natural'])
+        self.assertEqual(self.read(.75, old=True), ['accid_natural'])
+
+    def test_plates_are_judged_by_their_signs(self):
+        pages = lambda low: [NS(dets=[dict(cls='accid_flat', conf=.4 if k < low else .98) for k in range(30)])]
+        self.assertTrue(twins.worn(pages(5)))
+        self.assertFalse(twins.worn(pages(2)))
+
+
 class Crosses(unittest.TestCase):
     def page(self, dets, zoom=1):
         return NS(dets=dets, zoom=zoom, systems=[NS(staves=[NS(space=SP*zoom)])])
