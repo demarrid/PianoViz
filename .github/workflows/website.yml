@@ -1,0 +1,22 @@
+# Puts docs/site on GitHub Pages. It runs only when the maintainer presses "Run workflow", and only works once Pages is turned on.
+name: Website
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: {group: pages}
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: {name: github-pages, url: '${{ steps.deploy.outputs.page_url }}'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - run: python3 Tools/Release/check_links.py
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: docs/site}
+      - id: deploy
+        uses: actions/deploy-pages@v4
