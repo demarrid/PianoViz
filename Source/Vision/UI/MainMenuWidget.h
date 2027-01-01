@@ -8,6 +8,7 @@
 #include "Parsing/ScoreSection.h"
 #include "UI/VisionActions.h"
 #include "VisionTypes.h"
+#include "PianoPreferences.h"
 #include "MainMenuWidget.generated.h"
 
 class UTextBlock;
@@ -17,6 +18,9 @@ class URecitalSettings;
 class URecitalSections;
 class UMediaPlayer;
 class UMediaTexture;
+
+/** How a short message under the transport reads. Each has its own icon and wording, not only a colour. */
+enum class EVisionToast : uint8 { Info, Success, Warning, Error };
 
 /** A local video or sound file that goes along with the performance. */
 USTRUCT()
@@ -119,6 +123,14 @@ public:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	/** Do what a key of the table of actions does. Buttons that stand for an action call it too, so both give the same feedback. */
 	void RunAction(Vision::EAction Action);
+	/**
+	 * A short message below the transport, above the sheet. Errors stay until they are clicked away.
+	 * The rest fade after a few seconds. Hint follows the message, such as "Undo (Ctrl+Z)".
+	 * A message with the same Topic as the newest one takes its place, so that seeking five times leaves one message.
+	 */
+	void Toast(const FString& Message, EVisionToast Kind = EVisionToast::Info, const FString& Hint = FString(), FName Topic = NAME_None);
+	/** Keep the look as it is now, so that Ctrl+Z can bring it back for a short while. */
+	void RememberLook(const FString& What);
 
 protected:
 	// -----------------------------------------------------------------------
@@ -185,8 +197,15 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnImportScore;
 
+	/** The toast area: up to three messages, newest first. */
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> ImportStatus;
+	TObjectPtr<class UVerticalBox> ToastList;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UButton>> ToastRows;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> ToastIcons;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> ToastTexts;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TxtCurrentBeat;
@@ -277,7 +296,27 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UButton> BtnLoop;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtLoop;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtPiece;
-	double SavedUntil = 0.;
+	struct FToast { FString Message, Hint; EVisionToast Kind = EVisionToast::Info; double Born = 0.; FName Topic; };
+	void BuildToasts(class UCanvasPanel* Root);
+	/** "bar 12", or nothing when the piece has no bars. */
+	FString BarText(const UNoteManagerSubsystem& NM, double Seconds) const;
+	/** The name of the note display now on the screen, in the words of the glossary. */
+	static FString NoteViewName(const UNoteManagerSubsystem& NM);
+	TArray<FToast> Toasts;
+	/** Which toast each row shows, and the kind it was last drawn as. */
+	int32 ToastShown[3] = {-1, -1, -1};
+	EVisionToast ToastDrawn[3] = {EVisionToast::Info, EVisionToast::Info, EVisionToast::Info};
+	void UpdateToasts(const UNoteManagerSubsystem& NM);
+	/** Info and success go away, warnings and errors stay. Used when playback starts, for a clean frame. */
+	void ClearPassingToasts();
+	void DismissToast(int32 Row);
+	UFUNCTION() void OnToast0Clicked();
+	UFUNCTION() void OnToast1Clicked();
+	UFUNCTION() void OnToast2Clicked();
+	/** The look before the last preset or reset, and until when Ctrl+Z brings it back. */
+	FPianoPreferences LookBefore;
+	double UndoUntil = 0.;
+	FString UndoWhat;
 	UFUNCTION() void OnSettingsClicked();
 	/** Put a file in a clip. An empty path takes out what is there. */
 	void OpenClip(FMediaClip& Clip, const FString& Path, bool bMatched);

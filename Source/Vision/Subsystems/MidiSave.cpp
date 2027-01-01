@@ -117,7 +117,7 @@ bool UNoteManagerSubsystem::SaveMidi(bool bRecordingSnapshot)
 	auto& Files = IFileManager::Get();
 	const bool Saved = Files.MakeDirectory(*Folder,true) && FFileHelper::SaveArrayToFile(Writer.Bytes,*(Path+TEXT(".tmp"))) &&
 		Files.Move(*Path,*(Path+TEXT(".tmp")),true);
-	MidiStatus = Saved ? TEXT("Saved   /   ") + FPaths::GetCleanFilename(Path) : TEXT("MIDI save failed. Check the Takes folder.");
+	MidiStatus = Saved ? TEXT("Saved ") + FPaths::GetCleanFilename(Path) : TEXT("Could not save the MIDI file. Check that the Takes folder can be written.");
 	UE_LOG(LogTemp,Display,TEXT("[Vision] %s"),*MidiStatus);
 	return Saved;
 }

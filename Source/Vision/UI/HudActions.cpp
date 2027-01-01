@@ -13,6 +13,25 @@
 
 using Vision::EAction;
 
+namespace
+{
+FString VisionClock(double Seconds)
+{
+	const int32 Whole = FMath::Max(0, FMath::FloorToInt32(Seconds));
+	return FString::Printf(TEXT("%d:%02d"), Whole / 60, Whole % 60);
+}
+}
+
+void UMainMenuWidget::RememberLook(const FString& What)
+{
+	if (auto* NM = GetNoteManager())
+	{
+		LookBefore = NM->Look;
+		UndoUntil = FPlatformTime::Seconds() + 10.;
+		UndoWhat = What;
+	}
+}
+
 uint8 UMainMenuWidget::OpenPanels() const
 {
 	uint8 Open = Vision::EPanel::None;
@@ -68,33 +87,93 @@ void UMainMenuWidget::RunAction(EAction Action)
 		else if (IsOpen(Interpretation)) ShowInterpretation(false);
 		else if (IsOpen(SoundPanel)) ShowSound(false);
 		else if (NM->bCinema) ToggleCinema();
+		else if (!Toasts.IsEmpty()) DismissToast(0);
 		break;
 	case EAction::PlayPause: NM->TogglePlayback(); break;
-	case EAction::Home: NM->Seek(0.); break;
-	case EAction::Back: NM->Seek(NM->GetPosition() - 5.); break;
-	case EAction::Forward: NM->Seek(NM->GetPosition() + 5.); break;
-	case EAction::Slower: NM->StepTempo(-1); break;
-	case EAction::Faster: NM->StepTempo(1); break;
-	case EAction::LoopStart: NM->SetLoopPoint(false); break;
-	case EAction::LoopEnd: NM->SetLoopPoint(true); break;
-	case EAction::LoopToggle: NM->ToggleLoop(); break;
-	case EAction::LoopClear: NM->ClearLoop(); break;
-	case EAction::ToggleSheet: NM->Look.bSheet = !NM->Look.bSheet; NM->QueueSave(); break;
-	case EAction::ToggleLine: NM->Look.bScoreLine = !NM->Look.bScoreLine; NM->QueueSave(); break;
-	case EAction::NoteDisplay: NM->CycleNoteView(); break;
+	case EAction::Home:
+	case EAction::Back:
+	case EAction::Forward:
+	{
+		const double To = Action == EAction::Home ? 0. : NM->GetPosition() + (Action == EAction::Back ? -5. : 5.);
+		NM->Seek(To);
+		const double At = FMath::Clamp(NM->GetPosition(), 0., NM->GetDuration());
+		const FString Bar = BarText(*NM, At);
+		Toast(FString::Printf(TEXT("%s %s%s"), Action == EAction::Home ? TEXT("Beginning,") : Action == EAction::Back ? TEXT("Back to") : TEXT("Forward to"),
+			*VisionClock(At), Bar.IsEmpty() ? TEXT("") : *(TEXT(", ") + Bar)), EVisionToast::Info, FString(), TEXT("Seek"));
+		break;
+	}
+	case EAction::Slower:
+	case EAction::Faster:
+		NM->StepTempo(Action == EAction::Faster ? 1 : -1);
+		Toast(NM->GetMode() == EVisionMode::Playback ? FString::Printf(TEXT("Speed %.0f%%"), NM->GetPlaybackRate() * 100.f)
+			: FString::Printf(TEXT("Grid tempo %.0f"), NM->GetCurrentTempo()), EVisionToast::Info, FString(), TEXT("Tempo"));
+		break;
+	case EAction::LoopStart:
+	case EAction::LoopEnd:
+		if (!NM->HasPerformance()) { Toast(TEXT("Open a score or record a take to set a loop."), EVisionToast::Info, FString(), TEXT("Loop")); break; }
+		NM->SetLoopPoint(Action == EAction::LoopEnd);
+		{
+			const FString From = BarText(*NM, NM->LoopStart()), To = BarText(*NM, NM->LoopEnd() - .01);
+			Toast(Action == EAction::LoopStart ? TEXT("Loop starts at ") + (From.IsEmpty() ? VisionClock(NM->LoopStart()) : From)
+				: TEXT("Loop ends at ") + (To.IsEmpty() ? VisionClock(NM->LoopEnd()) : To) + (NM->bLoop ? TEXT(". The loop is on.") : TEXT("")),
+				EVisionToast::Success, FString(), TEXT("Loop"));
+		}
+		break;
+	case EAction::LoopToggle:
+		if (!NM->HasPerformance()) { Toast(TEXT("Open a score or record a take to loop it."), EVisionToast::Info, FString(), TEXT("Loop")); break; }
+		NM->ToggleLoop();
+		Toast(NM->bLoop ? TEXT("Loop on") : TEXT("Loop off"), EVisionToast::Info, FString(), TEXT("Loop"));
+		break;
+	case EAction::LoopClear:
+		NM->ClearLoop();
+		Toast(TEXT("Loop cleared. The whole piece plays."), EVisionToast::Info, FString(), TEXT("Loop"));
+		break;
+	case EAction::ToggleSheet:
+		NM->Look.bSheet = !NM->Look.bSheet;
+		NM->QueueSave();
+		Toast(NM->Look.bSheet ? TEXT("Sheet music shown") : TEXT("Sheet music hidden"), EVisionToast::Info, FString(), TEXT("Sheet"));
+		break;
+	case EAction::ToggleLine:
+		NM->Look.bScoreLine = !NM->Look.bScoreLine;
+		NM->QueueSave();
+		Toast(NM->Look.bScoreLine ? TEXT("Moving line shown") : TEXT("Moving line hidden"), EVisionToast::Info, FString(), TEXT("Sheet"));
+		break;
+	case EAction::NoteDisplay:
+		NM->CycleNoteView();
+		Toast(TEXT("Notes: ") + NoteViewName(*NM), EVisionToast::Info, FString(), TEXT("NoteView"));
+		break;
 	case EAction::Practice: NM->Look.Practice = NM->Look.Practice ? 0 : 1; NM->ApplyPreferences(); break;
-	case EAction::Style: NM->SetMLPlayback(!NM->UsesML()); break;
+	case EAction::Style:
+		NM->SetMLPlayback(!NM->UsesML());
+		Toast(NM->UsesML() ? TEXT("Expressive: played as a pianist might") : TEXT("As written: the timing in the file"), EVisionToast::Info, FString(), TEXT("Style"));
+		break;
 	case EAction::OctaveDown:
 	case EAction::OctaveUp:
 		NM->Look.Octave = FMath::Clamp(NM->Look.Octave + (Action == EAction::OctaveUp ? 1.f : -1.f), 1.f, 6.f);
 		NM->QueueSave();
+		Toast(FString::Printf(TEXT("Computer piano starts at C%d"), FMath::RoundToInt32(NM->Look.Octave)), EVisionToast::Info, FString(), TEXT("Octave"));
 		break;
 	case EAction::Preset1: case EAction::Preset2: case EAction::Preset3:
 	case EAction::Preset4: case EAction::Preset5: case EAction::Preset6:
-		NM->Look = FPianoPreferences::Factory(int32(Action) - int32(EAction::Preset1));
+	{
+		const int32 Index = int32(Action) - int32(EAction::Preset1);
+		const FString Name = FPianoPreferences::FactoryName(Index);
+		RememberLook(TEXT("preset ") + Name);
+		NM->Look = FPianoPreferences::Factory(Index);
 		NM->ApplyPreferences();
+		Toast(FString::Printf(TEXT("Preset %s applied"), *Name), EVisionToast::Success, Vision::Hint(TEXT("Undo"), EAction::UndoLook), TEXT("Preset"));
 		break;
-	case EAction::UndoLook: break;
+	}
+	case EAction::UndoLook:
+		if (FPlatformTime::Seconds() < UndoUntil)
+		{
+			NM->Look = LookBefore;
+			NM->ApplyPreferences();
+			UndoUntil = 0.;
+			Toast(TEXT("Undone: ") + UndoWhat, EVisionToast::Success, FString(), TEXT("Preset"));
+		}
+		else Toast(TEXT("Nothing to undo"), EVisionToast::Info, FString(), TEXT("Preset"));
+		break;
 	case EAction::Open: if (!bImporting) OnImportScoreClicked(); break;
 	case EAction::Sheets: if (!bImporting) OnSectionsClicked(); break;
 	case EAction::Record:
@@ -105,13 +184,31 @@ void UMainMenuWidget::RunAction(EAction Action)
 	case EAction::Save: if (!bImporting) OnSaveClicked(); break;
 	case EAction::Live: OnLiveModeClicked(); break;
 	case EAction::Presets: OnPresetsClicked(); break;
-	case EAction::Lighting: if (auto* Piano = GetStage()) Piano->CycleLighting(); break;
-	case EAction::Sky: if (auto* Piano = GetStage()) Piano->ToggleSky(); break;
+	case EAction::Lighting:
+		if (auto* Piano = GetStage())
+		{
+			Piano->CycleLighting();
+			Toast(TEXT("Lighting: ") + FString(APianoManager::LightingName(Piano->LightingMode())), EVisionToast::Info, FString(), TEXT("Lighting"));
+		}
+		break;
+	case EAction::Sky:
+		if (auto* Piano = GetStage())
+		{
+			Piano->ToggleSky();
+			Toast(Piano->IsSkyView() ? TEXT("Perspective sky view on") : TEXT("Perspective sky view off"), EVisionToast::Info, FString(), TEXT("Lighting"));
+		}
+		break;
 	case EAction::Settings: ToggleSettings(); break;
 	case EAction::Cinema: ToggleCinema(); break;
 	case EAction::Interpretation: OnInterpretationClicked(); break;
 	case EAction::Sound: OnSoundClicked(); break;
-	case EAction::CompareSound: CompareSound(); break;
+	case EAction::CompareSound:
+		CompareSound();
+		{
+			static const TCHAR* Sides[] = {TEXT("Hearing your sound"), TEXT("Hearing Neutral, the untouched piano"), TEXT("Hearing the original recording")};
+			Toast(Sides[FMath::Clamp(SoundSide(), 0, 2)], EVisionToast::Info, Vision::Hint(TEXT("Next"), EAction::CompareSound), TEXT("Compare"));
+		}
+		break;
 	case EAction::SwapSides:
 		NM->Interpreter.SwapSides();
 		if (IsOpen(Interpretation)) Interpretation->Refresh();
