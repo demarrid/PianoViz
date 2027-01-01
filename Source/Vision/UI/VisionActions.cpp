@@ -70,7 +70,7 @@ TArray<FActionInfo> BuildActions()
 	Add(EAction::UndoLook, TEXT("Undo the last preset or reset"), LookGroup, KeyOf(EKeys::Z, true), No, 0, Letter, EPanel::Settings);
 
 	Add(EAction::Open, TEXT("Open a file"), FilesGroup, KeyOf(EKeys::F2), KeyOf(EKeys::O, true), 0, Recording | EWhen::Reader, EPanel::None);
-	Add(EAction::Sheets, TEXT("Sheets: saved passages"), FilesGroup, KeyOf(EKeys::F3), No, 0, Recording | EWhen::Reader, EPanel::All);
+	Add(EAction::Sheets, TEXT("Score library: saved scores and passages"), FilesGroup, KeyOf(EKeys::F3), No, 0, Recording | EWhen::Reader, EPanel::All);
 	Add(EAction::Record, TEXT("Record a take, or finish it"), FilesGroup, KeyOf(EKeys::F4), No, 0, EWhen::Reader, EPanel::None);
 	Add(EAction::Save, TEXT("Save the take as MIDI and save settings"), FilesGroup, KeyOf(EKeys::S, true), No, 0, Letter, EPanel::All);
 	Add(EAction::Live, TEXT("Return to live playing"), FilesGroup, KeyOf(EKeys::BackSpace), No, 0, Recording | Letter, EPanel::None);

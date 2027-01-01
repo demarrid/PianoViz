@@ -26,7 +26,7 @@ Every key lives in one table, `Source/Vision/UI/VisionActions.cpp`. The Shortcut
 | Shift+H | Music theory with the sheet: Off, Numerals, With chords, With rhythm | While the sheet music is shown, not while recording |
 | F1 | Keyboard shortcuts | Also with a panel open |
 | F2 or Ctrl+O | Open a file | |
-| F3 | Sheets: saved passages | Also with a panel open |
+| F3 | Score library: saved scores and passages | Also with a panel open |
 | F4 | Record a take, or finish it | |
 | Ctrl+S | Save the take as MIDI and save settings | Also with a panel open |
 | F5 | Presets | Also with a panel open |

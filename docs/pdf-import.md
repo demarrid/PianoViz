@@ -33,11 +33,15 @@ Dense passages, octave signs and scanned markings can still be misread. Playback
 
 Mark off one piece or passage of a score and open it like a score of its own. Audiveris reads only the pages of that section. Clock reads the whole file once, and then every section opens quickly.
 
-1. Click **Import score** and pick the PDF. A PDF with more than 12 pages, or one that already has sheets, opens in the **Sheets** panel. Use **Sheets → Open file** for anything else.
+1. Click **Import score** and pick the PDF. A PDF with more than 12 pages, or one that already has sheets, opens in the section editor. Use **Library → Add score file** for anything else.
 2. Click the first page of the piece, then the last. *Feux follets* is pages 29 to 39 of a 116-page S.139, for example.
 3. If a piece shares its first or last page with another, drag the line on the large page. The cut falls between systems.
 4. Type a name and click **Save and open**. **Save** keeps the panel open to mark the next piece. **Whole score** imports everything.
 
 For MIDI and MusicXML files, enter the first and last bar, or move playback to the place and click **Use playback position**. The tempo, dynamics, key and pedal in force at the cut carry over.
 
-Saved sheets are listed in the panel. Each one refers to the original file, so keep that file where it is. The list is in `Saved/VirtualSheets.json`. Whole imports and sheets share the pages already read.
+Open **Library** (F3) to browse saved scores directly. Search by title, filename, format or folder, filter by PDF/MIDI/MusicXML or missing source files, and sort alphabetically or newest first. Select a score to open it, edit its section, move it to a virtual folder, or remove only the saved library reference.
+
+Create folders from the left column (use a slash for nested folders); when a folder is selected, new folders are created inside it. Rename the selected folder from the same field, or remove it when it and its subfolders are empty. Folder selection includes subfolders; choose **All sheets** to search across the whole library. Older saved sheets appear under **Unfiled**.
+
+To save a whole file in the library, open **Add score file** and leave the section range empty, or clear the range, then choose **Save** or **Save and open**. Each saved item refers to the original file, so keep that file where it is. Folders organize library references only and do not move source files. The list is in `Saved/VirtualSheets.json`. Whole imports and sheets share the pages already read.
