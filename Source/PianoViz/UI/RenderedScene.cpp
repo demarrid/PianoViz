@@ -4,6 +4,7 @@
 #include "Async/Async.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "RHITypes.h"
 #include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
@@ -108,7 +109,7 @@ struct FRecitalScene
 
 void USheetMusicWidget::UpdateScene(const UNoteManagerSubsystem& Notes)
 {
-	const int32 Index = Notes.InRenderedScene() ? Notes.Look.Scene : 0;
+	const int32 Index = Notes.InRenderedScene() ? Notes.Look.Scene : Notes.bCinema ? Notes.Look.Room : 0;
 	if (Index != SceneIndex)
 	{
 		SceneIndex = Index;
@@ -125,13 +126,17 @@ void USheetMusicWidget::UpdateScene(const UNoteManagerSubsystem& Notes)
 			AsyncTask(ENamedThreads::GameThread, [Weak,Index,Data,Loaded]()
 			{
 				auto* Page = Weak.Get();
-				if (!Page || Page->SceneIndex != Index) return;
+				if (!Page || Page->SceneIndex != Index || !FSlateApplication::IsInitialized()) return;
 				UTexture2D* Image = Loaded ? UTexture2D::CreateTransient(Data->Width, Data->Height,
 					PF_B8G8R8A8, NAME_None, MakeArrayView(Data->Rest)) : nullptr;
 				if (!Image)
 				{
 					UE_LOG(LogTemp, Warning, TEXT("Could not load recital scene %d"), Index);
-					if (auto* NM = Page->GetNoteManager(); NM && NM->Look.Scene == Index) NM->Look.Scene = 0;
+					if (auto* NM = Page->GetNoteManager())
+					{
+						if (NM->Look.Scene == Index) NM->Look.Scene = 0;
+						if (NM->Look.Room == Index) NM->Look.Room = 0;
+					}
 					return;
 				}
 				Image->SRGB = true;
@@ -140,6 +145,7 @@ void USheetMusicWidget::UpdateScene(const UNoteManagerSubsystem& Notes)
 				Page->Backdrop.SetResourceObject(Image);
 				Page->Backdrop.DrawAs = ESlateBrushDrawType::Image;
 				Page->Scene = Data;
+				Page->SceneSince = FSlateApplication::Get().GetCurrentTime();
 			});
 		});
 	}
@@ -147,14 +153,14 @@ void USheetMusicWidget::UpdateScene(const UNoteManagerSubsystem& Notes)
 }
 
 int32 USheetMusicWidget::PaintScene(const UNoteManagerSubsystem& Notes, const FGeometry& Geometry,
-	FSlateWindowElementList& Out, int32 Layer) const
+	FSlateWindowElementList& Out, int32 Layer, float Alpha, float Light, bool bFill) const
 {
 	static const FSlateColorBrush Black(FLinearColor::Black);
-	FSlateDrawElement::MakeBox(Out, ++Layer, Geometry.ToPaintGeometry(), &Black);
+	if (!bFill) FSlateDrawElement::MakeBox(Out, ++Layer, Geometry.ToPaintGeometry(), &Black);
 	if (!Scene) return Layer;
 	const FVector2f Size = Geometry.GetLocalSize();
 	const FVector2f Frame(16,9);
-	const FVector2f Fit = Frame * FMath::Min(Size.X/16.f, Size.Y/9.f);
+	const FVector2f Fit = Frame * (bFill ? FMath::Max(Size.X/16.f, Size.Y/9.f) : FMath::Min(Size.X/16.f, Size.Y/9.f));
 	// A closed Catmull-Rom path in image space. The performance clock makes
 	// pause, scrubbing and loops deterministic. All pitches stay in frame.
 	FVector3f Pose(0.5f,0.5f,1.f);
@@ -179,7 +185,8 @@ int32 USheetMusicWidget::PaintScene(const UNoteManagerSubsystem& Notes, const FG
 	const FVector2f Offset(FMath::Clamp(At.X,Margin.X+Fit.X-Extent.X,Margin.X),
 		FMath::Clamp(At.Y,Margin.Y+Fit.Y-Extent.Y,Margin.Y));
 	Out.PushClip(FSlateClippingZone(Geometry.ToPaintGeometry(Fit,FSlateLayoutTransform(Margin))));
-	FSlateDrawElement::MakeBox(Out, ++Layer, Geometry.ToPaintGeometry(Extent,FSlateLayoutTransform(Offset)), &Backdrop);
+	FSlateDrawElement::MakeBox(Out, ++Layer, Geometry.ToPaintGeometry(Extent,FSlateLayoutTransform(Offset)), &Backdrop,
+		ESlateDrawEffect::None, FLinearColor(Light, Light, Light, Alpha));
 	Out.PopClip();
 	return Layer;
 }

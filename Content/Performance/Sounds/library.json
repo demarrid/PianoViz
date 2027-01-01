@@ -1,0 +1,6 @@
+{
+ "name": "Library",
+ "note": "A grand on the short stick in a tall room full of books",
+ "order": 13,
+ "sound": "1 age=0.08 lid=0.36 room=0.34 tone=-0.55 warmth=0.25 distance=3.4 trim=0.30"
+}

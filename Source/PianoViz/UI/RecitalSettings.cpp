@@ -28,18 +28,20 @@ static TSharedRef<SWidget> Switch(FTest Read, FAction Click)
 {
 	static const FSlateRoundedBoxBrush Pill(FLinearColor::White, FVector4(13,3,13,3));
 	static const FSlateRoundedBoxBrush Dot(FLinearColor::White, FVector4(10,2,10,2));
-	return SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false)
+	const auto Slide = MakeShared<FGlide>(), Tint = MakeShared<FGlide>();
+	const auto Left = [Read, Slide]() { return FMath::Max(.001f, Slide->To(Read() ? 1.f : 0.f, 18.f)); };
+	return SNew(SLiveButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false)
 		.ContentPadding(1.f).OnClicked_Lambda([Click](){ Click(); return FReply::Handled(); })
 		[
 			SNew(SBox).WidthOverride(52).HeightOverride(26)
 			[
 				SNew(SBorder).BorderImage(&Pill).Padding(3.f)
-				.BorderBackgroundColor_Lambda([Read](){ return Read() ? Brass : Line; })
+				.BorderBackgroundColor_Lambda([Read,Tint](){ return FMath::Lerp(Line, Brass, Tint->To(Read() ? 1.f : 0.f)); })
 				[
 					SNew(SHorizontalBox)
-					+SHorizontalBox::Slot().FillWidth(1)[SNew(SBox).Visibility_Lambda([Read](){return Read() ? EVisibility::Visible : EVisibility::Collapsed;})]
+					+SHorizontalBox::Slot().FillWidth(TAttribute<float>::CreateLambda(Left))[SNew(SBox)]
 					+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(20)[SNew(SBorder).BorderImage(&Dot).BorderBackgroundColor(Ink)]]
-					+SHorizontalBox::Slot().FillWidth(1)[SNew(SBox).Visibility_Lambda([Read](){return Read() ? EVisibility::Collapsed : EVisibility::Visible;})]
+					+SHorizontalBox::Slot().FillWidth(TAttribute<float>::CreateLambda([Slide]() { return FMath::Max(.001f, 1.f - Slide->Value); }))[SNew(SBox)]
 				]
 			]
 		];
@@ -114,9 +116,9 @@ void URecitalSettings::Refresh()
 		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9")};
 	const TCHAR* Help[] = {
 		TEXT("Shape the ribbons and choose how notes move across the stage."),
-		TEXT("In the cinematic score view, notes appear as they sound."),
+		TEXT("The strip above the keyboard and the cinematic score view each show the notes in their own way."),
 		TEXT("Mark a passage with [ and ] or repeat the entire piece with R."),
-		TEXT("Choose a piano scene for live keys or playback, or follow the score with a video."),
+		TEXT("Watch a rendered piano, or the score in front of a room, a video or a recording of your own."),
 		TEXT("Choose a starting point or save your own. Use 1 to 6 while playing."),
 		TEXT("Label the keys and ribbons independently. Fit follows the range of the current piece."),
 		TEXT("Tune the light cast by the notes and the spark at each strike."),
@@ -164,17 +166,26 @@ void URecitalSettings::Refresh()
 	auto Body = SNew(SVerticalBox);
 	Content->AddSlot().FillHeight(1).Padding(0,12,0,0)[SNew(SScrollBox)
 		+SScrollBox::Slot().Padding(0,0,12,3)[Body]];
-	auto Row = [Body](const TCHAR* Caption,TSharedRef<SWidget> Control)
+	// Rows of a page that was just opened come in one after another.
+	const bool bArrive = ShownPage != Page;
+	ShownPage = Page;
+	auto Order = MakeShared<int32>(0);
+	const auto Enter = [bArrive, Order](TSharedRef<SWidget> Widget) -> TSharedRef<SWidget>
 	{
-		Body->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(58)
+		if (!bArrive || *Order > 14) return Widget;
+		return SNew(SArrive).Delay(.018f * (*Order)++)[Widget];
+	};
+	auto Row = [Body, Enter](const TCHAR* Caption,TSharedRef<SWidget> Control)
+	{
+		Body->AddSlot().AutoHeight()[Enter(SNew(SBox).HeightOverride(58)
 			[SNew(SHorizontalBox)
 				+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(Caption)]
-				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Control]]];
+				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Control]])];
 		Body->AddSlot().AutoHeight()[Rule()];
 	};
-	auto Hint = [Body](const TCHAR* Info)
+	auto Hint = [Body, Enter](const TCHAR* Info)
 	{
-		Body->AddSlot().AutoHeight().Padding(0,13)[TextLabel(Info,11,Mist)];
+		Body->AddSlot().AutoHeight().Padding(0,13)[Enter(SNew(STextBlock).Font(Recital::UI(11)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(Info)))];
 	};
 	auto Toggle = [Row, Apply](const TCHAR* Caption, bool& Value)
 	{
@@ -190,6 +201,25 @@ void URecitalSettings::Refresh()
 			++I;
 		}
 		return List;
+	};
+
+	// What the score view draws. It is the same for the page about notation and the one about cinema.
+	const auto Score = [&]()
+	{
+		const auto Heading = [&](const TCHAR* Name) { Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(Name,20,Brass))]; };
+		Heading(TEXT("Cinematic score view"));
+		Row(TEXT("Notes     M"), Choices({TEXT("Appear when played"), TEXT("Faded, then lit"), TEXT("Always shown")},
+			[&Look](){return Look.ScoreNotes;}, [&Look,Apply](int32 I){Look.ScoreNotes = I; Apply();}));
+		Row(TEXT("Moving position line     N"), Switch([&Look](){return Look.bScoreLine;}, [&Look,Apply](){Look.bScoreLine = !Look.bScoreLine; Apply();}));
+		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
+		Toggle(TEXT("Show piece title"), Look.bTitle);
+		Heading(TEXT("Light on the page"));
+		Row(TEXT("Attack glow"), Slider(Look.NoteGlow,0,2,.05f,100,TEXT("%"),Apply));
+		Row(TEXT("Faded note strength"), Slider(Look.FadedInk,.08f,.7f,.02f,100,TEXT("%"),Apply));
+		Toggle(TEXT("Full glow on very loud attacks"), Look.bFullGlow);
+		Row(TEXT("Full glow strength"), Slider(Look.FullGlow,.2f,2,.05f,100,TEXT("%"),Apply));
+		Row(TEXT("Full glow from velocity"), Slider(Look.FullGlowFrom,40,126,1,1,TEXT(""),Apply));
+		Hint(TEXT("Louder attacks glow wider and brighter. Full glow lights the staves, signs and title together. Lower its velocity if the piece never gets there."));
 	};
 
 	if (Page == 0)
@@ -238,13 +268,13 @@ void URecitalSettings::Refresh()
 	else if (Page == 1)
 	{
 		Toggle(TEXT("Show score     N"), Look.bSheet);
-		Row(TEXT("Notation     M"), Choices({TEXT("Follow line"), TEXT("Reveal on strike")},
-			[&Look](){return int32(Look.bReveal);}, [&Look,Apply](int32 I){Look.bReveal = I == 1; Apply();}));
+		Row(TEXT("Notation     M"), Choices({TEXT("Follow line"), TEXT("Reveal on strike"), TEXT("Faded, then lit")},
+			[&Look](){return !Look.bReveal ? 0 : Look.bFaded ? 2 : 1;}, [&Look,Apply](int32 I){Look.bReveal = I > 0; Look.bFaded = I == 2; Apply();}));
 		Row(TEXT("Paper"), Choices({TEXT("Parchment"), TEXT("Midnight")},
 			[&Look](){return int32(Look.bDarkSheet);}, [&Look,Apply](int32 I){Look.bDarkSheet = I == 1; Apply();}));
 		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Highlight sounding notes"), Look.bHighlight);
-		Toggle(TEXT("Show piece title in cinema"), Look.bTitle);
+		Score();
 	}
 	else if (Page == 2)
 	{
@@ -281,6 +311,7 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Spark brightness"),Slider(Look.SparkLevel,.1f,2,.05f,100,TEXT("%"),Apply));
 		Row(TEXT("Spark fade"),Slider(Look.SparkTail,.1f,2,.05f,1000,TEXT(" ms"),Apply));
 		Toggle(TEXT("Reflected light"), Look.bBounce);
+		Row(TEXT("Animated controls"), Switch([NM](){return NM->Studio.bMotion;},[NM](){NM->Studio.bMotion=!NM->Studio.bMotion; NM->QueueSave();}));
 		for (TActorIterator<APianoManager> It(GetWorld()); It; ++It)
 		{
 			TWeakObjectPtr<APianoManager> Stage(*It);
@@ -331,14 +362,16 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Scene camera"), Choices({TEXT("Fixed"), TEXT("Slow pan and zoom")},
 			[NM](){return int32(NM->Look.bSceneMotion);},
 			[NM](int32 I){NM->Look.bSceneMotion = I!=0; NM->QueueSave();}));
-		Row(TEXT("Sheet music and optional video"), Button(TEXT("Score view"), [Select](){Select(0);},
+		Row(TEXT("Sheet music with a background"), Button(TEXT("Score view"), [Select](){Select(0);},
 			[NM](){return NM->Look.Scene==0;}));
-		auto Pick = Button(TEXT("Background"), [HUD](){HUD->ChooseMedia(false);});
+		Row(TEXT("Behind the score"), Choices({TEXT("Dark stage / video"), TEXT("Stage"), TEXT("Home"), TEXT("Upright"), TEXT("Library")},
+			[NM](){return NM->Look.Room;}, [NM,Select](int32 I){NM->Look.Room = I; Select(0);}));
+		auto Pick = Button(TEXT("Video or audio"), [HUD](){HUD->ChooseMedia(false);});
 		Pick->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return !NM->IsRecording() && !NM->bMatching;}));
 		auto Match = Button(TEXT("Match performance"), [HUD](){HUD->ChooseMedia(true);});
 		Match->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return NM->HasPerformance() && !NM->bMatching && !NM->IsRecording();}));
 		auto Clear = Button(TEXT("Clear"), [HUD](){HUD->RemoveMedia();});
-		Clear->SetToolTipText(FText::FromString(TEXT("Remove video, restore the original timing and unlock Straight / ML.")));
+		Clear->SetToolTipText(FText::FromString(TEXT("Remove video and audio, restore the original timing and unlock Straight / ML.")));
 		Clear->SetEnabled(TAttribute<bool>::CreateLambda([HUD,NM](){return !NM->IsRecording() && (HUD->HasMedia() || NM->IsMatched() || NM->bMatching);}));
 		Row(TEXT("Local media"), SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth()[Pick]
@@ -348,17 +381,16 @@ void URecitalSettings::Refresh()
 			[SNew(STextBlock).Font(Font(12,true)).AutoWrapText(true).ColorAndOpacity(Jade).Text_Lambda([HUD,NM]()
 			{
 				if (!HUD->MediaStatus.IsEmpty()) return FText::FromString(HUD->MediaStatus);
-				if (NM->Look.Scene) return FText::FromString(TEXT("Play live or press Space for playback. Score view restores notation and video."));
-				return FText::FromString(NM->HasPerformance() ? TEXT("Choose the same piece as a video or audio file to match its timing.") :
-					TEXT("Import a score first to match a performance. Backgrounds can be silent."));
+				if (NM->Look.Scene) return FText::FromString(TEXT("Play live or press Space for playback. Score view restores notation and its background."));
+				return FText::FromString(NM->HasPerformance() ? TEXT("A file is heard instead of the piano. Use Match performance for a recording of this piece, so that the notes follow it.") :
+					TEXT("A file is heard instead of the piano. Import a score first to match a performance."));
 			})]];
-		Row(TEXT("Play video audio with piano"), Switch([HUD](){ return HUD->bVideoAudio; },
-			[HUD](){ HUD->bVideoAudio = !HUD->bVideoAudio; }));
-		Row(TEXT("Film brightness"), Slider(Look.VideoLight,.05f,.9f,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Video offset"), Slider(HUD->VideoOffset,-2,2,.01f,1000,TEXT(" ms"),{}));
-		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
-		Toggle(TEXT("Show piece title"), Look.bTitle);
+		Row(TEXT("Sound with a file"), Choices({TEXT("File only"), TEXT("File and piano"), TEXT("Piano only")},
+			[HUD](){return HUD->MediaMix;}, [HUD](int32 I){HUD->MediaMix = I;}));
+		Row(TEXT("Background brightness"), Slider(Look.VideoLight,.05f,.9f,.05f,100,TEXT("%"),Apply));
+		Row(TEXT("Media offset"), Slider(HUD->VideoOffset,-2,2,.01f,1000,TEXT(" ms"),{}));
 		Row(TEXT("Hide controls after"),Slider(Look.HideDelay,1,10,.5f,1000,TEXT(" ms"),Apply));
+		Score();
 	}
 	else if (Page==4)
 	{
@@ -431,7 +463,8 @@ void URecitalSettings::Refresh()
 			{TEXT("F6   /   F7"),TEXT("Lighting / sky")},{TEXT("F8   /   F9"),TEXT("Settings / cinema")},
 			{TEXT("P"),TEXT("Wait for notes")},{TEXT("Esc"),TEXT("Close panel / cinema")},
 			{TEXT("I   /   C"),TEXT("Interpretation / compare")},{TEXT("PgUp   /   PgDn"),TEXT("Previous / next piece")},
-			{TEXT("N   /   M"),TEXT("Sheet / reveal")},{TEXT("Z   /   X"),TEXT("Octave down / up")}});
+			{TEXT("V   /   Q"),TEXT("Sound / compare with Neutral")},
+			{TEXT("N   /   M"),TEXT("Sheet or line / note display")},{TEXT("Z   /   X"),TEXT("Octave down / up")}});
 		Group(TEXT("Computer piano"),{{TEXT("A S D F G H J K L"),TEXT("White keys")},{TEXT("W E T Y U O"),TEXT("Black keys")}});
 	}
 

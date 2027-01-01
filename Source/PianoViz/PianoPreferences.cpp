@@ -11,6 +11,12 @@ void FPianoPreferences::Validate()
 	Speed = FMath::Clamp(Speed, 100.f, 500.f);
 	SheetScale = FMath::Clamp(SheetScale, .65f, 1.35f);
 	Scene = FMath::Clamp(Scene,0,4);
+	Room = FMath::Clamp(Room,0,4);
+	ScoreNotes = FMath::Clamp(ScoreNotes,0,2);
+	FadedInk = FMath::Clamp(FadedInk,.08f,.7f);
+	NoteGlow = FMath::Clamp(NoteGlow,0.f,2.f);
+	FullGlow = FMath::Clamp(FullGlow,.2f,2.f);
+	FullGlowFrom = FMath::Clamp(FullGlowFrom,40.f,126.f);
 	VideoLight = FMath::Clamp(VideoLight, .05f, .9f);
 	Expression = FMath::Clamp(Expression, 0.f, 2.f);
 	Humanize = FMath::Clamp(Humanize, 0.f, 1.f);

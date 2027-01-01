@@ -2,20 +2,37 @@
 #include "Engine.h"
 
 using namespace juce;
-// The VST3 shell. All of the sound is in Engine.h and Patches.h.
+// The VST3 shell. All of the sound is in Engine.h, Stage.h and Patches.h.
 class Felt final : public AudioProcessor {
     felt::Engine engine;
+    std::array<AudioParameterFloat*,felt::SoundCount> knobs{};
 public:
     Felt(): AudioProcessor(BusesProperties().withOutput("Stereo",AudioChannelSet::stereo(),true)) {
         const auto contents = File::getSpecialLocation(File::currentExecutableFile).getParentDirectory().getParentDirectory();
         const auto path = contents.getChildFile("Resources/Felt.bank").getFullPathName();
         engine.loadBank(std::filesystem::path(path.toWideCharPointer()));
+        // Every number of a Sound is a parameter, so hosts can set, move and store it.
+        for(int i=0;i<felt::SoundCount;++i) {
+            const auto& p=felt::soundParams()[i];
+            addParameter(knobs[i]=new AudioParameterFloat(ParameterID(p.name,1),p.name,NormalisableRange<float>(p.low,p.high),p.neutral));
+        }
+    }
+    void hear() {
+        felt::Sound s;
+        for(int i=0;i<felt::SoundCount;++i) {
+            // A host sends parameters as 0 to 1 in single precision. What lands on Neutral is Neutral.
+            const auto& p=felt::soundParams()[i];
+            const float v=knobs[i]->get();
+            if(std::abs(v-p.neutral)>2e-6f*(p.high-p.low)) s.set(i,v);
+        }
+        engine.sound(s);
     }
     bool isBusesLayoutSupported(const BusesLayout& l) const override {return l.getMainOutputChannelSet()==AudioChannelSet::stereo();}
-    void prepareToPlay(double sr,int) override {engine.prepare(sr);}
+    void prepareToPlay(double sr,int) override {engine.prepare(sr); hear();}
     void releaseResources() override {}
     void processBlock(AudioBuffer<float>& b,MidiBuffer& events) override {
         ScopedNoDenormals guard;
+        hear();
         int at=0;
         const int n=b.getNumSamples();
         auto until=[&](int next) {
@@ -49,7 +66,15 @@ public:
     void setCurrentProgram(int) override{}
     const String getProgramName(int) override{return "Felt";}
     void changeProgramName(int,const String&) override{}
-    void getStateInformation(MemoryBlock&) override{}
-    void setStateInformation(const void*,int) override{}
+    void getStateInformation(MemoryBlock& out) override{
+        felt::Sound s;
+        for(int i=0;i<felt::SoundCount;++i) s.set(i,knobs[i]->get());
+        const auto text=s.text(); out.replaceAll(text.data(),text.size());
+    }
+    void setStateInformation(const void* data,int size) override{
+        felt::Sound s;
+        if(s.parse(std::string(static_cast<const char*>(data),size_t(size))))
+            for(int i=0;i<felt::SoundCount;++i) *knobs[i]=s[i];
+    }
 };
 AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new Felt;}

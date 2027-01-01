@@ -17,6 +17,27 @@ class URecitalSections;
 class UMediaPlayer;
 class UMediaTexture;
 
+/** A local video or sound file that goes along with the performance. */
+USTRUCT()
+struct FMediaClip
+{
+	GENERATED_BODY()
+	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> Player;
+	UPROPERTY(Transient) TObjectPtr<class UMediaSoundComponent> Sound;
+	FString Path;
+	/** It is a performance of this piece and its seconds are those of the notes. Anything else goes round. */
+	bool bMatched = false;
+	/** The sound component was started. It may call itself idle while it is silent. */
+	bool bSounding = false;
+	/** Its clock has moved since it was opened. Windows never starts a file that is told to seek before that. */
+	bool bAwake = false;
+	/** Counts what was opened, so that a conversion that comes too late is dropped. */
+	int32 Job = 0;
+	double LastSeek = -1., LastTime = -1.;
+	/** The place the player last reported and since when, to notice a file that no longer plays. */
+	double Seen = -1., SeenAt = 0.;
+};
+
 UCLASS()
 class UPianoDevicePicker : public UComboBoxString
 {
@@ -65,6 +86,13 @@ public:
 	void ToggleSettings();
 	/** Who plays in ML mode, and how. The music goes on while it is open. */
 	void ShowInterpretation(bool bShow, int32 Tab = -1);
+	/** How the piano, the room and the recording sound. */
+	void ShowSound(bool bShow);
+	/** Hear the chosen sound (0), Neutral (1) or the original recording (2) at the same place and equally loud. -1 goes to the next. */
+	void CompareSound(int32 Side = -1);
+	int32 SoundSide() const;
+	/** The recording of this music that can be compared, or empty. */
+	FString Original() const;
 	/** Play the original recording at this place in the music, with the score following it. Again to stop. */
 	void HearRecording(const FString& Id);
 	bool IsHearing(const FString& Id) const { return Hearing == Id; }
@@ -81,9 +109,11 @@ public:
 	FScoreSection Loaded;
 	int32 LoadedBars = 0, LoadedCut = 0, LoadedNumber = 1;
 	FString MediaStatus;
-	bool bVideoAudio = false;
+	/** What is heard with a video or audio file: 0 the file alone, 1 the file and the piano, 2 the piano alone. */
+	int32 MediaMix = 0;
 	float VideoOffset = 0.f;
-	bool HasMedia() const { return !MediaPath.IsEmpty(); }
+	bool HasMedia() const { return !Film.Path.IsEmpty() || !Track.Path.IsEmpty(); }
+	bool HasFilm() const { return !Film.Path.IsEmpty(); }
 	virtual void NativeTick(const FGeometry& MyGeometry, float DeltaTime) override;
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
@@ -231,6 +261,8 @@ private:
 	void OpenPage(int32 Index);
 #if !UE_BUILD_SHIPPING
 	void ProbeControls();
+	/** Chooses, changes, saves, renames and deletes sounds, and looks for them again after a restart. */
+	void ProbeSounds();
 	/** Writes every line of the sheet as the game draws it to -ProbeSheet=folder, then quits. */
 	void ProbeSheet(const FString& Folder);
 	void ProbeSwitching();
@@ -244,8 +276,17 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtPiece;
 	double SavedUntil = 0.;
 	UFUNCTION() void OnSettingsClicked();
-	void ShowMovie(const FString& Path, bool bMatched);
-	void SyncMovie(UNoteManagerSubsystem& NM);
+	/** Put a file in a clip. An empty path takes out what is there. */
+	void OpenClip(FMediaClip& Clip, const FString& Path, bool bMatched);
+	void SyncMedia(UNoteManagerSubsystem& NM);
+	/** Keep one clip with the music. True while its sound is what is heard. */
+	bool SyncClip(UNoteManagerSubsystem& NM, FMediaClip& Clip, bool bVoice);
+	static bool IsVideo(const FString& Path);
+	/** The media player knows AAC, M4A, WAV and WMA. Any other sound file is written out as WAV with FFmpeg first. */
+	static bool IsPlainSound(const FString& Path);
+	static FString Convert(const FString& Path);
+	void StartClip(FMediaClip& Clip, const FString& File);
+	FString MediaName() const;
 	void UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& Geometry);
 
 	UPROPERTY(Transient) TObjectPtr<UWidget> Header;
@@ -258,10 +299,13 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UPdfReaderCard> ReaderCard;
 	UPROPERTY(Transient) TObjectPtr<UButton> BtnSections;
 	UFUNCTION() void OnInterpretationClicked();
+	UFUNCTION() void OnSoundClicked();
 	void SyncRecording(UNoteManagerSubsystem& NM);
 	void StopHearing();
 	UPROPERTY(Transient) TObjectPtr<UButton> BtnInterpretation;
 	UPROPERTY(Transient) TObjectPtr<class URecitalInterpretation> Interpretation;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnSound;
+	UPROPERTY(Transient) TObjectPtr<class URecitalSound> SoundPanel;
 	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> Reference;
 	UPROPERTY(Transient) TObjectPtr<class UMediaSoundComponent> ReferenceSound;
 	FString Hearing;
@@ -270,16 +314,27 @@ private:
 	bool bImporting = false;
 	TSharedPtr<TAtomic<bool>> ImportCancel;
 	void PauseForPicker();
-	UPROPERTY(Transient) TObjectPtr<class UMediaSoundComponent> MovieSound;
-	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> Movie;
+	/** The picture, and a sound file that takes the place of the picture's own sound. */
+	UPROPERTY(Transient) FMediaClip Film;
+	UPROPERTY(Transient) FMediaClip Track;
 	UPROPERTY(Transient) TObjectPtr<UMediaTexture> Frames;
 	FVector2D LastMouse = FVector2D::ZeroVector;
-	double LastMotion = 0., LastSeek = -1., LastVideoTime = -1.;
-	bool bPerformanceMovie = false;
+	double LastMotion = 0.;
 	bool bCursorHidden = false;
+	/** A part of the interface that slides and fades. It is Visible from the moment it opens and stops taking clicks when it closes. */
+	struct FPart { TWeakObjectPtr<UWidget> Widget; FVector2D Away; float Shown = 0.f; bool bOpen = false; };
+	TArray<FPart> Parts;
+	void AddPart(UWidget* Widget, const FVector2D& Away, bool bOpen);
+	void SetOpen(UWidget* Widget, bool bOpen);
+	bool IsOpen(const UWidget* Widget) const;
+	void Animate(const UNoteManagerSubsystem& NM, float DeltaTime);
+	struct FLively { TWeakObjectPtr<UButton> Button; float Hover = 0.f, Press = 0.f; };
+	TArray<FLively> Lively;
+	/** The organ pipes beside the name. Each one answers to a fifth of the keyboard. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UWidget>> Pipes;
+	float PipeLevel[5] = {};
 	TWeakObjectPtr<class UGameViewportClient> SuppressedViewport;
 	void SuppressPracticeView(bool bSuppress);
-	FString MediaPath;
 	int32 MediaJob = 0;
 	/** Builds the whole HUD widget tree in C++. */
 	void BuildUI();

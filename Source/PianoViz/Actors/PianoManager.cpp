@@ -750,7 +750,12 @@ void APianoManager::PollTransportKeys(APlayerController* PC)
 	if (Pressed(EKeys::SpaceBar)) NM->TogglePlayback();
 	if (Pressed(EKeys::Up)) NM->StepTempo(1);
 	if (Pressed(EKeys::Down)) NM->StepTempo(-1);
-	if (!NM->bCinema && Pressed(EKeys::N)) { NM->Look.bSheet = !NM->Look.bSheet; NM->QueueSave(); }
+	if (Pressed(EKeys::N) && !NM->InRenderedScene())
+	{
+		bool& Shown = NM->bCinema ? NM->Look.bScoreLine : NM->Look.bSheet;
+		Shown = !Shown;
+		NM->QueueSave();
+	}
 	if (Pressed(EKeys::LeftBracket)) NM->SetLoopPoint(false);
 	if (Pressed(EKeys::RightBracket)) NM->SetLoopPoint(true);
 	if (Pressed(EKeys::R)) NM->ToggleLoop();
@@ -768,7 +773,7 @@ void APianoManager::PollTransportKeys(APlayerController* PC)
 		NM->ApplyPreferences();
 	}
 	if (Pressed(EKeys::B)) NM->SetMLPlayback(!NM->UsesML());
-	if (!NM->bCinema && Pressed(EKeys::M)) { NM->Look.bReveal = !NM->Look.bReveal; NM->QueueSave(); }
+	if (Pressed(EKeys::M) && !NM->InRenderedScene()) NM->CycleNoteView();
 	// Only playback has a timeline to move along.
 	if (NM->GetMode() != EPianoVizMode::Playback) return;
 	if (Pressed(EKeys::Left)) NM->Seek(NM->GetPosition() - 5.);

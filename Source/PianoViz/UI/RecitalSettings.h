@@ -26,6 +26,11 @@ private:
 	FString Draft;
 	int32 PendingDelete = -1;
 	bool bRestore = false;
+	/** The page last built, so that only a new one moves in. */
+	int32 ShownPage = -1;
+public:
+	void Arrive() { ShownPage = -1; }
+private:
 	TSharedRef<SWidget> PresetBrowser(class UNoteManagerSubsystem* NM);
 	void SavePreset(class UNoteManagerSubsystem* NM);
 };

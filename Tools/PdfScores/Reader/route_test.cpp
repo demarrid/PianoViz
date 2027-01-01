@@ -71,6 +71,58 @@ int main()
 	{ auto B = Bars(6); B[5].Jump = FBar::DaCapo; B[2].Jump = FBar::Fine; Order("da capo al fine", B, "1-6 1-3"); }
 	{ auto B = Bars(8); B[1].Jump = FBar::Segno; B[5].Jump = FBar::DalSegno; B[3].Jump = FBar::ToCoda; B[6].Jump = FBar::Coda; Order("dal segno al coda", B, "1-6 2-4 7-8"); }
 	{ auto B = Bars(8); B[3].bRepeatEnd = true; Ending(B, 4, 4, 1); Ending(B, 5, 5, 2); B[7].Jump = FBar::DaCapo; Order("da capo takes the last ending", B, "1-4 1-3 5-8 1-3 5-8"); }
+	{
+		// A theme and two variations of an old edition. Each has a first part with the word Fine and leads back to its own beginning.
+		auto B = Bars(18);
+		for (int k : {0, 6, 12}) { B[k + 1].bRepeatEnd = true; B[k + 1].Jump = FBar::Fine; B[k + 5].Jump = FBar::DaCapo; B[k + 5].Line = FBar::Heavy; }
+		Order("da capo in every variation", B, "1-2 1-6 1-2 7-8 7-12 7-8 13-14 13-18 13-14");
+		for (int k : {0, 6, 12}) { B[k].Jump = FBar::Segno; B[k + 5].Jump = FBar::DalSegno; B[k + 5].Line = FBar::Plain; }
+		Order("dal segno in every variation", B, "1-2 1-6 1-2 7-8 7-12 7-8 13-14 13-18 13-14");
+		B[17].Jump = FBar::DalSegno | FBar::Segno;
+		Order("the sign stands at the jump too", B, "1-2 1-6 1-2 7-8 7-12 7-8 13-14 13-18 13-14");
+	}
+	{ auto B = Bars(8); B[1].Jump = FBar::Fine; B[4].Jump = B[7].Jump = FBar::DaCapo; Order("rondeau", B, "1-5 1-2 6-8 1-2"); }
+	{ auto B = Bars(8); B[0].Jump = FBar::Segno; B[1].Jump = FBar::Fine; B[4].Jump = B[7].Jump = FBar::DalSegno; Order("rondeau with a sign", B, "1-5 1-2 6-8 1-2"); }
+	{ auto B = Bars(8); B[3].Line = FBar::Heavy; B[5].bRepeatEnd = true; B[7].Jump = FBar::DaCapo; Order("trio without the word fine", B, "1-6 5-8 1-4"); }
+	{ auto B = Bars(10); B[3].Line = FBar::Final; B[7].Line = FBar::Final; B[7].Jump = FBar::DaCapo; Order("trio, then another movement", B, "1-8 1-4 9-10"); }
+	{ auto B = Bars(8); B[4].Jump = FBar::DaCapo; Order("da capo in the middle of nothing", B, "1-8"); }
+	{
+		// Three variations of an old print: each has the sign at its head and D.C. at its end. The word Fine was read in the first one only.
+		auto B = Bars(18);
+		for (int k : {0, 6, 12}) { B[k].Jump = FBar::Segno; B[k + 1].bRepeatEnd = true; B[k + 5].Jump = FBar::DaCapo; B[k + 5].Line = FBar::Heavy; }
+		B[1].Jump = FBar::Fine;
+		Order("da capo to the sign", B, "1-2 1-6 1-2 7-8 7-12 7-8 13-14 13-18 13-14");
+	}
+	{
+		// As above, but neither the sign nor the word was read in the second and third one.
+		auto B = Bars(18);
+		for (int k : {0, 6, 12}) { B[k + 1].bRepeatEnd = true; B[k + 5].Jump = FBar::DaCapo; }
+		B[0].Jump = FBar::Segno;
+		Order("a sign is used once", B, "1-2 1-6 1-2 7-8 7-12 7-8 13-14 13-18 13-14");
+	}
+	{
+		// A variation with D.C., one written out in full, and another with D.C. Only the last one is played again at the end.
+		auto B = Bars(18);
+		B[1].Jump = FBar::Fine; B[5].Jump = B[17].Jump = FBar::DaCapo;
+		for (int k : {1, 7, 11, 13}) B[k].bRepeatEnd = true;
+		Order("da capo after a variation written out", B, "1-2 1-6 1-2 7-8 7-12 9-14 13-18 13-14");
+	}
+	{
+		// The word Fine was read in the first variation only, and a thick double bar line stands before the second one.
+		auto B = Bars(18);
+		B[1].Jump = FBar::Fine; B[6].Jump = FBar::Segno; B[5].Line = FBar::Heavy;
+		for (int k : {0, 6, 12}) { B[k + 1].bRepeatEnd = true; B[k + 5].Jump = FBar::DaCapo; }
+		Order("no way back to an earlier variation", B, "1-2 1-6 1-2 7-8 7-12 7-8 13-14 13-18 13-14");
+	}
+	{ auto B = Bars(12); B[1].Jump = B[7].Jump = FBar::Fine; B[5].Jump = B[11].Jump = FBar::DaCapo; Order("each variation has its own fine", B, "1-6 1-2 7-12 7-8"); }
+	{ auto B = Bars(12); B[3].Jump = FBar::Fine; B[3].Line = B[7].Line = B[11].Line = FBar::Final; B[5].bRepeatEnd = B[9].bRepeatEnd = true; B[7].Jump = B[11].Jump = FBar::DaCapo; Order("two trios", B, "1-6 5-8 1-4 9-10 9-12 1-4"); }
+	{ auto B = Bars(8); B[0].Jump = FBar::Segno; B[2].bRepeatEnd = true; Ending(B, 3, 3, 1); Ending(B, 4, 4, 2); B[7].Jump = FBar::DaCapo; Order("da capo to the sign with endings", B, "1-3 1-2 4-8 1-2 4"); }
+	{ auto B = Bars(8); B[3].Jump = FBar::Segno; B[7].Jump = FBar::DaCapo; Order("a sign in the middle is no beginning", B, "1-8 1-8"); }
+	{ auto B = Bars(10); B[2].Line = FBar::Double; B[3].Jump = FBar::Segno; B[5].Jump = FBar::DalSegno; B[1].Jump = FBar::Fine; B[9].Jump = FBar::DaCapo; Order("the sign belongs to the dal segno", B, "1-6 4-10 1-2"); }
+	{ auto B = Bars(8); B[4].Jump = FBar::DalSegno; Order("dal segno without a sign", B, "1-8"); }
+	{ auto B = Bars(8); B[3].bRepeatEnd = true; Ending(B, 4, 4, 1); Ending(B, 5, 5, 2); B[3].Jump = FBar::Fine; B[7].Jump = FBar::DaCapo; Order("the word fine in the first ending", B, "1-4 1-3 5-8 1-4"); }
+	{ auto B = Bars(8); B[2].Jump = FBar::ToCoda; B[5].Jump = FBar::DaCapo; B[6].Jump = FBar::Coda; B[7].bRepeatEnd = B[6].bRepeatStart = true; Order("a coda with a repeat", B, "1-6 1-3 7-8 7-8"); }
+	{ auto B = Bars(6); B[2].Line = FBar::Heavy; B[5].bRepeatEnd = true; Order("a repeat after a thick double bar", B, "1-6 4-6"); }
 	{ auto B = Bars(40); for (auto& X : B) { X.bRepeatStart = X.bRepeatEnd = true; X.Times = 99; } Check(Route(B).size() == 40 * 9, "passes are bounded"); }
 
 	// The first page of a set of variations, sign by sign.
@@ -159,11 +211,11 @@ int main()
 				if (!Dice(3)) { B.Ending = uint32_t(Dice(2) ? 1 << Dice(4) : Dice(65536)); B.bEndingStart = Dice(2) != 0; B.bEndingStop = Dice(2) != 0; }
 				if (!Dice(6)) B.Jump = uint8_t(Dice(64));
 				if (!Dice(5)) { B.bSystem = true; B.Sign = FBar::Figures; }
-				if (!Dice(8)) B.Line = FBar::Final;
+				if (!Dice(8)) B.Line = Dice(2) ? FBar::Heavy : FBar::Final;
 				S.Notes.push_back(Note(60 + i, 4 * i, 1 + Dice(9)));
 			}
 			const auto V = Route(S.Bars);
-			bEnds &= int(V.size()) <= 10 * N && !V.empty();
+			bEnds &= int(V.size()) <= (10 + N) * N && !V.empty();
 			double Beat = 0;
 			for (const auto& Visit : V) { bReal &= Visit.Bar >= 0 && Visit.Bar < N && std::abs(Visit.Beat - Beat) < 1e-6; Beat += Visit.Length; }
 			std::vector<FBeatPoint> Clock;

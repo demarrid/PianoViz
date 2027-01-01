@@ -1,0 +1,6 @@
+{
+ "name": "Old broadcast",
+ "note": "One microphone, a radio line and a tired piano",
+ "order": 18,
+ "sound": "1 age=0.35 room=0.42 distance=3.5 era=0.67 trim=-0.46"
+}

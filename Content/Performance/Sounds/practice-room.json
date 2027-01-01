@@ -1,0 +1,6 @@
+{
+ "name": "Practice room",
+ "note": "A small dry room and a worn grand, close by",
+ "order": 10,
+ "sound": "1 age=0.35 lid=0.33 room=0.08 distance=1.6 trim=-1.09"
+}

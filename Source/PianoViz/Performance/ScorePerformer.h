@@ -49,7 +49,7 @@ struct FBar
 	int BeatType = 4;
 	int Fifths = 0;
 	double Meter = 0;
-	enum ELine : uint8_t { Plain, Double, Final, Dashed, Dotted, None };
+	enum ELine : uint8_t { Plain, Double, Final, Dashed, Dotted, None, Heavy };   // Heavy: two thick strokes, as old editions close a section
 	bool bRepeatStart = false, bRepeatEnd = false;
 	int Times = 2;                                  // passes asked for by a repeat end. 1 never goes back
 	uint32_t Ending = 0;                            // bit k: played on pass k + 1. 0 is always played

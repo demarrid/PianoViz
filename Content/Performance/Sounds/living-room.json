@@ -1,0 +1,6 @@
+{
+ "name": "Living room",
+ "note": "A grand with its lid closed among carpets and curtains",
+ "order": 11,
+ "sound": "1 age=0.15 lid=0.04 room=0.22 tone=-0.45 distance=2.6 trim=-0.50"
+}

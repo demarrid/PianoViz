@@ -27,6 +27,19 @@ struct FPianoPreferences
 	// Zero keeps the score and optional film. 1..4 select a rendered piano.
 	UPROPERTY() int32 Scene = 0;
 	UPROPERTY() bool bSceneMotion = false;
+	// Behind the score view: zero is the dark stage or a video, 1..4 one of the rendered rooms.
+	UPROPERTY() int32 Room = 0;
+	// Notes of the score view: 0 appear on their attack, 1 wait faded and light up, 2 are always there.
+	UPROPERTY() int32 ScoreNotes = 0;
+	UPROPERTY() bool bScoreLine = false;
+	// The strip above the keyboard shows waiting notes faded instead of hiding them. Only with bReveal.
+	UPROPERTY() bool bFaded = false;
+	UPROPERTY() float FadedInk = .26f;
+	// Light around a struck note, and around everything on the page when the attack is very loud.
+	UPROPERTY() float NoteGlow = 1.f;
+	UPROPERTY() bool bFullGlow = false;
+	UPROPERTY() float FullGlow = 1.f;
+	UPROPERTY() float FullGlowFrom = 100.f;
 	UPROPERTY() float VideoLight = .35f;
 	UPROPERTY() bool bLead = true;
 	UPROPERTY() float Expression = 1.f;
@@ -84,6 +97,8 @@ struct FPianoStudio
 	UPROPERTY() FString Input;
 	UPROPERTY() float LiveTempo = 0.f;
 	UPROPERTY() float Rate = 1.f;
+	/** Panels, buttons and pages move instead of switching. */
+	UPROPERTY() bool bMotion = true;
 
 	static FString Directory();
 	bool Save() const;

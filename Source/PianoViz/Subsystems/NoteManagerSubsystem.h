@@ -6,6 +6,7 @@
 #include "Performance/PlaybackPlan.h"
 #include "Performance/PreparedPlayback.h"
 #include "Performance/Interpreter.h"
+#include "Performance/PianoSounds.h"
 #include "RollClock.h"
 #include "PianoPreferences.h"
 #include "Performance/PerformanceMatch.h"
@@ -187,6 +188,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "PianoViz")
 	bool IsPlayingBack() const { return bIsPlayingBack; }
+	bool HasFinished() const { return bFinished; }
+
+	/** The sound of a video or audio file takes the place of the instrument. Live playing still sounds. */
+	void SetMediaSound(bool bMedia);
+	bool HasMediaSound() const { return bMediaSound; }
+	/** Bring the picture to the media by so many seconds of music, a little every frame. */
+	void FollowMedia(double Error, double DeltaTime);
 
 	/** Affects file and take playback only. Live input always goes directly to Felt. */
 	bool UsesML() const { return bUseML; }
@@ -194,6 +202,8 @@ public:
 
 	/** Who plays in ML mode, and how. A change of its settings is heard at the next beat without stopping. */
 	FInterpreter Interpreter;
+	/** How the piano sounds, in every mode. It never changes a note, its time, its strength or the pedal. */
+	FPianoSounds Sounds;
 	/** The file that the next score comes from, so that its pieces, markings and recordings can be found. */
 	void SetSource(const FString& Path, int32 FirstPage, int32 Cut, bool bClock);
 	/** Perform again with the current settings, away from the game thread. */
@@ -239,8 +249,16 @@ public:
 	// -----------------------------------------------------------------------
 
 	bool ShowSheet() const { return bCinema || Look.bSheet; }
-	/** Show each note when it is played instead of a moving line. */
-	bool RevealNotes() const { return bCinema || Look.bReveal; }
+	enum ENoteView { Hidden, Faded, Printed };
+	/** What the notes that are not sounding look like. */
+	int32 NoteView() const { return bCinema ? Look.ScoreNotes : !Look.bReveal ? Printed : Look.bFaded ? Faded : Hidden; }
+	/** A line crosses the page at the present beat. */
+	bool ShowLine() const { return bCinema ? Look.bScoreLine : !Look.bReveal; }
+	/** The next way to show the notes, in the view that is open. */
+	void CycleNoteView();
+	/** How strongly a very loud attack still lights the whole page, 0 to 1. */
+	float GetSurge() const;
+	int32 GetSheetVelocity(int32 Index) const { return SheetSpan(Index).Velocity; }
 
 	const std::vector<Performer::FSheetNote>& GetSheet() const { return PerformedSheet ? PerformedSheet->Notes : Page.Written.Sheet; }
 	const std::vector<Performer::FBar>& GetBars() const { return Page.Written.Bars; }
@@ -407,9 +425,11 @@ private:
 	int32 PreparingFor = 0, Generation = 0;
 	bool bAskAgain = false;
 	double AskedAt = 0., JoinMargin = .12;
-	bool bFollowing = false, bFollowSeek = false;
+	bool bFollowing = false, bFollowSeek = false, bMediaSound = false;
 	TMap<int32, int32> Tone;
 	void SendTone();
+	void TellSound();
+	bool bToneOpen = true;
 	bool bSourceClock = false;
 	int32 SourcePage = 0, SourceCut = 0;
 	FString SourcePath;

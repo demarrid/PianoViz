@@ -26,7 +26,7 @@ using Performer::FEvent;
 
 namespace
 {
-constexpr double Eps = 4e-3;
+constexpr double Hair = 4e-3;
 constexpr int Steps = 24;                 // of the tempo curve per quarter note
 constexpr double Pi = 3.14159265358979;
 
@@ -270,7 +270,7 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 	std::vector<FRegion> Regions = Given;
 	if (Regions.empty()) Regions.push_back({});
 	for (auto& R : Regions) R.Style.Tidy();
-	const auto RegionAt = [&](double Beat) { for (size_t i = Regions.size(); i-- > 0;) if (Beat > Regions[i].Start - Eps && Beat < Regions[i].End - Eps) return int(i); return 0; };
+	const auto RegionAt = [&](double Beat) { for (size_t i = Regions.size(); i-- > 0;) if (Beat > Regions[i].Start - Hair && Beat < Regions[i].End - Hair) return int(i); return 0; };
 	std::vector<int> Where(Count);
 	for (int e = 0; e < Count; ++e) Where[e] = RegionAt(Events[e].Beat);
 	const auto Knob = [&](int e, EKnob K) { return Regions[Where[e]].Style.V[K]; };
@@ -401,7 +401,7 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 		{
 			const int e = EventAt[i];
 			const double B = (i + .5) / Steps;
-			const double X = B < P.Peak ? (P.Peak - B) / std::max(Eps, P.Peak - P.Start) : (B - P.Peak) / std::max(Eps, P.End - P.Peak);
+			const double X = B < P.Peak ? (P.Peak - B) / std::max(Hair, P.Peak - P.Start) : (B - P.Peak) / std::max(Hair, P.End - P.Peak);
 			const double Rule = bModel ? std::max(.35, 1. - .65 * Part(e, Learned)) : 1.;
 			Curve[i] += Rule * Free(e, Rubato) * std::pow(2., Knob(e, RubatoScale) / 100.) * .11 * Size * (X * X - .34) * (.6 + .4 * Part(e, Structure));
 			// Forward motion leans on the way up. What it gains is given back after the high point.
@@ -449,7 +449,7 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 	for (const auto& R : A.Text.Score.Ramps)
 		for (int i = Cell(R.Start); i < Cell(R.End); ++i)
 		{
-			const double X = ((i + .5) / Steps - R.Start) / std::max(Eps, R.End - R.Start), V = -std::log(R.Ratio) * X * Part(EventAt[i], Markings);
+			const double X = ((i + .5) / Steps - R.Start) / std::max(Hair, R.End - R.Start), V = -std::log(R.Ratio) * X * Part(EventAt[i], Markings);
 			if (std::abs(V) > std::abs(Ramped[i])) Ramped[i] = V;
 		}
 	const auto Close = [&](double End, double Length, double Ratio, EKnob K)
@@ -462,7 +462,7 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			Curve[i] += -std::log(std::max(.2, V)) * Free(EventAt[i], K) * (1 - .8 * std::min(1., std::abs(Ramped[i]) * 5));
 		}
 	};
-	const auto BarLength = [&](double Beat) { const auto& B = A.Text.Score.Bars; return B.empty() ? 4. : std::max(1., B[A.BarAt(std::max(0., Beat - Eps))].Length); };
+	const auto BarLength = [&](double Beat) { const auto& B = A.Text.Score.Bars; return B.empty() ? 4. : std::max(1., B[A.BarAt(std::max(0., Beat - Hair))].Length); };
 	if (A.Grid > .5)
 	{
 		for (size_t p = 1; p < A.Pieces.size(); ++p) Close(A.Pieces[p], std::min(1.75 * BarLength(A.Pieces[p]), (A.Pieces[p] - A.Pieces[p-1]) * .25), .56, Cadence);
@@ -551,7 +551,7 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			int From = 0; while (From < Count && Events[From].Piece < int(p)) ++From;
 			int To = From; double Sum = 0, Beats = 0;
 			while (To < Count && Events[To].Piece == int(p)) { Sum += Loud[To] * Events[To].Gap; Beats += Events[To].Gap; ++To; }
-			for (int e = From; e < To; ++e) Loud[e] = (Loud[e] - Sum / std::max(Eps, Beats)) / 13.4;
+			for (int e = From; e < To; ++e) Loud[e] = (Loud[e] - Sum / std::max(Hair, Beats)) / 13.4;
 			std::vector<double> Slice(Loud.begin() + From, Loud.begin() + To);
 			Smooth(Slice, std::max(1., 4. * (To - From) / std::max(1., Beats)));
 			std::copy(Slice.begin(), Slice.end(), Calm.begin() + From);
@@ -568,12 +568,12 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 		const FStyle& S = Regions[Where[e]].Style;
 		const float Expr = Part(e, Strength), Share = bModel ? std::min(1.5f, Part(e, Learned)) : 0.f, Ref = Follow(e), Rule = std::max(0.f, 1 - Share);
 		const auto& P = A.Phrases[E.Phrase];
-		const FBar Bar = A.Text.Score.Bars.empty() ? FBar{std::floor(E.Beat / 4 + Eps) * 4} : A.Text.Score.Bars[A.BarAt(E.Beat)];
+		const FBar Bar = A.Text.Score.Bars.empty() ? FBar{std::floor(E.Beat / 4 + Hair) * 4} : A.Text.Score.Bars[A.BarAt(E.Beat)];
 		if (e == 0 || E.Content != Events[e-1].Content) Seen = Times[E.Content]++;
 		const double Room = (E.Gap > 0 ? At(E.Beat + E.Gap) - At(E.Beat) : .5), Behind = e ? At(E.Beat) - At(Events[e-1].Beat) : 1.;
 		const double Size = Clip((P.End - P.Start) / 10, .35, 1.);
 		const double In = E.Beat - Bar.Beat, Unit = 4. / std::max(1, Bar.BeatType);
-		const float Beat = In < Eps ? .17f : std::abs(std::remainder(In, Unit)) < Eps ? .02f : -.07f;
+		const float Beat = In < Hair ? .17f : std::abs(std::remainder(In, Unit)) < Hair ? .02f : -.07f;
 		const double Most = std::min(.05, .3 * std::min(Room, Behind));
 
 		// Both hands move together, then each a little on its own.
@@ -729,17 +729,17 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 	const auto ChannelOf = [&](int Part) { return A.bPlayed ? Part : ChannelFor(Part); };
 	for (const auto& G : A.Graces)
 	{
-		auto It = std::lower_bound(Events.begin(), Events.end(), G.Beat - Eps, [](const FEventInfo& X, double B) { return X.Beat < B; });
+		auto It = std::lower_bound(Events.begin(), Events.end(), G.Beat - Hair, [](const FEventInfo& X, double B) { return X.Beat < B; });
 		const int e = It == Events.end() ? Count - 1 : int(It - Events.begin());
 		int Main = Events[e].First;
 		for (int i = Events[e].First; i < Events[e].First + Events[e].Count; ++i) if (Notes[i].Hand == G.Hand) Main = i;
 		const double Room = At(Events[e].Beat + Events[e].Gap) - At(Events[e].Beat);
 		int Many = 1;
-		for (const auto& Other : A.Graces) if (&Other >= &A.Graces.front() && std::abs(Other.Beat - G.Beat) < Eps && Other.Part == G.Part && Other.Hand == G.Hand) Many = std::max(Many, Other.GraceOrder);
+		for (const auto& Other : A.Graces) if (&Other >= &A.Graces.front() && std::abs(Other.Beat - G.Beat) < Hair && Other.Part == G.Part && Other.Hand == G.Hand) Many = std::max(Many, Other.GraceOrder);
 		double Late = Part(e, GraceTime), Each = std::min(.072 / (Knob(e, OrnamentSpeed) / 100), Late > .5 ? Room * .4 / Many : .2);
 		// They must not run into the note before. What has no room ahead of the beat falls on it.
 		double Before = .5;
-		for (int k = Events[e].Beat < G.Beat - Eps ? e : e - 1; k >= 0 && k > e - 12; --k)
+		for (int k = Events[e].Beat < G.Beat - Hair ? e : e - 1; k >= 0 && k > e - 12; --k)
 		{
 			bool bHand = false;
 			for (int i = Events[k].First; i < Events[k].First + Events[k].Count; ++i) bHand |= Notes[i].Hand == G.Hand;

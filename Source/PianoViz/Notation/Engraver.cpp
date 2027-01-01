@@ -434,7 +434,7 @@ private:
 		if (bPage) Plan.bNewTime = Bar.Sign != FBar::NoSign;
 		Plan.Head = (Plan.bNewClef ? 2.6f : 0) + (Plan.bNewKey ? KeyWidth(Bar.Fifths ? Bar.Fifths : Plan.OldFifths) + .4f : 0) + (Plan.bNewTime ? 2.6f : 0)
 			+ (Bar.bRepeatStart ? 1.6f : 0);
-		Plan.Tail = Bar.bRepeatEnd ? 1.6f : Bar.Line == FBar::Final ? 1.f : Bar.Line == FBar::Double ? .6f : 0;
+		Plan.Tail = Bar.bRepeatEnd ? 1.6f : Bar.Line == FBar::Final ? 1.f : Bar.Line == FBar::Heavy ? 1.1f : Bar.Line == FBar::Double ? .6f : 0;
 
 		// Which staves carry more than one voice here, and which voice is on top.
 		for (int Staff = 0; Staff < 2; ++Staff)
@@ -827,6 +827,7 @@ private:
 		else if (bBack) { Dots(S, X - 1.75f); Thin(X - .98f); Heavy(X - .25f); }
 		else if (bFore) { Heavy(X + .25f); Thin(X + .98f); Dots(S, X + 1.35f); }
 		else if (Line == FBar::Final) { Thin(X - .98f); Heavy(X - .25f); }
+		else if (Line == FBar::Heavy) { Heavy(X - 1.f); Heavy(X - .2f); }
 		else if (Line == FBar::Double) { Thin(X - .6f); Thin(X); }
 		else if (Line == FBar::Dashed || Line == FBar::Dotted)
 			for (float Y = Top; Y < Bottom; Y += 1) Stroke(S, X, Y, X, std::min(Bottom, Y + (Line == FBar::Dashed ? .55f : .2f)), .16f);

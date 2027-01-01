@@ -15,6 +15,7 @@ GEOMETRY = ROOT/'Saved/Omr/clock/pages20'
 WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
 
 
+ENDS = ROOT/'Saved/Omr/clock/ends1'                          # and the short ones at bar lines, as jumps.py reads them
 FAINT = .2
 
 

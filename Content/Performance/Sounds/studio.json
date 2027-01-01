@@ -1,0 +1,6 @@
+{
+ "name": "Studio, close",
+ "note": "Fresh felt, microphones inside the lid, hardly any room",
+ "order": 14,
+ "sound": "1 lid=0.9 room=0.3 level=-12 distance=0.9 height=1.5 spacing=0.5 trim=0.46"
+}

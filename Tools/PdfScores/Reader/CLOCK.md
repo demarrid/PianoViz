@@ -4,11 +4,29 @@ The default PDF reader of the game since 30 December 2026, by the player's decis
 
 ## Game release and verification
 
-The current release is `round-trip-1`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
+The current release is `round-trip-2`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
 
 The normal PDF path and reader card call `USheetMusicParser::HasClockReading`. A saved score needs `count.txt` and a matching `release.txt`. On the next Clock open an old or unmarked reading is prepared again. The publisher writes a complete replacement in a temporary directory, preserves the previous folder under `Saved/Omr/clock/previous-readings` and restores it if the final rename fails. An explicit `-ClockScore` diagnostic still reads the specified cache directly.
 
-`round-trip-1` was built into the game on 31 December 2026 ("Result: Succeeded"). Everything in the table ran in the main project with the final files.
+`round-trip-2` was built into the game on 31 December 2026 at 20:15 ("Result: Succeeded"). It adds the signs of old editions, see below. Notes are read as before.
+
+| Check | Result |
+|---|---|
+| Exact bars against `round-trip-1` | The same: 4,251, 446 and 4,779. No bar lost |
+| Reader unit tests, with the new `test_signs`, and `route_test.py` | Passed |
+| `witnesses.py`, `drift.py`, `bach.py` | Unchanged |
+| Normal opening without a reader override, twice, of k265uber, k265 and op13no8 | Identical notes and events each time |
+| Whole `s139.pdf` through the importer, `test_sections.py`, `test_pages.py`, `test_interpreter.py` | Passed |
+| Playing order of ten scores whose lines changed | Only the old K.265 changed |
+| Changed bar styles in the library | Looked up in the print where they stand in the historical works and both K.265. In op. 35 a sample was looked up |
+
+The library was prepared again with this release, and the studied recordings were matched again. Publish S.139 by name too, `clock_score.py s139`. Read afresh from the PDF, 19 of its bars have other notes than the tested reading.
+
+The files that were replaced are in `Saved/Omr/clock/round-trip/before-landing-2-2012`. Unreal compiles files that are clean in Git together. `Interpretation.cpp` and `InterpretationScore.cpp` both had a constant `Eps` and no longer built that way, and `ScoreRoute.cpp` and `ScorePerformer.cpp` would have been next. The constants in `Interpretation.cpp` and `ScoreRoute.cpp` have other names now, with the same values.
+
+### The release before, `round-trip-1`
+
+It was built into the game on 31 December 2026 in the morning. Everything in the table ran in the main project with the final files.
 
 | Check | Result |
 |---|---|
@@ -33,7 +51,7 @@ The study files of ML playback in `Saved/Performance/scores` carry the release n
 
 **A first opening can read some pages a little differently from the tested reading.** The test pages of the historical works carry detector passes stored earlier (`*.multi.json`). On some pages these were made at a slightly different image size than `evidence.Engine` chooses now, although the page images are the same to the pixel. Read afresh from the PDF, op. 25 no. 5 and op. 13 no. 8 are identical. S.141 no. 6 differs in 31 of 219 bars and equals the edition in 154 instead of 165. S.144 no. 3 differs in 28 of 81 bars and equals the edition in 13 instead of 11. The game holds the tested readings. Publish with `clock_score.py s141no6`, by name, to get them. A PDF path reads the pages afresh.
 
-### The release before, `second-look-1`
+### An earlier release, `second-look-1`
 
 The game module build succeeded on 30 December 2026. See `Saved/Omr/clock/second/release-build.log`. All 45 unit tests passed including replacement and failure recovery. Using `../verify.py --repeat` without a reader override, k265uber and op13no8 reopened with identical notes and events. The latter also matched the explicit Clock run byte for byte. A previous unversioned one-page regression score refreshed once and reopened with 220 notes and 441 events. Its archived MusicXML matched the original byte for byte. Logs are in `Saved/PdfChecks/verify-xdx0skc4` and `verify-ne7vzhkg`. These are headless import checks. They do not test the visible sheet.
 
@@ -62,11 +80,11 @@ A page without music is skipped and named. Choosing only such pages gives an err
 |---|---:|---:|---:|---:|
 | K.265, page 1 | 49 of 49 | 1,462 | 119 | 61 |
 | Op. 13, PDF page 5 | 41 of 41 | 1,501 | 238 | 126 |
-| K.265, old edition (`k265.pdf`), PDF page 4 | 36 of 53 | 1,221 | 199 | 106 |
+| K.265, old edition (`k265.pdf`), PDF page 4, with `round-trip-2` | 41 of 54 | 1,486 | 253 | 124 |
 
 Compared by eye, line by line, K.265 page 1 differs in lettering, in the composer's note and the publisher's footer that are left out, and in the shape of curves. No musical difference was found.
 
-The old hand-engraved edition is far from that. Two of its seven lines cannot be aligned because their thick double bars are not read. "D.C.", "Fine", the segno and the endings marked only "1." and "2." are not read, so the jumps they ask for are not played. Bar 36 lacks the C sharp, other bars have wrong or missing notes, several beams fall apart, and the ornamental lettering is left out.
+The old hand-engraved edition is far from that. Its jumps are played since `round-trip-2`, see "Signs of old editions". Bar 36 lacks the C sharp, other bars have wrong or missing notes, several beams fall apart, and the ornamental lettering is left out.
 
 Op. 13 page 5 still has musical ones:
 
@@ -103,6 +121,45 @@ Signs on the development songs, found (recall) and right (precision). No other s
 
 The transcriptions are not a picture of the page. They hold some signs and rests that are not printed, so a low recall is partly theirs. How much was only looked at for empty staves: 23 bars where the transcription has a rest and the reading has nothing were looked at, and in all of them the staff was empty on the page.
 
+### Signs of old editions
+
+Since `round-trip-2` the reader knows Fine, D.C., D.S., the segno, thick double bars and endings that have only a number. The detector knows none of the words, and the labelled songs have almost none of these signs. So they were drawn into real scanned lines of the development songs, worn like the print around them (`old_signs.py`). The same lines without the signs show what is found where nothing is printed.
+
+| Set | What is drawn |
+|---|---|
+| plain | Signs in the typefaces of the 19th century, 200 pages |
+| `plate` | As on engraved plates: thick strokes on each staff alone, script and engraved italics, 100 pages |
+| `punch` | The same with letters struck one by one, so that no two stand alike, 100 pages |
+| `small` | The same with "fin" in small letters, 100 pages |
+
+`old_signs.py make test` draws other signs into the test songs. Those pages are for checking only.
+
+How it reads them:
+
+- **Words** (`jumps.py`, `jumps.npz`). A small network looks at every word beside a bar line, and Windows reads its letters. Both have to agree unless the look is certain. At a double or repeat bar line, where such words belong, less is enough. Ink that is already known as a note, rest or clef is no lettering, and a dynamic read from the ink of an accepted word is taken back. "al Fine" is no Fine. "fin" in small letters counts only at the end of a section and below the upper staff, where no lyrics stand, and not where the detector is certain of a dynamic and surer than the network: hand-cut "mf" looks much the same.
+- **Segno** (`segno.py`, `segno.npz`). A network of its own, together with the detector.
+- **Thick bar lines** (`marks.strokes`, `drawn_style`). The width of the strokes is measured in the ink. Two thick strokes may stand on each staff alone if they are solid blocks with straight edges. The figures of a time signature are not. The wavy line of an arpeggio beside a bar line is no second stroke, and thick before thin belongs to a repeat.
+- **Endings** (`marks.numbered_endings`). "1." and "2." on both sides of a repeat sign confirm each other.
+
+`train_jumps.py` and `train_segno.py` train the networks on worn prints of 75 typefaces and on counterexamples from the development songs and S.139.
+
+Signs found, of those drawn. Before this release none of the first five was read, and endings only with a bracket.
+
+| Sign | Plain | `plate` | `punch` | Test, plain | Test, `plate` |
+|---|---:|---:|---:|---:|---:|
+| D.C. | 84 of 87 | 25 of 36 | 38 of 43 | 50 of 56 | 38 of 45 |
+| D.S. | 25 of 26 | 14 of 14 | 17 of 21 | 24 of 27 | 11 of 12 |
+| Fine | 101 of 108 | 46 of 57 | 31 of 41 | 66 of 72 | 39 of 50 |
+| Segno | 99 of 101 | 45 of 46 | 46 of 47 | 66 of 68 | 50 of 50 |
+| Thick double bar | 52 of 61 | 26 of 28 | 14 of 14 | 25 of 25 | 10 of 15 |
+| Ending | 84 of 104 | 25 of 42 | 36 of 42 | 82 of 86 | 37 of 42 |
+
+"fin" in small letters: 50 of 61. Found where nothing was drawn: 8 on the plain development pages (5 of them are repeat signs whose dots were missed), 8 on the plain test pages.
+
+On real pages, 1,554 of the development songs and S.139, five such signs are read. All five are printed: three Fine and two segnos. On 1,493 pages of the test songs there are four "FIN" and nine segnos. One of these segnos, 6621051 page 4, is doubtful.
+
+Bar styles on the development songs rose from .79 to .83 recall and from .85 to .91 precision, on the test songs from .84 to .95 and from .80 to .85. All other signs and all bars are as before. Of ten of the player's own scores whose lines or signs could change, only the old K.265 is played in another order than before.
+
 ### What the acceptance pages taught
 
 Four faults were noticed on K.265 and op. 13, which are not for tuning. Each was solved with a rule of notation or in the engraver, and was measured on the development songs where they have such a case.
@@ -119,6 +176,10 @@ Four faults were noticed on K.265 and op. 13, which are not for tuning. Each was
 K.265 (Uber) page 1 has 49 printed bars and plays 96: 1 to 8 twice, 9 to 24 twice, 25 to 31 then 32, 25 to 31 then 33, 34 to 49 twice. The importer's `-Sheet` diagnostic lists the visits.
 
 A repeat goes back to the last start sign, to the end of the last repeat, or to the head of the piece. A final bar line starts a new piece, and so does a line that prints the time signature in force once more, as at the head of a variation. A start sign never stands before the clef of a line. What the detector sees there is the thick edge of a brace.
+
+D.C. leads back to the opening of the section that has the word Fine, or else to the dance before the trio. Old editions put the sign at the head of a variation and write D.C. for the way back to it, so a sign that no D.S. asks for is such a head. Behind an earlier D.C. a new variation begins. If its sign and its Fine were not read, A :||: B D.C. is still played A, A, B, A. Repeats are not taken again on the way back. Where the music has been played to the jump, it goes on behind it.
+
+The old edition of K.265 (`k265.pdf`) prints seven variations this way. The reader finds six D.C., three signs and one Fine there. Bars 25 to 40 used to be played 25 to 32, 25 to 40 and then on. Now 25 to 32 follow once more, as printed. One D.C., on the last line of PDF page 8, is still missed, as are most of the small "fin" (one is shown as "fz"), several signs and most thick bar lines at the ends of lines.
 
  `route_test.py` checks this order, jumps, endings and notes held over a jump, and plays 20,000 short scores with random signs that mostly do not match: play always ends, and every key comes up.
 
@@ -140,6 +201,8 @@ Import equals reading in every bar that has a new note: S.137 1,685, op. 13 596,
     python round_trip.py HASH|NAME CAPTURE OUT page=1      page beside game sheet
     python marks_audit.py [show=slur]                      signs on the development songs
     python route_test.py                                   order of play
+    python old_signs.py make|audit [test] [plate|punch|small]    signs of old editions
+    python test_signs.py                                   rules for these signs
     python engrave_view.py in.sheet out.png                the engraver without the game
 
 The game draws the pages for the first command with `-game -RenderOffscreen -ProbeScore=PDF -ProbeSheet=FOLDER -SheetWidth=130 -SheetSpace=16 -SheetSystems=0-5 -SheetTimes=0,20,60`.

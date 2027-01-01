@@ -1,6 +1,7 @@
 """Compare a scanned page with the sheet that the game draws from its reading.
 
-  python round_trip.py HASH|NAME CAPTURE OUT [page=1]     CAPTURE is a folder of -ProbeSheet: line000.png ... and lines.txt
+  python round_trip.py HASH|NAME CAPTURE OUT [page=1] [first=0]     CAPTURE is a folder of -ProbeSheet: line000.png ... and
+                                                                lines.txt, first its line that opens the page
 
 The systems are aligned by staff lines and bar lines, and inside a bar by a small stretch of the columns, so a different
 spacing is not an error but a missing sign is. What is left over is measured both ways in square staff spaces:
@@ -103,18 +104,20 @@ def left_over(a, b):
     return ((a > 0) & (far > NEAR*SP)).astype(np.uint8)
 
 
-def compare(h, capture, out, page=1):
+def compare(h, capture, out, page=1, first=0):
     out.mkdir(parents=True, exist_ok=True)
     png = (sorted((R.ROOT/'Saved/Omr/clock/pdf'/h).glob('*.png')) if len(h) == 32 else R.sources(h))[page-1]
     p = R.page_of(png, R.cached(png))[0]
     m = marks.ink_of(png, p)
     rows, cells = [], []
-    for n, (sy, line) in enumerate(zip(p.systems, lines_of(capture))):
+    for n, (sy, line) in enumerate(zip(p.systems, lines_of(capture)[first:])):
         ink = drawn(line)
         k = SP/line['space']
         treble, bass = (line['top']+line['treble']*line['space'])*k, (line['top']+line['bass']*line['space'])*k
         found = bar_lines(ink, treble-2*SP, bass+2*SP, len(sy.bars))
         want = [float(b) for b in sy.bars]
+        while len(want) > max(2, len(found)) and min(np.diff(want)) < 2*sy.staves[0].space:      # two thick strokes are one line
+            del want[int(np.argmin(np.diff(want)))+1]
         starts = [g[0] for g in found]
         if len(found) != len(want):                          # keep the drawn lines that fit the printed ones best
             print(f'system {n+1}: page has {len(want)} bar lines, drawing {len(found)}')
@@ -180,6 +183,6 @@ def compare(h, capture, out, page=1):
 
 if __name__ == '__main__':
     more = dict(a.split('=') for a in sys.argv[4:])
-    rows = compare(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), int(more.get('page', 1)))
+    rows = compare(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), int(more.get('page', 1)), int(more.get('first', 0)))
     for r in sorted((r for r in rows if r['aligned']), key=lambda r: -r['missing']-r['extra'])[:14]:
         print(r)
