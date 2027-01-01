@@ -327,7 +327,6 @@ private:
 	UFUNCTION() void OnPresetsClicked();
 	UFUNCTION() void OnShortcutsClicked();
 	UFUNCTION() void OnLoopClicked();
-	void OpenPage(int32 Index);
 #if !UE_BUILD_SHIPPING
 	void ProbeControls();
 	/** Chooses, changes, saves, renames and deletes sounds, and looks for them again after a restart. */
@@ -357,6 +356,15 @@ private:
 	/** Info and success go away, warnings and errors stay. Used when playback starts, for a clean frame. */
 	void ClearPassingToasts();
 	void DismissToast(int32 Row);
+	/** Runs the daily check, tells about a new version or a finished extra, and redraws the page that shows them. */
+	void UpdateRelease(class UNoteManagerSubsystem& NM);
+public:
+	/** "Update and restart". Waits for the download, saves, then closes Vision for the launcher. */
+	void UpdateAndRestart();
+	/** Opens Settings on a page. The numbers are in RecitalSettings.h. */
+	void OpenPage(int32 Index);
+private:
+	double ReleaseDrawn = 0.;
 	UFUNCTION() void OnToast0Clicked();
 	UFUNCTION() void OnToast1Clicked();
 	UFUNCTION() void OnToast2Clicked();

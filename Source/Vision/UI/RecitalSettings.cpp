@@ -206,9 +206,9 @@ void URecitalSettings::Refresh()
 	static const FSlateRoundedBoxBrush Left(Panel, FVector4(19,0,0,19));
 	static const FSlateColorBrush Scrim(FLinearColor(.001f,.002f,.006f,.62f));
 	const TCHAR* Pages[] = { TEXT("Piano roll"), TEXT("Sheet music"), TEXT("Playback"), TEXT("Cinematic"),
-		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Hands & takes"),TEXT("Shortcuts") };
+		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Hands & takes"),TEXT("Shortcuts"),TEXT("Updates & extras") };
 	const TCHAR* Icons[] = {TEXT("\uE9D2"),TEXT("\uE8A5"),TEXT("\uE768"),TEXT("\uE714"),
-		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9")};
+		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9"),TEXT("\uE896")};
 	const TCHAR* Help[] = {
 		TEXT("Shape the ribbons and choose how notes move across the stage."),
 		TEXT("The strip above the keyboard and the cinematic score view each show the notes in their own way."),
@@ -218,14 +218,15 @@ void URecitalSettings::Refresh()
 		TEXT("Label the keys and ribbons independently. Fit follows the range of the current piece."),
 		TEXT("Tune the light cast by the notes and the spark at each strike, and the size of the interface."),
 		TEXT("How loud each hand plays back, and where your takes are kept."),
-		TEXT("Use these while playing. Press Escape to close a panel or leave cinema.")
+		TEXT("Use these while playing. Press Escape to close a panel or leave cinema."),
+		TEXT("Vision is free. New versions and extras are downloaded only when you ask for them.")
 	};
 
 	auto Nav = SNew(SVerticalBox);
 	Nav->AddSlot().AutoHeight().Padding(13,0,0,4)[TextLabel(TEXT("VISION"),12,Brass,true,180)];
 	Nav->AddSlot().AutoHeight().Padding(12,0,0,24)[Label(TEXT("Settings"),31,Ivory)];
 	// Most used first. The numbers stay the same, so -ProbeSettings=N and OpenPage still name the same pages.
-	for (int32 Index : {2,1,0,5,4,6,3,7,8})
+	for (int32 Index : {2,1,0,5,4,6,3,7,8,9})
 	{
 		const bool Here = Index==Page;
 		auto Tab = Button(Pages[Index], [this,Index](){ Page=Index; PendingDelete=-1; Renaming=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
@@ -234,7 +235,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(Pages[Index],13,Here ? Brass : Ivory,Here)]);
 		Tab->SetHAlign(HAlign_Fill);
 		Tab->SetBorderBackgroundColor(Here ? Color(TEXT("493C31")) : Panel);
-		Nav->AddSlot().AutoHeight().Padding(0,2)[SNew(SBox).HeightOverride(48)[Tab]];
+		Nav->AddSlot().AutoHeight().Padding(0,2)[SNew(SBox).HeightOverride(44)[Tab]];
 	}
 	Nav->AddSlot().FillHeight(1)[SNew(SBox)];
 	Nav->AddSlot().AutoHeight().Padding(2,8,2,14)[SNew(SHorizontalBox)
@@ -572,8 +573,12 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Save MIDI"),[NM](){NM->SaveMidi();})]);
 		Body->AddSlot().AutoHeight().Padding(0,13)[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Jade)
 			.Text_Lambda([NM](){return FText::FromString(NM->MidiStatus.IsEmpty() ? FString(TEXT("Takes update every five seconds and when recording ends.")) : NM->MidiStatus);})];
-		Hint(TEXT("Saved in Vision / Takes under the project Saved folder. Reopen MIDI files with F2."));
+		Hint(TEXT("Open a take again with F2, or from the list above."));
 		Hint(TEXT("Velocity controls affect the monitor. Recordings keep the original touch."));
+	}
+	else if (Page==9)
+	{
+		Body->AddSlot().AutoHeight().Padding(0,5)[ReleasePage(NM)];
 	}
 	else
 	{

@@ -231,7 +231,7 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
 		PageCount = 0;
 		if (!FPaths::FileExists(Exe))
 		{
-			ParseFailure.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
+			ParseFailure.ErrorMessage = TEXT("This needs the basic PDF reader. Get it under Settings, Updates & extras.");
 			return ParseFailure;
 		}
 		if (!Files.MakeDirectory(*Root, true))
@@ -360,7 +360,7 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
 	}
 	if (!Waiting.IsEmpty() && !FPaths::FileExists(Exe))
 	{
-		ParseFailure.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
+		ParseFailure.ErrorMessage = TEXT("This needs the basic PDF reader. Get it under Settings, Updates & extras.");
 		return ParseFailure;
 	}
 
