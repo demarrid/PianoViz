@@ -1,4 +1,5 @@
 #include "UI/RecitalSettings.h"
+#include "UI/RecitalTooltips.h"
 #include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Compression.h"
@@ -89,7 +90,7 @@ static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Ste
 			SNew(SBox).WidthOverride(110).HAlign(HAlign_Right)
 			[
 				SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Brass)
-				.ToolTipText_Lambda([&Value, Tip]() { return Tip ? FText::FromString(Tip(Value)) : FText::GetEmpty(); })
+				.ToolTip(Recital::Tip(TAttribute<FText>::CreateLambda([&Value, Tip]() { return Tip ? FText::FromString(Tip(Value)) : FText::GetEmpty(); })))
 				.Text_Lambda([&Value, Display, Unit, Decimals, Format]()
 				{
 					if (Format) return FText::FromString(Format(Value));
@@ -256,7 +257,7 @@ void URecitalSettings::Refresh()
 		bRestore = !bRestore;
 		Refresh();
 	});
-	Restore->SetToolTipText(FText::FromString(TEXT("Puts the roll, keyboard, sheet, light and cinematic settings back to how Vision comes. Your presets, files and sounds stay.")));
+	Restore->SetToolTip(Recital::Tip(FText::FromString(TEXT("Puts the roll, keyboard, sheet, light and cinematic settings back to how Vision comes. Your presets, files and sounds stay."))));
 	Nav->AddSlot().AutoHeight()[Restore];
 
 	auto Content = SNew(SVerticalBox);
@@ -507,10 +508,10 @@ void URecitalSettings::Refresh()
 		auto Pick = Button(TEXT("Video or audio"), [HUD](){HUD->ChooseMedia(false);});
 		Pick->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return !NM->IsRecording() && !NM->bMatching;}));
 		auto Match = Button(TEXT("Follow a recording"), [HUD](){HUD->ChooseMedia(true);});
-		Match->SetToolTipText(FText::FromString(TEXT("Choose a video or audio recording of this piece. The notes then follow its timing (matching a performance).")));
+		Match->SetToolTip(Recital::Tip(FText::FromString(TEXT("Choose a video or audio recording of this piece. The notes then follow its timing (matching a performance)."))));
 		Match->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return NM->HasPerformance() && !NM->bMatching && !NM->IsRecording();}));
 		auto Clear = Button(TEXT("Clear"), [HUD](){HUD->RemoveMedia();});
-		Clear->SetToolTipText(FText::FromString(TEXT("Remove the video and audio, go back to the timing of the file and unlock As written and Expressive.")));
+		Clear->SetToolTip(Recital::Tip(FText::FromString(TEXT("Remove the video and audio, go back to the timing of the file and unlock As written and Expressive."))));
 		Clear->SetEnabled(TAttribute<bool>::CreateLambda([HUD,NM](){return !NM->IsRecording() && (HUD->HasMedia() || NM->IsMatched() || NM->bMatching);}));
 		Row(TEXT("Local media"), SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth()[Pick]

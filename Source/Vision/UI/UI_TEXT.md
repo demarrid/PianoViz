@@ -120,3 +120,16 @@ Playback, Sheet music, Piano roll, Keyboard, Presets, Light & effects, Cinematic
 - Times in seconds ("2.5 s"), not milliseconds, unless the value is below a second and needs precision.
 - Pitches as note names ("C4"), with the MIDI number in the tooltip.
 - Velocity as "of 127".
+
+## Hover hints
+
+Use `Recital::Tip(FText)` or `Recital::Tip(TAttribute<FText>)` for Slate (`.ToolTip` / `SetToolTip`),
+and `Recital::SetTip(Widget, Text)` for UMG. Both share the same dark, rounded card, thin border,
+14-point interface text, comfortable padding and 340-unit wrap limit. Long paths are allowed
+to wrap within words. The standard native tooltip window controls placement and timing
+(0.15 s delay), adapts to the application UI scale and never consumes pointer input.
+Empty hints are suppressed. A changing HUD hint reuses its card rather than replacing the
+visible popup each frame. Keep the words and shortcut formatting from `VisionActions`.
+
+Automated coverage: `Vision.UI.Tooltips.ContentAndLifetime` checks static and bound hint
+visibility, the non-interactive native popup, and UMG text updates, reuse and clearing.

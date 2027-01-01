@@ -1,4 +1,5 @@
 #include "UI/MainMenuWidget.h"
+#include "UI/RecitalTooltips.h"
 
 #include "Actors/PianoKeyActor.h"
 #include "Blueprint/WidgetTree.h"
@@ -141,7 +142,7 @@ void UMainMenuWidget::UpdateEmptyState(UNoteManagerSubsystem& NM)
 	const FString Keys = NM.Look.bKeys ? TEXT("Computer keys are on: play the letters below") : TEXT("Play with the computer keys");
 	auto* KeysText = CastChecked<UTextBlock>(BtnEmptyKeys->GetChildAt(0));
 	if (KeysText->GetText().ToString() != Keys) KeysText->SetText(FText::FromString(Keys));
-	BtnEmptyKeys->SetToolTipText(FText::FromString(NM.Look.bKeys ? TEXT("Click to turn the computer piano off") : TEXT("Click to play notes with the letters of your keyboard")));
+	Recital::SetTip(BtnEmptyKeys, FText::FromString(NM.Look.bKeys ? TEXT("Click to turn the computer piano off") : TEXT("Click to play notes with the letters of your keyboard")));
 	KeyMapRow->SetVisibility(NM.Look.bKeys ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 }
 
