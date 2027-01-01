@@ -1,0 +1,111 @@
+# Words on the screen
+
+One name for each thing, used by the header, the transport, Settings, the panels, tooltips, toasts and the
+Shortcuts page. When you add or change a label, use the word here. When you need a new word, add it here first.
+
+Key text in tooltips and hints always comes from `VisionActions` in one format: `Open a file (F2 or Ctrl+O)`.
+Never type a key into a label by hand.
+
+## Modes
+
+| Say | Not | Meaning |
+| --- | --- | --- |
+| Live | LIVE, live piano | You play; notes fall from your piano or the computer keys. |
+| Playback | PLAYBACK | The open score or take plays. |
+| Record, Finish take | F4 icon, RECORDING | Record a take; the same button finishes it. |
+| Practice, guided practice | PRACTICE, Wait for notes (as a mode) | Playback waits until you play the marked notes. Shown as "Playback + Practice". |
+| Waiting for you: C4 E4 | Play   C4   E4 | The notes guided practice waits for. |
+
+## Playing style
+
+| Say | Technical name, in tooltips only | Meaning |
+| --- | --- | --- |
+| As written | Straight | The timing and touch in the file, or the written rhythm. |
+| Expressive | ML | Played the way pianists play it, learned from recordings. Shaped in Interpretation. |
+
+## Notes on the sheet
+
+One order everywhere, and `M` goes round in the same order:
+
+1. **Always shown**: every note is printed and a line moves along them. (Was "Follow line", "printed".)
+2. **Appear when played**: a note appears when it is struck. (Was "Reveal on strike".)
+3. **Faded, then lit**: notes wait faded and light up when struck.
+
+The saved values do not change: the strip uses `bReveal` and `bFaded`, the cinematic score uses `ScoreNotes`
+(0 appear, 1 faded, 2 always). Only the order and the names on the screen are shared.
+
+Music theory with the sheet, in the order Shift+H goes round: **Off**, **Numerals**, **With chords**, **With rhythm**.
+Say "Music theory", not "analysis" or "harmony layer", on the screen. The saved value is `Analysis` (0 to 3).
+
+| Say | Not |
+| --- | --- |
+| Sheet music, the sheet | score strip, notation |
+| Moving line | position line, follow line |
+| Sheet shown, Sheet hidden | a Jade or Mist icon |
+
+## Files
+
+| Say | Not | Meaning |
+| --- | --- | --- |
+| Sheets | Sections, virtual sheets, saved passages, Sheets and saved passages | A piece or passage marked off in a file and saved to open again. |
+| Take | performance, Recorded performance | What you recorded. |
+| Open | Import (for scores) | Open a PDF, MIDI or MusicXML file. |
+| Accurate reader (Clock) | Clock | Reads a PDF with the graphics card. |
+| Basic reader (Audiveris) | Audiveris | Reads a PDF without the graphics card, less accurately. |
+| Follow a recording | Match performance, MATCHED | The notes follow the timing of a recording of this piece. |
+
+## Scope
+
+| Say | Not |
+| --- | --- |
+| All music | Everywhere |
+| This piece | This piece only, This score, the title of the piece as a button |
+| This sheet | This section |
+
+## Going back and deleting
+
+| Say | Not |
+| --- | --- |
+| Undo changes | Reset to preset, Back to the preset, Undo my changes, Back to where it was |
+| Undo changes to this control | the same, per control |
+| Undo (Ctrl+Z), after a preset or a reset | nothing |
+| Reset all look settings, then Reset? Press again | Reset preset settings, Confirm reset |
+| Delete, then Delete? Press again | Delete it?, Confirm delete, Press again to delete |
+
+## Saved things
+
+Presets, Interpretation styles and Sounds use the same verbs: **Apply** (choose it), **Save as**, **Rename**,
+**Delete**, **Undo changes**, and the star for **Favourite** where there is one.
+
+## Sound and input
+
+| Say | Not |
+| --- | --- |
+| Sound: Felt piano | FELT / VST3 |
+| Sound: recording | MEDIA SOUND |
+| Sound off | AUDIO OFF |
+| No piano found, Choose your piano, Piano connected, no notes yet, Piano connected | NO INPUT, MIDI IN, NOTE IN |
+| Speed 100% (tempo 120) | 120 BPM 100% |
+| Grid tempo 120 | 120 BPM (in live mode) |
+
+## Interpretation from recordings
+
+| Say | Not |
+| --- | --- |
+| How much of this recording to use | Share in the performance |
+| Borrow this pianist's style | Borrow the manner |
+
+## Brand
+
+**Vision** everywhere. Not PianoViz.
+
+## Settings pages
+
+Playback, Sheet music, Piano roll, Keyboard, Presets, Light & effects, Cinematic, Hands & takes, Shortcuts.
+"Hands & takes" was "Sound & saving": the piano's sound is in the Sound panel (V).
+
+## Units
+
+- Times in seconds ("2.5 s"), not milliseconds, unless the value is below a second and needs precision.
+- Pitches as note names ("C4"), with the MIDI number in the tooltip.
+- Velocity as "of 127".

@@ -154,23 +154,23 @@ void UPdfReaderCard::Refresh()
 	{
 		Add(Label(TEXT("Read sheet music"), 23, Ivory), 0);
 		Add(Text(Pending.GetName()), 5);
-		Add(Choice(0, TEXT("Clock"), bReady ? TEXT("More accurate. This PDF is already read, so it opens quickly.")
-			: TEXT("More accurate. The first reading uses the graphics card and takes a while. Later it opens quickly.")), 18);
-		Add(Choice(1, TEXT("Audiveris"), TEXT("The earlier reader. It works without the graphics card.")), 9);
+		Add(Choice(0, TEXT("Accurate reader"), bReady ? TEXT("Clock. This PDF has been read before, so it opens quickly.")
+			: TEXT("Clock, which uses the graphics card. The first reading takes a while, and later it opens quickly.")), 18);
+		Add(Choice(1, TEXT("Basic reader"), TEXT("Audiveris. It works without the graphics card, but makes more mistakes.")), 9);
 		Add(Answer(TEXT("Open")), 20);
 	}
 	else if (State == EState::Failed)
 	{
-		Add(Label(TEXT("Clock could not read this PDF"), 23, Ivory), 0);
+		Add(Label(TEXT("The accurate reader could not read this PDF"), 23, Ivory), 0);
 		Add(Text(Reason), 9);
-		Add(Text(TEXT("You can open it with Audiveris instead. The result may be less accurate.")), 7);
-		Add(Answer(TEXT("Use Audiveris")), 20);
+		Add(Text(TEXT("You can open it with the basic reader (Audiveris) instead. It may get more notes wrong.")), 7);
+		Add(Answer(TEXT("Use the basic reader")), 20);
 	}
 	else if (State == EState::Working)
 	{
 		Add(SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Font(Recital::UI(13, true)).ColorAndOpacity(Ivory).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Text(FText::FromString(Pending.GetName()))]
-			+SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[TextLabel(!Pending.IsPdf() ? TEXT("") : Pending.Reader ? TEXT("Audiveris") : TEXT("Clock"), 12, Brass)], 0);
+			+SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[TextLabel(!Pending.IsPdf() ? TEXT("") : Pending.Reader ? TEXT("Basic reader") : TEXT("Accurate reader"), 12, Brass)], 0);
 		Add(SNew(SBox).HeightOverride(8.f)[SNew(SProgressBar).Style(&BarStyle()).FillColorAndOpacity(Jade)
 			.Percent_Lambda([this]() -> TOptional<float> { return Share; })], 12);
 		Add(SNew(SHorizontalBox)

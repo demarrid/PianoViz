@@ -5,6 +5,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
 /** Slate pieces shared by the settings and sections panels. */
@@ -140,5 +141,26 @@ inline TSharedRef<SButton> Button(const FString& Name, FAction Click, FTest Sele
 			.ColorAndOpacity_Lambda([Selected, Strong, Written]() -> FSlateColor
 			{ return Strong ? Ink : FMath::Lerp(Ivory, Brass, Written->To(Selected && Selected() ? 1.f : 0.f)); })
 		];
+}
+
+/**
+ * The same actions, in the same order and with the same words, for every list of saved things
+ * (presets, interpretation styles, sounds): Apply, Rename, Delete, then Delete? Press again.
+ * An empty action leaves its button out.
+ */
+inline TSharedRef<SWidget> SavedActions(FAction Apply, FAction Rename, FAction Delete, FTest Doomed)
+{
+	auto Row = SNew(SHorizontalBox);
+	if (Apply) Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Apply"), Apply, {}, false)];
+	if (Rename) Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Rename"), Rename, {}, false)];
+	if (Delete)
+	{
+		auto Kill = Button(TEXT("Delete"), Delete, {}, false);
+		// The words change on the first press, so the second press is a choice and not an accident.
+		Kill->SetContent(SNew(STextBlock).Font(UI(12)).ColorAndOpacity(Ivory)
+			.Text_Lambda([Doomed]() { return FText::FromString(Doomed && Doomed() ? TEXT("Delete? Press again") : TEXT("Delete")); }));
+		Row->AddSlot().AutoWidth()[Kill];
+	}
+	return Row;
 }
 }

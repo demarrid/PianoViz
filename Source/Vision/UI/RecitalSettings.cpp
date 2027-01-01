@@ -17,6 +17,7 @@
 #include "UI/MainMenuWidget.h"
 #include "UI/RecitalStyle.h"
 #include "UI/RecitalWidgets.h"
+#include "UI/VisionActions.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
@@ -53,7 +54,9 @@ static TSharedRef<SWidget> Switch(FTest Read, FAction Click)
 		];
 }
 
-static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Step, float Display, FString Unit, FAction Changed)
+/** Display multiplies the value for the readout. Decimals shows 1 or 2 places. Format, when given, writes the readout itself, such as a note name. */
+static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Step, float Display, FString Unit, FAction Changed,
+	int32 Decimals = 0, TFunction<FString(float)> Format = {}, TFunction<FString(float)> Tip = {})
 {
 	static const FSliderStyle Style = []()
 	{
@@ -81,12 +84,31 @@ static TSharedRef<SWidget> Slider(float& Value, float Low, float High, float Ste
 		]
 		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
-			SNew(SBox).WidthOverride(90).HAlign(HAlign_Right)
+			SNew(SBox).WidthOverride(110).HAlign(HAlign_Right)
 			[
 				SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Brass)
-				.Text_Lambda([&Value, Display, Unit](){ return FText::FromString(FString::FromInt(FMath::RoundToInt(Value*Display)) + Unit); })
+				.ToolTipText_Lambda([&Value, Tip]() { return Tip ? FText::FromString(Tip(Value)) : FText::GetEmpty(); })
+				.Text_Lambda([&Value, Display, Unit, Decimals, Format]()
+				{
+					if (Format) return FText::FromString(Format(Value));
+					const float Shown = Value * Display;
+					const FString Number = Decimals <= 0 ? FString::FromInt(FMath::RoundToInt(Shown))
+						: Decimals == 1 ? FString::Printf(TEXT("%.1f"), Shown) : FString::Printf(TEXT("%.2f"), Shown);
+					return FText::FromString(Number + Unit);
+				})
 			]
 		];
+}
+}
+
+namespace Recital
+{
+/** "C4" for MIDI note 60. */
+static FString NoteName(int32 Note)
+{
+	static const TCHAR* Names[] = {TEXT("C"),TEXT("C#"),TEXT("D"),TEXT("D#"),TEXT("E"),TEXT("F"),TEXT("F#"),TEXT("G"),TEXT("G#"),TEXT("A"),TEXT("A#"),TEXT("B")};
+	Note = FMath::Clamp(Note, 0, 127);
+	return FString::Printf(TEXT("%s%d"), Names[Note % 12], Note / 12 - 1);
 }
 }
 
@@ -174,7 +196,7 @@ void URecitalSettings::Refresh()
 	static const FSlateRoundedBoxBrush Left(Panel, FVector4(19,0,0,19));
 	static const FSlateColorBrush Scrim(FLinearColor(.001f,.002f,.006f,.62f));
 	const TCHAR* Pages[] = { TEXT("Piano roll"), TEXT("Sheet music"), TEXT("Playback"), TEXT("Cinematic"),
-		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Sound & saving"),TEXT("Shortcuts") };
+		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Hands & takes"),TEXT("Shortcuts") };
 	const TCHAR* Icons[] = {TEXT("\uE9D2"),TEXT("\uE8A5"),TEXT("\uE768"),TEXT("\uE714"),
 		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9")};
 	const TCHAR* Help[] = {
@@ -184,18 +206,19 @@ void URecitalSettings::Refresh()
 		TEXT("Watch a rendered piano, or the score in front of a room, a video or a recording of your own."),
 		TEXT("Choose a starting point or save your own. Use 1 to 6 while playing."),
 		TEXT("Label the keys and ribbons independently. Fit follows the range of the current piece."),
-		TEXT("Tune the light cast by the notes and the spark at each strike."),
-		TEXT("Adjust how hard Felt plays each hand. Set either to zero to practise that part."),
+		TEXT("Tune the light cast by the notes and the spark at each strike, and the size of the interface."),
+		TEXT("How loud each hand plays back, and where your takes are kept."),
 		TEXT("Use these while playing. Press Escape to close a panel or leave cinema.")
 	};
 
 	auto Nav = SNew(SVerticalBox);
-	Nav->AddSlot().AutoHeight().Padding(13,0,0,4)[TextLabel(TEXT("VISION"),10,Brass,true,180)];
+	Nav->AddSlot().AutoHeight().Padding(13,0,0,4)[TextLabel(TEXT("VISION"),12,Brass,true,180)];
 	Nav->AddSlot().AutoHeight().Padding(12,0,0,24)[Label(TEXT("Settings"),31,Ivory)];
-	for (int32 Index : {4,0,5,6,1,2,7,3,8})
+	// Most used first. The numbers stay the same, so -ProbeSettings=N and OpenPage still name the same pages.
+	for (int32 Index : {2,1,0,5,4,6,3,7,8})
 	{
 		const bool Here = Index==Page;
-		auto Tab = Button(Pages[Index], [this,Index](){ Page=Index; PendingDelete=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
+		auto Tab = Button(Pages[Index], [this,Index](){ Page=Index; PendingDelete=-1; Renaming=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
 		Tab->SetContent(SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(37)[Glyph(Icons[Index],15,Here ? Brass : Mist)]]
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(Pages[Index],13,Here ? Brass : Ivory,Here)]);
@@ -209,16 +232,21 @@ void URecitalSettings::Refresh()
 		+SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Font(Recital::UI(11)).ColorAndOpacity(Jade)
 			.Text_Lambda([NM](){return FText::FromString(NM->bSavePending ? 
 				(NM->SaveStatus.Contains(TEXT("failed")) ? NM->SaveStatus : FString(TEXT("Saving..."))) : FString(TEXT("Autosave on")));})]];
-	Nav->AddSlot().AutoHeight()[Button(bRestore ? TEXT("Confirm reset") : TEXT("Reset preset settings"), [this,NM,Apply]()
+	// This goes back to the factory look, not to a preset, so it says so. It asks twice and can be undone.
+	auto Restore = Button(bRestore ? TEXT("Reset? Press again") : TEXT("Reset all look settings"), [this,NM,Apply,HUD]()
 	{
 		if (bRestore)
 		{
+			HUD->RememberLook(TEXT("reset of all look settings"));
 			NM->Look = FPianoPreferences();
 			Apply();
+			HUD->Toast(TEXT("All look settings are back to the factory look"), EVisionToast::Success, Vision::Hint(TEXT("Undo"), Vision::EAction::UndoLook), TEXT("Preset"));
 		}
 		bRestore = !bRestore;
 		Refresh();
-	})];
+	});
+	Restore->SetToolTipText(FText::FromString(TEXT("Puts the roll, keyboard, sheet, light and cinematic settings back to how Vision comes. Your presets, files and sounds stay.")));
+	Nav->AddSlot().AutoHeight()[Restore];
 
 	auto Content = SNew(SVerticalBox);
 	Content->AddSlot().AutoHeight()[SNew(SHorizontalBox)
@@ -271,9 +299,10 @@ void URecitalSettings::Refresh()
 	{
 		const auto Heading = [&](const TCHAR* Name) { Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(Name,20,Brass))]; };
 		Heading(TEXT("Cinematic score view"));
-		Row(TEXT("Notes     M"), Choices({TEXT("Appear when played"), TEXT("Faded, then lit"), TEXT("Always shown")},
-			[&Look](){return Look.ScoreNotes;}, [&Look,Apply](int32 I){Look.ScoreNotes = I; Apply();}));
-		Row(TEXT("Moving position line     N"), Switch([&Look](){return Look.bScoreLine;}, [&Look,Apply](){Look.bScoreLine = !Look.bScoreLine; Apply();}));
+		// Shown in the same order as on the strip. ScoreNotes keeps its saved values: 0 appear, 1 faded, 2 always.
+		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
+			[&Look](){return (Look.ScoreNotes + 1) % 3;}, [&Look,Apply](int32 I){Look.ScoreNotes = (I + 2) % 3; Apply();}));
+		Row(*Vision::Hint(TEXT("Moving line"), Vision::EAction::ToggleLine), Switch([&Look](){return Look.bScoreLine;}, [&Look,Apply](){Look.bScoreLine = !Look.bScoreLine; Apply();}));
 		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
 		Toggle(TEXT("Show piece title"), Look.bTitle);
 		Heading(TEXT("Light on the page"));
@@ -329,14 +358,16 @@ void URecitalSettings::Refresh()
 	}
 	else if (Page == 1)
 	{
-		Toggle(TEXT("Show score     N"), Look.bSheet);
-		Row(TEXT("Notation     M"), Choices({TEXT("Follow line"), TEXT("Reveal on strike"), TEXT("Faded, then lit")},
+		Toggle(*Vision::Hint(TEXT("Show the sheet music"), Vision::EAction::ToggleSheet), Look.bSheet);
+		// The one order and the one set of names of the note display, as in UI_TEXT.md.
+		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
 			[&Look](){return !Look.bReveal ? 0 : Look.bFaded ? 2 : 1;}, [&Look,Apply](int32 I){Look.bReveal = I > 0; Look.bFaded = I == 2; Apply();}));
+		Hint(TEXT("Always shown prints every note and moves a line along them. The other two hide or fade each note until it is played."));
 		Row(TEXT("Paper"), Choices({TEXT("Parchment"), TEXT("Midnight")},
 			[&Look](){return int32(Look.bDarkSheet);}, [&Look,Apply](int32 I){Look.bDarkSheet = I == 1; Apply();}));
 		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Highlight sounding notes"), Look.bHighlight);
-		Row(TEXT("Music theory     H"), Choices({TEXT("Off"), TEXT("Numerals"), TEXT("With chords"), TEXT("With rhythm")},
+		Row(*Vision::Hint(TEXT("Music theory"), Vision::EAction::Analysis), Choices({TEXT("Off"), TEXT("Numerals"), TEXT("With chords"), TEXT("With rhythm")},
 			[&Look](){return Look.Analysis;}, [&Look,Apply](int32 I){Look.Analysis = I; Apply();}));
 		Row(TEXT("PDF paper"), Choices({TEXT("A4"), TEXT("Letter")}, [this](){ return int32(bLetter); }, [this](int32 I){ bLetter = I == 1; }));
 		Row(TEXT("PDF measure numbers"), Choices({TEXT("Off"), TEXT("On")}, [this](){ return int32(bPdfNumbers); }, [this](int32 I){ bPdfNumbers = I == 1; }));
@@ -353,19 +384,35 @@ void URecitalSettings::Refresh()
 	}
 	else if (Page == 2)
 	{
-		Row(TEXT("Wait for notes     P"),Choices({TEXT("Off"), TEXT("Both hands"),TEXT("Left"),TEXT("Right")},
+		const auto Heading = [&](const TCHAR* Name) { Body->AddSlot().AutoHeight().Padding(0,16,0,4)[Enter(Label(Name,20,Brass))]; };
+		// Speed lives in the transport. It is shown here so that the page is complete, not changed in two places.
+		Row(TEXT("Speed"), SNew(STextBlock).Font(Recital::UI(13,true)).ColorAndOpacity(Brass).Text_Lambda([NM]()
+		{
+			return FText::FromString(NM->GetMode() == EVisionMode::Playback
+				? FString::Printf(TEXT("%.0f%%   (tempo %.0f)"), NM->GetPlaybackRate() * 100.f, NM->GetCurrentTempo())
+				: FString::Printf(TEXT("Grid tempo %.0f"), NM->GetCurrentTempo()));
+		}));
+		Hint(*FString::Printf(TEXT("Change the speed in the transport, or with %s and %s."), *Vision::KeyText(Vision::EAction::Slower), *Vision::KeyText(Vision::EAction::Faster)));
+		Heading(TEXT("Practice"));
+		Row(*Vision::Hint(TEXT("Wait for notes"), Vision::EAction::Practice),Choices({TEXT("Off"), TEXT("Both hands"),TEXT("Left"),TEXT("Right")},
 			[&Look](){return Look.Practice;},[&Look,Apply](int32 I){Look.Practice=I; Apply();}));
-		Hint(TEXT("In guided practice, only your keys sound. Play all the indicated notes to continue."));
+		Hint(TEXT("Guided practice stops until you play the marked notes of the chosen hand. Only your keys sound for that hand."));
+		// Which hands the playback sounds. It works through the hand volumes on Hands & takes, and says so.
+		Row(TEXT("Hands that play back"),Choices({TEXT("Both"),TEXT("Left only"),TEXT("Right only"),TEXT("Neither")},
+			[&Look](){return (Look.LeftTouch==0 ? 2 : 0) + (Look.RightTouch==0 ? 1 : 0);},
+			[&Look,Apply](int32 I)
+			{
+				// Only a hand that changes is touched, so a volume of your own is kept.
+				const auto MuteHand = [](float& Touch, bool bMute) { if (bMute) Touch = 0.f; else if (Touch == 0.f) Touch = 1.f; };
+				MuteHand(Look.LeftTouch, (I & 2) != 0);
+				MuteHand(Look.RightTouch, (I & 1) != 0);
+				Apply();
+			}));
+		Hint(TEXT("This sets the left or right hand volume on Hands & takes to 0%, and back to 100% when you turn the hand on again."));
 		Toggle(TEXT("Count-in before falling notes"), Look.bLead);
-		Row(TEXT("ML interpretation     I"), Button(TEXT("Open"), [HUD](){ HUD->ShowInterpretation(true); }));
-		Row(TEXT("Tempo"), SNew(SHorizontalBox)
-			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("  -  "), [NM](){NM->StepTempo(-1);})]
-			+SHorizontalBox::Slot().AutoWidth().Padding(10,0).VAlign(VAlign_Center)
-			[SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Brass).Text_Lambda([NM](){return FText::FromString(FString::Printf(TEXT("%.0f BPM"), NM->GetCurrentTempo()));})]
-			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("  +  "), [NM](){NM->StepTempo(1);})]
-			+SHorizontalBox::Slot().AutoWidth().Padding(8,0,0,0)[Button(TEXT("Reset"),[NM](){NM->ResetTempo();})]);
-		Row(TEXT("Count-in length"),Slider(Look.LeadSeconds,.5f,5,.1f,1000,TEXT(" ms"),Apply));
-		Row(TEXT("Repeat     R"),Switch([NM](){return NM->bLoop;},[NM](){NM->ToggleLoop();}));
+		Row(TEXT("Count-in length"),Slider(Look.LeadSeconds,.5f,5,.1f,1,TEXT(" s"),Apply,1));
+		Heading(TEXT("Repeat a passage"));
+		Row(*Vision::Hint(TEXT("Loop"), Vision::EAction::LoopToggle),Switch([NM](){return NM->bLoop;},[NM](){NM->ToggleLoop();}));
 		Row(TEXT("Loop points"),SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
 			[SNew(STextBlock).Font(Recital::UI(12,true)).ColorAndOpacity(Brass).Text_Lambda([NM]()
@@ -375,8 +422,10 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Set A"),[NM](){NM->SetLoopPoint(false);})]
 			+SHorizontalBox::Slot().AutoWidth().Padding(6,0)[Button(TEXT("Set B"),[NM](){NM->SetLoopPoint(true);})]
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear"),[NM](){NM->ClearLoop();})]);
+		Heading(TEXT("Playing style"));
+		Row(*Vision::Hint(TEXT("How Expressive plays"), Vision::EAction::Interpretation), Button(TEXT("Open Interpretation"), [HUD](){ HUD->ShowInterpretation(true); }));
+		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) plays the way pianists play, shaped under Interpretation. Switch with B or in the header."));
 		Toggle(TEXT("Visual metronome"),Look.bPulse);
-		Hint(TEXT("Straight keeps the original timing and touch. ML plays the way you choose under Interpretation."));
 	}
 	else if (Page==6)
 	{
@@ -384,8 +433,11 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Bloom"),Slider(Look.Bloom,0,1.5f,.01f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Strike sparks"), Look.bSparks);
 		Row(TEXT("Spark brightness"),Slider(Look.SparkLevel,.1f,2,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Spark fade"),Slider(Look.SparkTail,.1f,2,.05f,1000,TEXT(" ms"),Apply));
+		Row(TEXT("Spark fade"),Slider(Look.SparkTail,.1f,2,.05f,1,TEXT(" s"),Apply,2));
 		Toggle(TEXT("Reflected light"), Look.bBounce);
+		Body->AddSlot().AutoHeight().Padding(0,16,0,4)[Enter(Label(TEXT("Interface"),20,Brass))];
+		// Applied by the HUD to every panel and the header at once, and saved with the other settings.
+		Row(TEXT("Text and UI size"), Slider(NM->Studio.UIScale,.8f,1.5f,.05f,100,TEXT("%"),[NM](){ NM->QueueSave(); }));
 		Row(TEXT("Animated controls"), Switch([NM](){return NM->Studio.bMotion;},[NM](){NM->Studio.bMotion=!NM->Studio.bMotion; NM->QueueSave();}));
 		for (TActorIterator<APianoManager> It(GetWorld()); It; ++It)
 		{
@@ -443,10 +495,11 @@ void URecitalSettings::Refresh()
 			[NM](){return NM->Look.Room;}, [NM,Select](int32 I){NM->Look.Room = I; Select(0);}));
 		auto Pick = Button(TEXT("Video or audio"), [HUD](){HUD->ChooseMedia(false);});
 		Pick->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return !NM->IsRecording() && !NM->bMatching;}));
-		auto Match = Button(TEXT("Match performance"), [HUD](){HUD->ChooseMedia(true);});
+		auto Match = Button(TEXT("Follow a recording"), [HUD](){HUD->ChooseMedia(true);});
+		Match->SetToolTipText(FText::FromString(TEXT("Choose a video or audio recording of this piece. The notes then follow its timing (matching a performance).")));
 		Match->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return NM->HasPerformance() && !NM->bMatching && !NM->IsRecording();}));
 		auto Clear = Button(TEXT("Clear"), [HUD](){HUD->RemoveMedia();});
-		Clear->SetToolTipText(FText::FromString(TEXT("Remove video and audio, restore the original timing and unlock Straight / ML.")));
+		Clear->SetToolTipText(FText::FromString(TEXT("Remove the video and audio, go back to the timing of the file and unlock As written and Expressive.")));
 		Clear->SetEnabled(TAttribute<bool>::CreateLambda([HUD,NM](){return !NM->IsRecording() && (HUD->HasMedia() || NM->IsMatched() || NM->bMatching);}));
 		Row(TEXT("Local media"), SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth()[Pick]
@@ -457,14 +510,14 @@ void URecitalSettings::Refresh()
 			{
 				if (!HUD->MediaStatus.IsEmpty()) return FText::FromString(HUD->MediaStatus);
 				if (NM->Look.Scene) return FText::FromString(TEXT("Play live or press Space for playback. Score view restores notation and its background."));
-				return FText::FromString(NM->HasPerformance() ? TEXT("A file is heard instead of the piano. Use Match performance for a recording of this piece, so that the notes follow it.") :
+				return FText::FromString(NM->HasPerformance() ? TEXT("A file is heard instead of the piano. Use Follow a recording for a recording of this piece, so that the notes follow it.") :
 					TEXT("A file is heard instead of the piano. Import a score first to match a performance."));
 			})]];
 		Row(TEXT("Sound with a file"), Choices({TEXT("File only"), TEXT("File and piano"), TEXT("Piano only")},
 			[HUD](){return HUD->MediaMix;}, [HUD](int32 I){HUD->MediaMix = I;}));
 		Row(TEXT("Background brightness"), Slider(Look.VideoLight,.05f,.9f,.05f,100,TEXT("%"),Apply));
 		Row(TEXT("Media offset"), Slider(HUD->VideoOffset,-2,2,.01f,1000,TEXT(" ms"),{}));
-		Row(TEXT("Hide controls after"),Slider(Look.HideDelay,1,10,.5f,1000,TEXT(" ms"),Apply));
+		Row(TEXT("Hide controls after"),Slider(Look.HideDelay,1,10,.5f,1,TEXT(" s"),Apply,1));
 		Score();
 	}
 	else if (Page==4)
@@ -482,21 +535,25 @@ void URecitalSettings::Refresh()
 		Labels(TEXT("Ribbon labels"),Look.RollLabels);
 		Row(TEXT("Keyboard framing"),Choices({TEXT("88 keys"),TEXT("Fit piece"),TEXT("Centre")},
 			[&Look](){return Look.Zoom;},[&Look,Apply](int32 I){Look.Zoom=I; Apply();}));
-		Row(TEXT("Hand split   /   MIDI note"),Slider(Look.Split,21,108,1,1,TEXT(""),Apply));
+		Row(TEXT("Hand split"),Slider(Look.Split,21,108,1,1,TEXT(""),Apply,0,
+			[](float V) { return TEXT("at ") + NoteName(FMath::RoundToInt32(V)); },
+			[](float V) { return FString::Printf(TEXT("MIDI note %d. Lower notes are the left hand."), FMath::RoundToInt32(V)); }));
 		Toggle(TEXT("Sustain indicator"),Look.bPedal);
 		Toggle(TEXT("Play with computer keys"),Look.bKeys);
-		Row(TEXT("Typing octave     Z  /  X"),Slider(Look.Octave,1,6,1,1,TEXT(""),Apply));
-		Row(TEXT("Typing velocity"),Slider(Look.TypingTouch,1,127,1,1,TEXT(""),Apply));
+		Row(*FString::Printf(TEXT("Computer piano starts at (%s, %s)"), *Vision::KeyText(Vision::EAction::OctaveDown), *Vision::KeyText(Vision::EAction::OctaveUp)),
+			Slider(Look.Octave,1,6,1,1,TEXT(""),Apply,0,
+			[](float V) { return NoteName(12 * (1 + FMath::RoundToInt32(V))); },
+			[](float V) { return FString::Printf(TEXT("A plays MIDI note %d"), 12 * (1 + FMath::RoundToInt32(V))); }));
+		Row(TEXT("Computer piano loudness"),Slider(Look.TypingTouch,1,127,1,1,TEXT(" of 127"),Apply,0,{},
+			[](float V) { return FString::Printf(TEXT("Every computer key plays at MIDI velocity %d"), FMath::RoundToInt32(V)); }));
 		Hint(TEXT("Hand split applies when the file has no hand assignments. Sky view always uses the full keyboard."));
 	}
 	else if (Page==7)
 	{
-		Row(TEXT("Left hand velocity"),Slider(Look.LeftTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Right hand velocity"),Slider(Look.RightTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Live monitor velocity"),Slider(Look.LiveTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Practise with"),Choices({TEXT("Both"),TEXT("Left only"),TEXT("Right only"),TEXT("Silent")},
-			[&Look](){return (Look.LeftTouch==0 ? 2 : 0) + (Look.RightTouch==0 ? 1 : 0);},
-			[&Look,Apply](int32 I){Look.LeftTouch=I&2 ? 0.f : 1.f; Look.RightTouch=I&1 ? 0.f : 1.f; Apply();}));
+		Row(TEXT("Left hand volume"),Slider(Look.LeftTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
+		Row(TEXT("Right hand volume"),Slider(Look.RightTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
+		Row(TEXT("Volume of what you play live"),Slider(Look.LiveTouch,0,1.5f,.05f,100,TEXT("%"),Apply));
+		Hint(TEXT("Set a hand to 0% to practise it yourself. Hands that play back on the Playback page does the same in one click."));
 		Row(TEXT("Autosave recorded takes"),Switch([NM](){return NM->Studio.bSaveTakes;},[NM](){NM->Studio.bSaveTakes=!NM->Studio.bSaveTakes; NM->QueueSave();}));
 		auto Browse = Button(TEXT("Open a take"),[HUD](){ HUD->ToggleSettings(); HUD->ChooseScore(false,true); });
 		Browse->SetEnabled(TAttribute<bool>::CreateLambda([HUD,NM](){ return !HUD->IsImporting() && !NM->IsRecording(); }));
@@ -510,37 +567,38 @@ void URecitalSettings::Refresh()
 	}
 	else
 	{
-		auto Group = [&](const TCHAR* Title,std::initializer_list<TPair<const TCHAR*,const TCHAR*>> Items)
+		// Written from the same table that reads the keys, so it cannot fall behind.
+		TArray<const TCHAR*> Groups;
+		for (const Vision::FActionInfo& Info : Vision::Actions()) if (!Groups.Contains(Info.Group)) Groups.Add(Info.Group);
+		for (const TCHAR* Group : Groups)
 		{
-			Body->AddSlot().AutoHeight().Padding(0,12,0,12)[Label(Title,20,Brass)];
-			TSharedPtr<SHorizontalBox> Pair;
-			int I=0;
-			for (auto Item : Items)
+			Body->AddSlot().AutoHeight().Padding(0,14,0,8)[Label(Group,20,Brass)];
+			for (const Vision::FActionInfo& Info : Vision::Actions())
 			{
-				if (I++%2==0)
-				{
-					Pair=SNew(SHorizontalBox);
-					Body->AddSlot().AutoHeight().Padding(0,0,0,9)[Pair.ToSharedRef()];
-				}
-				Pair->AddSlot().FillWidth(1)[SNew(SHorizontalBox)
-					+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(121)[TextLabel(Item.Key,12,Jade,true)]]
-					+SHorizontalBox::Slot().FillWidth(1)[TextLabel(Item.Value,12)]];
+				if (FCString::Strcmp(Info.Group, Group) != 0) continue;
+				Body->AddSlot().AutoHeight().Padding(0,0,0,8)[SNew(SHorizontalBox)
+					+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(190)[TextLabel(Vision::KeyText(Info.Id),13,Jade,true)]]
+					+SHorizontalBox::Slot().FillWidth(1)[TextLabel(Info.Name,13)]
+					+SHorizontalBox::Slot().AutoWidth().Padding(12,0,0,0)[SNew(SBox).WidthOverride(300)
+						[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(Vision::Where(Info)))]]];
 			}
 			Body->AddSlot().AutoHeight().Padding(0,5)[Rule()];
-		};
-		Group(TEXT("Playback"),{{TEXT("Space"),TEXT("Play / pause")},{TEXT("Home"),TEXT("Beginning")},
-			{TEXT("Left / Right"),TEXT("Seek 5 seconds")},{TEXT("Up / Down"),TEXT("Change tempo")},
-			{TEXT("[   /   ]"),TEXT("Mark loop A / B")},{TEXT("R   /   \\"),TEXT("Repeat / clear loop")},
-			{TEXT("B"),TEXT("Straight / ML")},{TEXT("Backspace"),TEXT("Return to live")}});
-		Group(TEXT("Library & studio"),{{TEXT("F1"),TEXT("Shortcuts")},{TEXT("F2   /   Ctrl + O"),TEXT("Open file")},
-			{TEXT("F3"),TEXT("Sheets")},{TEXT("F4"),TEXT("Record / finish")},
-			{TEXT("Ctrl + S"),TEXT("Save MIDI & settings")},{TEXT("F5   /   1 to 6"),TEXT("Presets / apply")},
-			{TEXT("F6   /   F7"),TEXT("Lighting / sky")},{TEXT("F8   /   F9"),TEXT("Settings / cinema")},
-			{TEXT("P"),TEXT("Wait for notes")},{TEXT("Esc"),TEXT("Close panel / cinema")},
-			{TEXT("I   /   C"),TEXT("Interpretation / compare")},{TEXT("PgUp   /   PgDn"),TEXT("Previous / next piece")},
-			{TEXT("V   /   Q"),TEXT("Sound / compare with Neutral")},
-			{TEXT("N   /   M"),TEXT("Sheet or line / note display")},{TEXT("Z   /   X"),TEXT("Octave down / up")}});
-		Group(TEXT("Computer piano"),{{TEXT("A S D F G H J K L"),TEXT("White keys")},{TEXT("W E T Y U O"),TEXT("Black keys")}});
+		}
+		Body->AddSlot().AutoHeight().Padding(0,14,0,8)[Label(TEXT("Computer piano"),20,Brass)];
+		FString White, Black;
+		for (const Vision::FPianoKey& Piano : Vision::ComputerPianoKeys())
+		{
+			static const bool bBlack[12] = {false,true,false,true,false,false,true,false,true,false,true,false};
+			FString& KeysRow = bBlack[Piano.Offset % 12] ? Black : White;
+			KeysRow += (KeysRow.IsEmpty() ? TEXT("") : TEXT(" ")) + Piano.Key.GetDisplayName().ToString();
+		}
+		Body->AddSlot().AutoHeight().Padding(0,0,0,8)[SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(190)[TextLabel(White,13,Jade,true)]]
+			+SHorizontalBox::Slot().FillWidth(1)[TextLabel(TEXT("White keys, from C"),13)]];
+		Body->AddSlot().AutoHeight().Padding(0,0,0,8)[SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(190)[TextLabel(Black,13,Jade,true)]]
+			+SHorizontalBox::Slot().FillWidth(1)[TextLabel(TEXT("Black keys"),13)]];
+		Hint(TEXT("The computer piano plays while \"Play with computer keys\" is on and no panel is open. Letters held with Ctrl, Alt or Shift are commands, not notes."));
 	}
 
 	Frame->SetContent(SNew(SBorder).BorderImage(&Scrim).Padding(28.f)

@@ -271,9 +271,8 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 		}
 	}
 #endif
-	// The reader card covers everything else until it is answered.
+	// The reader card covers everything else until it is answered. Only its own keys act.
 	const bool bAsking = ReaderCard->IsAsking() || bImporting;
-	const auto Pressed = [Player, bAsking](const FKey& Key) { return !bAsking && Player->WasInputKeyJustPressed(Key); };
 	if (bAsking)
 	{
 		LastMotion = FPlatformTime::Seconds();
@@ -284,9 +283,6 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 		else if (Player->WasInputKeyJustPressed(EKeys::Enter)) ReaderCard->Confirm();
 		else if (Player->WasInputKeyJustPressed(EKeys::Escape)) ReaderCard->Close();
 	}
-	const bool Ctrl = Player->IsInputKeyDown(EKeys::LeftControl) || Player->IsInputKeyDown(EKeys::RightControl);
-	if (Pressed(EKeys::F1)) OnShortcutsClicked();
-	if (Pressed(EKeys::F5)) OnPresetsClicked();
 	if (IsOpen(Interpretation) && !IsOpen(Preferences) && !IsOpen(Sections))
 	{
 		Interpretation->Update();
@@ -301,47 +297,8 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 		if (bWasTyping && !NM.bTyping) FSlateApplication::Get().SetAllUserFocusToGameViewport();
 		bWasTyping = NM.bTyping;
 	}
-	if (!NM.bTyping && !IsOpen(Sections))
-	{
-		if (Pressed(EKeys::I) && !NM.IsRecording()) OnInterpretationClicked();
-		if (Pressed(EKeys::V) && !Ctrl) OnSoundClicked();
-		if (Pressed(EKeys::Q)) CompareSound();
-		if (Pressed(EKeys::C) && !NM.IsRecording() && NM.HasPerformance())
-		{
-			NM.Interpreter.SwapSides();
-			if (IsOpen(Interpretation)) Interpretation->Refresh();
-		}
-		if (NM.Interpreter.bMap && NM.HasPerformance() && !NM.IsRecording() && (Pressed(EKeys::PageUp) || Pressed(EKeys::PageDown)))
-		{
-			// Back goes to the beginning of this piece first.
-			const auto& Mind = NM.Interpreter;
-			const int32 At = NM.GetSourceBar(), Piece = FMath::Max(0, Mind.Map.PieceAt(At));
-			const int32 To = Pressed(EKeys::PageDown) ? Piece + 1 : At > FMath::Max(Mind.Map.Pieces[Piece].Bar, Mind.FirstBar) ? Piece : Piece - 1;
-			if (Mind.Pieces().Contains(To)) NM.SeekSourceBar(FMath::Max(Mind.FirstBar, Mind.Map.Pieces[To].Bar));
-		}
-		if (Ctrl && Pressed(EKeys::S) && !bImporting) OnSaveClicked();
-		if (!IsOpen(Preferences))
-		{
-			if (!bImporting && !NM.IsRecording() && (Pressed(EKeys::F2) || (Ctrl && Pressed(EKeys::O)))) OnImportScoreClicked();
-			if (!bImporting && !NM.IsRecording() && Pressed(EKeys::F3)) OnSectionsClicked();
-			if (!bImporting && Pressed(EKeys::F4) && !Player->IsInputKeyDown(EKeys::LeftAlt) && !Player->IsInputKeyDown(EKeys::RightAlt))
-			{
-				if (NM.IsRecording()) OnStopRecordClicked();
-				else if (!NM.bMatching) OnStartRecordClicked();
-			}
-			if (Pressed(EKeys::BackSpace) && !NM.IsRecording()) OnLiveModeClicked();
-		}
-	}
-	if (Pressed(EKeys::F8)) ToggleSettings();
-	if (Pressed(EKeys::F9)) ToggleCinema();
-	if (Pressed(EKeys::Escape))
-	{
-		if (IsOpen(Sections)) ShowSections(false);
-		else if (IsOpen(Preferences)) ToggleSettings();
-		else if (IsOpen(Interpretation)) ShowInterpretation(false);
-		else if (IsOpen(SoundPanel)) ShowSound(false);
-		else if (NM.bCinema) ToggleCinema();
-	}
+	NM.bPanelOpen = bAsking || OpenPanels() != Vision::EPanel::None;
+	if (!bAsking) PollActions(NM, *Player);
 	BtnCinema->SetIsEnabled(!NM.IsRecording());
 	const double Now = FPlatformTime::Seconds();
 	const FVector2D Mouse = Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
@@ -358,6 +315,12 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 	{
 		Player->CurrentMouseCursor = Hide ? EMouseCursor::None : EMouseCursor::Default;
 		bCursorHidden = Hide;
+		// The first time the controls leave, say how to bring them back. Once a session is enough.
+		if (Hide && !bHideExplained && !FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
+		{
+			bHideExplained = true;
+			Toast(TEXT("Move the mouse to show the controls."), EVisionToast::Info, Vision::Hint(TEXT("Leave cinematic mode"), Vision::EAction::Close), TEXT("CinemaHint"));
+		}
 	}
 	SuppressPracticeView(NM.bCinema);
 	SheetMusic->UpdateScene(NM);
@@ -521,12 +484,14 @@ void UMainMenuWidget::OpenMedia(const FString& Path, bool bMatch)
 	if (!NM->HasPerformance())
 	{
 		MediaStatus = TEXT("Import the matching score or record a take first.");
+		Toast(MediaStatus, EVisionToast::Warning);
 		return;
 	}
 	const int32 Job = ++MediaJob;
 	const int32 Revision = NM->GetSheetRevision();
 	NM->bMatching = true;
 	MediaStatus = TEXT("Matching pitch and timing locally...");
+	Toast(TEXT("Matching the recording to the notes..."), EVisionToast::Info, FString(), TEXT("Media"));
 	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<UMainMenuWidget>(this), Job, Revision, Path, Input = NM->MatchInput()]()
 	{
 		auto Match = FPerformanceMatch::Analyse(Path, Input);
@@ -540,11 +505,13 @@ void UMainMenuWidget::OpenMedia(const FString& Path, bool bMatch)
 			if (Manager->GetSheetRevision() != Revision || Manager->IsRecording())
 			{
 				Menu->MediaStatus = TEXT("The take changed. Match again when ready.");
+				Menu->Toast(Menu->MediaStatus, EVisionToast::Warning, FString(), TEXT("Media"));
 				return;
 			}
 			if (!Result.Error.IsEmpty())
 			{
 				Menu->MediaStatus = Result.Error;
+				Menu->Toast(Result.Error, EVisionToast::Error);
 				return;
 			}
 			Manager->ApplyMatch(Result);
@@ -559,7 +526,7 @@ void UMainMenuWidget::OpenMedia(const FString& Path, bool bMatch)
 			Menu->OpenClip(bVideo ? Menu->Film : Menu->Track, Path, true);
 			if (Menu->HasMedia())
 				Menu->MediaStatus = FString::Printf(TEXT("%d attacks matched  /  %s"), Result.Points.Num(), *FPaths::GetCleanFilename(Path).Left(40));
-			Menu->ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+			Menu->Toast(Menu->MediaStatus, EVisionToast::Success, FString(), TEXT("Media"));
 #if !UE_BUILD_SHIPPING
 			if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && FParse::Param(FCommandLine::Get(), TEXT("ProbePlayback")))
 				Manager->StartPlayback();
@@ -621,7 +588,11 @@ void UMainMenuWidget::OpenClip(FMediaClip& Clip, const FString& Path, bool bMatc
 			if (!Menu || Menu->Track.Job != Job) return;
 			Menu->MediaStatus = FPaths::GetCleanFilename(Path).Left(48);
 			Menu->StartClip(Menu->Track, Ready);
-			if (Ready.IsEmpty()) Menu->MediaStatus = TEXT("Cannot read this file. Install FFmpeg, or use M4A or WAV.");
+			if (Ready.IsEmpty())
+			{
+				Menu->MediaStatus = TEXT("Cannot read this file. Install FFmpeg, or use M4A or WAV.");
+				Menu->Toast(Menu->MediaStatus, EVisionToast::Error);
+			}
 		});
 	});
 }
@@ -654,6 +625,7 @@ void UMainMenuWidget::StartClip(FMediaClip& Clip, const FString& File)
 	if (File.IsEmpty() || !Clip.Player->OpenFile(File))
 	{
 		MediaStatus = &Clip == &Film ? TEXT("Cannot open video. Try an H.264 MP4.") : TEXT("Cannot open audio. Try M4A or WAV.");
+		Toast(MediaStatus, EVisionToast::Error);
 		Clip.Path.Reset();
 	}
 }
@@ -691,6 +663,7 @@ bool UMainMenuWidget::SyncClip(UNoteManagerSubsystem& NM, FMediaClip& Clip, bool
 	{
 		OpenClip(Clip, FString(), false);
 		MediaStatus = Why;
+		Toast(Why, EVisionToast::Error);
 		return false;
 	};
 	if (Player->HasError() || (Player->IsReady() && Player->GetNumTracks(bFilm ? EMediaPlayerTrack::Video : EMediaPlayerTrack::Audio) == 0))
