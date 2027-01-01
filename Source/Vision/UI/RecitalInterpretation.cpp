@@ -148,7 +148,7 @@ TSharedRef<SWidget> URecitalInterpretation::Card(const FString& Id, const FStrin
 	}
 	Tools->AddSlot().AutoWidth()[SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false).ContentPadding(FMargin(6, 5)).ToolTipText(Say(TEXT("Favourite")))
 		.OnClicked_Lambda([this, I, Id]() { I->ToggleFavourite(Id); Refresh(); return FReply::Handled(); })
-		[SNew(STextBlock).Font(Icon(12)).Text_Lambda([Favourite]() { return Say(Favourite() ? TEXT("\uE735") : TEXT("\uE734")); }).ColorAndOpacity_Lambda([Favourite]() -> FSlateColor { return Favourite() ? Brass : Line; })]];
+		[SNew(STextBlock).Font(Icon(12)).Text_Lambda([Favourite]() { return Say(Favourite() ? TEXT("\uE735") : TEXT("\uE734")); }).ColorAndOpacity_Lambda([Favourite]() -> FSlateColor { return Favourite() ? Brass : Mist; })]];
 	return SNew(SBox).HeightOverride(58)
 		[SNew(SButton).ButtonStyle(&CardStyle()).IsFocusable(false).ContentPadding(FMargin(13, 5, 4, 5)).HAlign(HAlign_Fill).VAlign(VAlign_Center).ToolTipText(Say(Note))
 			.ButtonColorAndOpacity_Lambda([Chosen]() { return Chosen() ? Color(TEXT("673948")) : Panel; })
@@ -189,7 +189,7 @@ TSharedRef<SWidget> URecitalInterpretation::Styles()
 		[SNew(SOverlay)
 			+SOverlay::Slot()[SNew(SBox).Visibility_Lambda([Blended]() { return Blended() ? EVisibility::Visible : EVisibility::Collapsed; })
 				[Track(0, 1, [I]() { return I->Current().Mix; }, [I](float V) { I->Blend(FString(I->Current().Second), V); }, 150)]]
-			+SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(STextBlock).Font(Icon(14)).ColorAndOpacity(Line).Text(Say(TEXT("\uE710")))
+			+SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[SNew(STextBlock).Font(Icon(14)).ColorAndOpacity(Mist).Text(Say(TEXT("\uE710")))
 				.Visibility_Lambda([Blended]() { return Blended() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })]]
 		+SHorizontalBox::Slot().AutoWidth()[Holder(1)]
 		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(28)[SNew(SBox).Visibility_Lambda([Blended]() { return Blended() ? EVisibility::Visible : EVisibility::Collapsed; })

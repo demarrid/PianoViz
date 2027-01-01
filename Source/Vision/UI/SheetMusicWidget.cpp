@@ -299,7 +299,7 @@ int32 USheetMusicWidget::DrawSystem(const UNoteManagerSubsystem& Manager, const 
 		const float Drop = (Measure->GetMaxCharacterHeight(Font, Zoom) + Measure->GetBaseline(Font, Zoom)) / Zoom;
 		return Fonts.Add(Key, {Font, Drop});
 	};
-	const FSlateFontInfo Small = Recital::Font(10, true);
+	const FSlateFontInfo Small = Recital::FontAt(10, true);
 
 	// Light on the page. It is soft at the edge, so one piece serves a point, a line or a whole word.
 	const float Glow = bPrint ? 0.f : Notes->Look.NoteGlow;

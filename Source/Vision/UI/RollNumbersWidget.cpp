@@ -49,7 +49,7 @@ int32 URollNumbersWidget::NativePaint(
 	const auto Draw = [&](FString Text, FVector2f Center, int32 Size, FLinearColor Tint, bool Back=false)
 	{
 		if (Text.IsEmpty() || Center.X<0 || Center.X>View.X || Center.Y<0 || Center.Y>View.Y) return;
-		auto Face = Recital::UI(Size,true);
+		auto Face = Recital::UIAt(Size,true);
 		const FVector2f Extent(Measure->Measure(Text,Face));
 		const FVector2f Corner = Center-Extent*.5f;
 		if (Back)

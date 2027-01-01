@@ -11,6 +11,7 @@
 
 #include "Async/Async.h"
 #include "Blueprint/WidgetTree.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Components/MidiInputComponent.h"
 #include "Components/Button.h"
 #include "Components/Border.h"
@@ -69,7 +70,7 @@ UButton* UMainMenuWidget::MakeButton(const FString& Label, UTextBlock** OutLabel
 	const FLinearColor Base = Record ? Recital::Color(TEXT("37232C")) : Recital::Panel;
 	const FVector4 Shape = Primary ? FVector4(16,16,3,16) : Record ? FVector4(22) : FVector4(3,18,3,18);
 	Style.Normal = FSlateRoundedBoxBrush(Primary ? Recital::Brass : Base, Shape, Primary ? Recital::Brass : Recital::Line, 1.f);
-	Style.Hovered = FSlateRoundedBoxBrush(Primary ? Recital::Ivory : Recital::Line, Shape, Recital::Brass, 1.f);
+	Style.Hovered = FSlateRoundedBoxBrush(Primary ? Recital::Ivory : Recital::HoverFace, Shape, Recital::Brass, 1.f);
 	Style.Pressed = FSlateRoundedBoxBrush(Primary ? Recital::Jade : Recital::Ink, Shape);
 	Style.NormalPadding = Style.PressedPadding = FMargin(13.f,12.f);
 	Btn->SetStyle(Style);
@@ -669,6 +670,13 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 		UpdateTransport(*NM);
 		UpdateEmptyState(*NM);
 		Animate(*NM, DeltaTime);
+		// Text and UI size scales every piece of Slate in the window, so layouts grow instead of overlapping.
+		const float Scale = FMath::Clamp(NM->Studio.UIScale, .8f, 1.5f);
+		if (!FMath::IsNearlyEqual(Scale, AppliedScale) && FSlateApplication::IsInitialized())
+		{
+			AppliedScale = Scale;
+			FSlateApplication::Get().SetApplicationScale(Scale);
+		}
 	}
 
 	// On a narrow window the header drops the names beside its icons before it shrinks anything.
@@ -689,7 +697,7 @@ void UMainMenuWidget::SelectSegment(UButton* Button, bool bActive)
 {
 	auto Style = Button->GetStyle();
 	Style.Normal = FSlateRoundedBoxBrush(bActive ? Recital::Jade : FLinearColor::Transparent, FVector4(2,16,2,16));
-	Style.Hovered = FSlateRoundedBoxBrush(bActive ? Recital::Ivory : Recital::Line, FVector4(2,16,2,16));
+	Style.Hovered = FSlateRoundedBoxBrush(bActive ? Recital::Ivory : Recital::HoverFace, FVector4(2,16,2,16));
 	Style.Pressed = FSlateRoundedBoxBrush(bActive ? Recital::Brass : Recital::Ink, FVector4(2,16,2,16));
 	Style.NormalPadding = Style.PressedPadding = FMargin(15.f, 8.f);
 	Button->SetStyle(Style);
@@ -704,7 +712,7 @@ void UMainMenuWidget::SetToggled(UButton* Button, UTextBlock* Mark, bool bOn)
 	const FMargin Padding = Style.NormalPadding;
 	const FVector4 Shape(3,18,3,18);
 	Style.Normal = FSlateRoundedBoxBrush(bOn ? Recital::Color(TEXT("673948")) : Recital::Panel, Shape, bOn ? Recital::Ivory : Recital::Line, bOn ? 1.5f : 1.f);
-	Style.Hovered = FSlateRoundedBoxBrush(Recital::Line, Shape, Recital::Brass, 1.f);
+	Style.Hovered = FSlateRoundedBoxBrush(Recital::HoverFace, Shape, Recital::Brass, 1.f);
 	Style.Pressed = FSlateRoundedBoxBrush(Recital::Ink, Shape);
 	Style.NormalPadding = Style.PressedPadding = Padding;
 	Button->SetStyle(Style);
