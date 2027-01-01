@@ -45,7 +45,7 @@ struct FScoreSection
 	static bool SaveAll(const TArray<FScoreSection>& Sheets);
 
 	/** Folders (including empty ones) and sheets share the existing atomic library file. */
-	static void LoadLibrary(TArray<FScoreSection>& Sheets, TArray<FString>& Folders);
+	static void LoadScoreLibrary(TArray<FScoreSection>& Sheets, TArray<FString>& Folders);
 	static bool SaveLibrary(const TArray<FScoreSection>& Sheets, const TArray<FString>& Folders);
 	/** Virtual paths are independent of the file system. Empty is the unfiled collection. */
 	static bool NormalizeFolder(const FString& Input, FString& Result);
