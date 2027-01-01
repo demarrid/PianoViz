@@ -4,7 +4,7 @@ The default PDF reader of the game since 30 December 2026, by the player's decis
 
 ## Game release and verification
 
-The current release is `round-trip-3`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
+The current release is `round-trip-5`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
 
 The normal PDF path and reader card call `USheetMusicParser::HasClockReading`. A saved score needs `count.txt` and a matching `release.txt`. On the next Clock open an old or unmarked reading is prepared again. The publisher writes a complete replacement in a temporary directory, preserves the previous folder under `Saved/Omr/clock/previous-readings` and restores it if the final rename fails. An explicit `-ClockScore` diagnostic still reads the specified cache directly.
 
@@ -25,6 +25,24 @@ The normal PDF path and reader card call `USheetMusicParser::HasClockReading`. A
 The library was prepared again with this release, and the studied recordings were matched again. Publish S.139 by name too, `clock_score.py s139`. Read afresh from the PDF, 19 of its bars have other notes than the tested reading.
 
 The files that were replaced are in `Saved/Omr/clock/round-trip/before-landing-2-2012`. Unreal compiles files that are clean in Git together. `Interpretation.cpp` and `InterpretationScore.cpp` both had a constant `Eps` and no longer built that way, and `ScoreRoute.cpp` and `ScorePerformer.cpp` would have been next. The constants in `Interpretation.cpp` and `ScoreRoute.cpp` have other names now, with the same values.
+
+
+### Probabilistic interpretation diagnostics (Round 3)
+
+Normal output still exports one deterministic reading, on the same pages32 geometry. Round 3 promotes two evidence-backed ranking rules after full-corpus no-loss verification: cross-hand quarter suffix timing and a competing two-ended slur interpretation. Experimental presence and staff/pitch candidate switches are off by default. They did not improve their development diagnostics. See CENSUS.md for the baseline, acceptance gates and actual recovered bars.
+
+```
+python explain.py RUN SCORE READ_INDEX trace.json --overlay scan.png --k 5
+python candidate_recall.py RUN --workers 4
+python nbest_audit.py RUN --set learn --workers 2 --k 5
+python nbest_audit.py RUN --set held --workers 2 --k 5
+python calibration.py RUN
+python explain.py RUN SCORE READ_INDEX trace.json --k 5 --calibration RUN/calibration-model.json
+```
+
+The last command optionally predicts empirical **reference agreement**, not a calibrated optical probability of each head or a posterior over candidate readings. A model must first be fitted with the supplied evaluator; it never alters output. Confidence scores and search costs are uncalibrated otherwise. Full historical pre-fusion detector boxes/logits are not in the existing cache. No new detection model or training data was acquired. The candidate explanation is optional and does not write to cached geometry.
+
+The diagnostic census reader supports `--disable-experiment joint_rhythm` and `--disable-experiment joint_curves` to isolate either accepted rule, without changing the release stamp or the normal entrypoint. Do not enable unverified experimental switches in the live reader.
 
 ### The release before, `round-trip-1`
 

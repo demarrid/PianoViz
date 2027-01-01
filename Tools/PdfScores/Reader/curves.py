@@ -222,6 +222,46 @@ def repeated_curves(held, rows, arcs, spaces, edges):
             and any(split for _, _, split in g) for k, _, _ in g}
 
 
+
+def slur_hypotheses(held,arcs,spaces,rule=RULE):
+    """Actual two-ended optical alternatives to a tie, including a non-equal-pitch slur.
+
+    Use measured curve ends and bow, not a harmonic guess or a blanket prohibition
+    on outer curves. Leave ambiguous and line-continuation arcs unresolved here.
+    """
+    by={}
+    for h in held:by.setdefault(h.system,[]).append(h)
+    result={}
+    for c,(_,system,box,conf,ends) in enumerate(arcs):
+        if not ends or conf<rule['confidence']:continue
+        l,_,r,_=box; y0,y1,bow=ends; sp=spaces[system]
+        here=by.get(system,[])
+        left=near(here,l,y0,bow,sp,rule,True);right=near(here,r,y1,bow,sp,rule,False)
+        choices=[]
+        for ca,a in left:
+            for cz,z in right:
+                if a is z or a.event.staff!=z.event.staff or z.at<=a.at+.01 or a.head.midi==z.head.midi:continue
+                if a.event.stem!=z.event.stem and a.event.stem and z.event.stem:continue
+                # Two distinct endpoints on an actual phrase, not two estimates of one head.
+                choices.append((ca+cz,ca,cz,a,z))
+        result[c]=sorted(choices,key=lambda q:q[:3])[:4]
+    return result
+
+
+def slur_competes(f,a,z,options):
+    """A stronger non-tie explanation must independently fit both actual ends."""
+    if not f[7] or f[18]:return False    # do not infer line-break stubs
+    ca,cz=f[19],f[20]
+    for total,left,right,u,v in options:
+        if u.event is a.event and v.event is z.event:continue
+        if left>ca+.02 or right>cz+.02:continue
+        # If the proposed tie is temporally continuous, demand both ends clearly closer.
+        if abs(a.end-z.at)<.05:
+            if ca-left<.3 or cz-right<.3:continue
+        elif ca+cz-total<.65:continue
+        if ca+cz-total>=.65:return True
+    return False
+
 def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
     """[(first, second, confidence)]. Each curve holds one pair, each head is held once on either side.
     The curves that were used are added to taken."""
@@ -231,6 +271,13 @@ def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
     p = weighed([f for f, *_ in rows], rule['belief'])
     for k in repeated_curves(held, rows, arcs, spaces, right_edges):
         p[k] = max(p[k], rule['belief'])
+    rejected=set()
+    if rule.get('competing_slurs',False):
+        slurs=slur_hypotheses(held,arcs,spaces,rule)
+        for k,(f,c,a,z) in enumerate(rows):
+            if slur_competes(f,a,z,slurs.get(c,())):
+                p[k]=0.
+                rejected.add((id(a),id(z)))
     used, start, stop, out = set(), set(), set(), []
     for k in np.argsort(-p):
         _, c, a, z = rows[k]
@@ -242,7 +289,7 @@ def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
         out.append((a, z, float(p[k])))
         if taken is not None:
             taken.append((arcs[c][0], tuple(arcs[c][2])))
-    return out+whole(held, out, start, stop, rule['share'])
+    return out+[t for t in whole(held, out, start, stop, rule['share']) if (id(t[0]),id(t[1])) not in rejected]
 
 
 def whole(held, ties, start, stop, share):

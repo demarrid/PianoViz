@@ -166,3 +166,8 @@ It should end with `all P 92.2 R 97.4 F1 94.7`.
 6. **Port to C++.** Suggested, not tested: export the detector to ONNX, run it in the app, port the Python reader, and check parity.
    Then build, run MIDI and MusicXML regressions, import all 116 pages of `s137.pdf`, and look at the notation and playback in the app.
 7. **Store and document.** Weights, licence files, scripts and instructions in the repository, and an updated README.
+
+
+## 2027-01-01 Round 3 handoff
+
+Round 3 builds on draft PR #10 head ae6e195; see CENSUS.md for exact legacy/corrected baselines, candidate coverage, accepted/rejected experiments and calibration evidence. Both selected default changes act after existing pages32 geometry; they do not invalidate its schema. Normal published reading advances to round-trip-5. The optional explain/overlay, K-best audit and calibration tools are evaluator/debug paths; they do not silently substitute reference labels or confidence-based guesses into output. The historical holdout is not a blind corpus. Next priorities are independently annotated symbol/position/owner labels, a genuinely composition-disjoint unseen evaluation set, raw per-scale boxes/logits, and evidence-backed presence/pitch hypotheses compatible with the full timing search, not a wider unbounded beam or harmonizing missing notes.

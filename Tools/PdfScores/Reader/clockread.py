@@ -881,6 +881,7 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     MOVE, SHORT = C.pop('move', MOVE), C.pop('short', SHORT)
     C.setdefault('blank', BLANK)
     tie_rule = {**tie_rule, **{k[4:]: C.pop(k) for k in list(C) if k.startswith('tie_')}}
+    if C.pop('joint_curves',True): tie_rule['competing_slurs']=True
     SIGN, STRAY = C.pop('sign', SIGN), C.pop('stray', STRAY)
     tell = tell or (lambda share: None)
     data = [page_of(p, cached(p)) for p in pngs]

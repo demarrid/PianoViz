@@ -545,7 +545,7 @@ def main():
     p.add_argument('--data')
     p.add_argument('--only')
     p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves'))
-    p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm',))
+    p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm','joint_curves'))
     p.add_argument('--no-copies', action='store_true')
     p.set_defaults(run=read_all)
     p = sub.add_parser('report')

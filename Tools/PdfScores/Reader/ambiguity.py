@@ -145,6 +145,39 @@ def candidate_pitches(page,h):
         candidates.update(12*(step//7+1)+SEMI[step%7]+v+12*shift for v in signs)
     return candidates
 
+
+def curve_lattice(reading,index):
+    """A local curve observation offers tie, different-pitch slur and unresolved roles."""
+    import curves
+    info=reading['info']
+    held,arcs,spaces,edges=curves.gather(info['pages'],info['ends'],reading['L'],info['events'])
+    here={h.system for h in held if h.bar==index}
+    if not here:return []
+    arcs=[q for q in arcs if any(abs(q[1]-s)<=1 for s in here)]
+    ties=curves.candidates(held,arcs,spaces,edges)
+    scores=curves.weighed([f for f,*_ in ties],curves.RULE['belief']) if ties else []
+    slurs=curves.slur_hypotheses(held,arcs,spaces)
+    chosen={(int(pg),tuple(box)) for pg,box in info.get('tie_arcs',[])}
+    def head_id(q):
+        pg=q.page;name=Path(reading['pngs'][pg]).name
+        page_id=sha256((reading['name']+':'+name+':'+str(pg)).encode()).hexdigest()[:12]
+        return observation_id(page_id,box_of(q.head))
+    out=[]
+    for c,(page,sy,box,confidence,ends) in enumerate(arcs):
+        local=[(f,a,z,float(scores[k])) for k,(f,q,a,z) in enumerate(ties) if q==c and index in (a.bar,z.bar)]
+        other=[(v,ca,cz,a,z) for v,ca,cz,a,z in slurs.get(c,[]) if index in (a.bar,z.bar)]
+        if not local and not other:continue
+        out.append(dict(page=page,box=box,confidence_proxy=confidence,ends=ends,
+            selected_as_tie=(page,tuple(box)) in chosen,
+            exclusive_roles=['tie','slur','unresolved'],
+            tie_candidates=[dict(first=head_id(a),second=head_id(z),score=v,endpoint_costs=f[19:21],
+                                  conditional_accidental_carry=z.head.printed is None,
+                                  stronger_slur=curves.slur_competes(f,a,z,slurs.get(c,[]))) for f,a,z,v in local],
+            slur_candidates=[dict(first=head_id(a),second=head_id(z),endpoint_costs=[ca,cz],cost_proxy=v)
+                             for v,ca,cz,a,z in other]))
+        if len(out)>=64:break
+    return out
+
 def capture(reading,index,replay=True,k=3):
     import clockread as R
     page_no,sy,bar=bar_location(reading,index)
@@ -181,13 +214,13 @@ def capture(reading,index,replay=True,k=3):
     # Raw token rows are per pass; no independent-probability assumption.
     scale=[]
     zoom=page.zoom
-    for k,rows in enumerate(tokens):
+    for pass_index,rows in enumerate(tokens):
         for box,fam,real,attrs in rows:
             a,b,c,d=box
             # page replay tokens may already have been enlarged; cached evidence is unscaled
             q=box if replay else [x*zoom for x in box]
             if q[2]<bounds[0] or q[0]>bounds[2] or q[3]<bounds[1] or q[1]>bounds[3]: continue
-            scale.append(dict(pass_index=k,box=q,family=fam,real_proxy=real,attributes=attrs))
+            scale.append(dict(pass_index=pass_index,box=q,family=fam,real_proxy=real,attributes=attrs))
     from joint_candidates import sign_lattice,sign_assignments,conditional_alterations
     sign_heads,sign_options=sign_lattice(page,sy,bar)
     key_signature=next((v for x,v in reversed(page.keys[sy]) if x<=x0),0) if page.keys else 0
@@ -198,7 +231,7 @@ def capture(reading,index,replay=True,k=3):
         probability_status='uncalibrated scores; missing detector-logit/scale box histories cannot be reconstructed',
         note='Geometry replay records upstream decisions; final event options are recomputed from retained event distributions, not the full historical search.',
         optical_trace=trace.records,trace_omitted=trace.omitted,scale_evidence=scale[:MAX_RECORDS],scale_omitted=max(0,len(scale)-MAX_RECORDS),
-        candidate_heads=candidates,event_alternatives=alternatives,sign_candidates=[[asdict(q) for q in g] for g in sign_options],sign_candidate_paths=sign_paths,chosen=final,
+        candidate_heads=candidates,event_alternatives=alternatives,curve_candidates=curve_lattice(reading,index),sign_candidates=[[asdict(q) for q in g] for g in sign_options],sign_candidate_paths=sign_paths,chosen=final,
         chosen_cost=info['cost'][index],meter_quarters=reading['L'][index],nbest_final_events=search,
         edits=info.get('edits',{}).get(index),habits=info.get('habits',{}).get(index),
         limitations=['No calibrated probability','N-best is a bounded re-search of final event candidates; the original winner remains exported','Note existence/staff/pitch alternatives are not jointly searched in this baseline']))
