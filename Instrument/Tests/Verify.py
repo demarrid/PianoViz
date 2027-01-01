@@ -135,7 +135,7 @@ def main():
         def verify(src):
             def perform(name, *options):
                 events = Path(temp) / (src.stem + "-" + name + ".txt")
-                run(args.engine / "Binaries/Win64/UnrealEditor-Cmd.exe", project / "PianoViz.uproject",
+                run(args.engine / "Binaries/Win64/UnrealEditor-Cmd.exe", project / "Vision.uproject",
                     "-run=PianoPerform", "-Score=" + str(src), "-Out=" + str(events), "-Seed=1",
                     "-nullrhi", "-unattended", "-nosound", "-nosplash", "-DisablePython", *options)
                 return events

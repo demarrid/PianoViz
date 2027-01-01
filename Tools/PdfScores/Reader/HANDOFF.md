@@ -1,11 +1,11 @@
-# Handoff: rebuild PianoViz's PDF sheet music reader
+# Handoff: rebuild Vision's PDF sheet music reader
 
 You are taking over unfinished work. This file is self-contained; you have not seen the conversation behind it.
 State as of 2026-12-29.
 
 ## The goal, as the owner set it
 
-PianoViz is an Unreal Engine 5.9 piano visualizer in `C:\Repositories\PianoViz 5.9`. It imports PDF scores, and its
+Vision is an Unreal Engine 5.9 piano visualizer in `C:\Repositories\Vision`. It imports PDF scores, and its
 reading of them is not good enough. The owner wants a fundamentally more accurate PDF-to-playable-music system, not
 another round of tuning on the present one (Audiveris, then a small rhythm network and Viterbi).
 
@@ -41,7 +41,7 @@ Limits the owner stated:
 - Look at the git working tree before changing files, and preserve other sessions' changes.
 - Use the GPU without disturbing other running programs.
 - From `AGENTS.md`: the project folder is the source of truth. Keep Unreal Editor closed for C++ work. Run builds and
-  diagnostic renders in the background. For a play test run `Play-PianoViz.ps1` and leave the game running. Use PIE only if asked.
+  diagnostic renders in the background. For a play test run `Play-Vision.ps1` and leave the game running. Use PIE only if asked.
 
 ## Where it stands
 
@@ -132,15 +132,15 @@ Elsewhere:
 
 - `C:\Real\Piano\sheets`: the PDFs. S.139 nos. 1, 3, 4, 5, 9, 10 and 11 are the development set (page ranges are in `pp.py`).
   `op35book1`, `op35book2`, `op39no6`, `op25no6`, `liebesleid` and `s137` have no references and were used to check layout and octave lines by eye.
-- `Source/PianoViz/Parsing/SheetMusicParser.cpp`: the import. `ParsePages` reads the per-page MusicXML cached in `Saved/PdfScores/<hash>_pages`, and `FindRhythm` runs the present rhythm network.
-- `Source/PianoViz/Parsing/PdfPreview.cpp`: draws PDF pages with Windows, useful for a native rasterizer.
+- `Source/Vision/Parsing/SheetMusicParser.cpp`: the import. `ParsePages` reads the per-page MusicXML cached in `Saved/PdfScores/<hash>_pages`, and `FindRhythm` runs the present rhythm network.
+- `Source/Vision/Parsing/PdfPreview.cpp`: draws PDF pages with Windows, useful for a native rasterizer.
 - `Tools/PdfScores/verify.py`, `score.py`: existing import checks. `Saved/PdfChecks/RhythmTraining/`: how the present network was trained.
 - Engine: `C:\Users\thera\Epic Games\UE_5.9`. It bundles ONNX Runtime under `Engine/Plugins/NNE/NNERuntimeORT`.
 
 Quick check that the setup works (PowerShell, about a minute):
 
 ```powershell
-cd "C:\Repositories\PianoViz 5.9\Saved\Omr\work"; ..\env\Scripts\python.exe pp.py dev
+cd "C:\Repositories\Vision\Saved\Omr\work"; ..\env\Scripts\python.exe pp.py dev
 ```
 
 It should end with `all P 92.2 R 97.4 F1 94.7`.

@@ -1,4 +1,4 @@
-"""Write a clock reading as the page files PianoViz imports.
+"""Write a clock reading as the page files Vision imports.
 
   python clock_score.py PDF ...        read the PDF (detections and evidence are cached), then publish
   python clock_score.py -progress PDF  also print "@share|step" lines, as the game reads them

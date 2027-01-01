@@ -2,7 +2,7 @@
 import subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE.parents[2]/'Source/PianoViz'
+SOURCE = HERE.parents[2]/'Source/Vision'
 
 
 def run():

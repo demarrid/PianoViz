@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-SOURCE = ROOT/'Source/PianoViz'
+SOURCE = ROOT/'Source/Vision'
 EXE = ROOT/'Intermediate/engrave_test.exe'
 FILES = [HERE/'engrave_test.cpp', SOURCE/'Notation/Engraver.cpp']
 
