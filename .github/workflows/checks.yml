@@ -38,6 +38,7 @@ jobs:
       - name: Install, update and remove a stand-in on Windows
         if: runner.os == 'Windows'
         shell: powershell
+        timeout-minutes: 8
         run: Launcher\Tests\Windows.ps1
       - name: Build for Linux and test downloads and an update
         if: runner.os == 'Linux'
