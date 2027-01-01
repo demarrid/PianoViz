@@ -279,6 +279,47 @@ def paired_natural(hs, weak, flats, sp):
                 h.printed = 0
 
 
+def namesakes(h, a, owned):
+    """Whether another head of the bar has this sign at the same note, in any octave."""
+    return any(o is not h and o.printed == a and o.bar == h.bar and not o.grace and (o.step - h.step) % 7 == 0 for _, hs, _ in owned for o in hs)
+
+
+def seconds(owned, keys, accs):
+    """Two notes a step apart stand side by side, and a sign between their heights is no nearer to one for standing closer to it.
+
+    It goes to the note that it changes and that has the same sign in another octave, where its height leaves both open."""
+    for s, hs, mine in owned:
+        sp = s.space
+        for _, j, _, a, x0, y in mine:
+            u = hs[j]
+            if u.printed != a or u.grace or sum(abs(b[2] - y) < .8 * sp and abs(b[1] - x0) < 1.5 * sp for b in accs) > 1: continue
+            w = next((h for h in hs if h.printed is None and not h.grace and abs(h.pos - u.pos) == 1 and h.bar == u.bar and abs(h.x - u.x) < 1.7 * sp and abs(h.y - y) < .45 * sp), None)
+            if w is None: continue
+
+            def doubt(h):
+                f = [v for x, v in keys if x <= h.x][-1]; n = h.step % 7
+                before = [o for o in hs if o.printed is not None and o.step == h.step and o.bar == h.bar and o.x < h.x - .3 * sp]
+                now = max(before, key=lambda o: o.x).printed if before else 1 if n in SHARPS[:max(0, f)] else -1 if n in FLATS[:max(0, -f)] else 0
+                return 2 * abs(h.y - y) / sp + .25 * (now == a) + .15 * (not namesakes(h, a, owned))
+            if doubt(w) < doubt(u): u.printed, w.printed = None, a
+
+
+TRACE = .1                                           # a sign this doubtful counts where the same note has it in another octave
+
+
+def traces(owned, faint):
+    """Signs the detector half saw, in front of a note that has the same sign for certain elsewhere in the bar."""
+    found = []
+    for s, hs, _ in owned:
+        sp = s.space
+        for a, x0, y, x1, conf in faint:
+            near = [h for h in hs if h.printed is None and not h.grace and x1 - .2 * sp < h.x < x1 + 2.4 * sp and abs(h.y - y) < .4 * sp]
+            if near:
+                h = min(near, key=lambda h: 2 * abs(h.y - y) + .22 * (h.x - x1))
+                if namesakes(h, a, owned): found.append((h, a))
+    for h, a in found: h.printed = a
+
+
 def octaves(hs, sp):
     """Two notes an octave apart in one chord are one note twice. A sign lost or left out at one of them is that of the other."""
     for h in hs:
@@ -298,9 +339,11 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
     for p, (clefs, _, meters) in zip(pages, G):
         Y, H, D = p.systems, p.heads, p.dets; p.lines, carry = settle(p.lines, Y, carry, *dashed); lines = p.lines; keys = p.keys = T[k:k + len(Y)]; k += len(Y); p.meters = meters
         accs = accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), floor, squiggle, gather) if Y else []; by = defaultdict(list)
+        faint = [a for a in accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), TRACE, squiggle, gather) if a[4] < floor] if Y else []
         weak = [d['xyxy'] for d in D if d['cls'] == 'accid_natural' and .2 < d['conf'] < floor]
         for h in H: by[h.system, h.staff].append(h)
         for i, sy in enumerate(Y):
+            owned = []
             for s in sy.staves:
                 hs = by[i, s.row]; sp = s.space; low = len(sy.staves) - 1 - s.row          # with a different number of staves, match from the bottom
                 C = sorted((x, n) for x, r, n, _ in clefs.get(i, []) if r == s.row); first = [c for c in C if c[0] < s.x0 + 6 * sp]
@@ -314,6 +357,10 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
                     if c: mine.append((*min(c), -conf, a, x0, y))
                 for c, j, _, a, *_ in sorted(mine):
                     if hs[j].printed is None: hs[j].printed = a
+                owned.append((s, hs, mine))
+            seconds(owned, keys[i], accs); traces(owned, faint)
+            for s, hs, mine in owned:
+                sp = s.space
                 if weak:
                     flats = [(hs[j], x0, y) for _, j, _, a, x0, y in mine if a == -1]
                     if flats:

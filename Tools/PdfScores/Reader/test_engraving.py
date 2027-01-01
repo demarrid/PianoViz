@@ -259,6 +259,45 @@ class WavyLine(unittest.TestCase):
         self.assertFalse(clockread.wavy(self.strip(lambda y: 2.4*np.sin(2*np.pi*y/20), tall=30), SP))
 
 
+class CloseNotes(unittest.TestCase):
+    """Heads are given as (x, position, sign) on two staves. Position p is step p above C and stands at y = -10 p."""
+    def owned(self, *staves):
+        out = []
+        for notes in staves:
+            hs = [NS(x=float(x), y=-10.*p, pos=p, step=p, w=24., bar=0, grace=False, printed=a) for x, p, a in notes]
+            out.append((NS(space=SP), hs, []))
+        return out
+
+    def second(self, y, keys=-5, other=()):
+        """Which of D and E, side by side, has the natural whose middle is at this position."""
+        owned = self.owned([(100, 1, 0), (121, 2, None)], other)
+        sign = (0, 60., -10.*y, 75., .9)
+        owned[0][2].append((0., 0, -.9, 0, sign[1], sign[2]))
+        pitch.seconds(owned, [(0., keys)], [sign])
+        return 'D' if owned[0][1][0].printed == 0 else 'E'
+
+    def test_height_decides(self):
+        self.assertEqual(self.second(1.1), 'D')
+        self.assertEqual(self.second(1.7), 'E')
+
+    def test_between_them_the_other_hand_decides(self):
+        self.assertEqual(self.second(1.45), 'D')
+        self.assertEqual(self.second(1.45, other=[(100, -5, 0)]), 'E')   # an E natural below
+
+    def test_between_them_a_sign_that_changes_something_is_likelier(self):
+        self.assertEqual(self.second(1.45, keys=-3), 'E')             # no D flat in this key
+
+    def trace(self, mate):
+        owned = self.owned([(100, 1, None)], [(60, -6, mate)])
+        pitch.traces(owned, [(-1, 60., -10., 75., .15)])
+        return owned[0][1][0].printed
+
+    def test_half_a_sign_needs_its_octave(self):
+        self.assertEqual(self.trace(-1), -1)
+        self.assertIsNone(self.trace(None))
+        self.assertIsNone(self.trace(0))
+
+
 class LedgerLines(unittest.TestCase):
     """Heads above a staff whose ledger lines stand further apart than its own lines, as old plates have them."""
     def counted(self, lines, y, short=False, side=1, beside=None):
