@@ -96,7 +96,7 @@ FString FScoreSection::EnsureFolder(TArray<FString>& Folders, const FString& Pat
 	return Canonical;
 }
 
-void FScoreSection::LoadLibrary(TArray<FScoreSection>& Sheets, TArray<FString>& Folders)
+void FScoreSection::LoadScoreLibrary(TArray<FScoreSection>& Sheets, TArray<FString>& Folders)
 {
 	Sheets.Reset();
 	Folders.Reset();
@@ -128,7 +128,7 @@ TArray<FScoreSection> FScoreSection::LoadAll()
 {
 	TArray<FScoreSection> Sheets;
 	TArray<FString> Folders;
-	LoadLibrary(Sheets, Folders);
+	LoadScoreLibrary(Sheets, Folders);
 	return Sheets;
 }
 
@@ -136,7 +136,7 @@ bool FScoreSection::SaveAll(const TArray<FScoreSection>& Sheets)
 {
 	TArray<FScoreSection> Previous;
 	TArray<FString> Folders;
-	LoadLibrary(Previous, Folders);
+	LoadScoreLibrary(Previous, Folders);
 	return SaveLibrary(Sheets, Folders);
 }
 

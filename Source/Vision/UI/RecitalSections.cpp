@@ -149,7 +149,7 @@ void URecitalSections::ClosePdf()
 
 void URecitalSections::Browse()
 {
-	FScoreSection::LoadLibrary(Sheets, Folders);
+	FScoreSection::LoadScoreLibrary(Sheets, Folders);
 	if (LibraryScope == 2 && !Folders.ContainsByPredicate([this](const FString& Folder)
 		{ return Folder.Equals(CurrentFolder, ESearchCase::IgnoreCase); }))
 	{
@@ -178,7 +178,7 @@ FString URecitalSections::FolderLabel(const FString& Folder) const
 void URecitalSections::Edit(const FScoreSection& Section)
 {
 	if (Section.Source.IsEmpty()) { Browse(); return; }
-	FScoreSection::LoadLibrary(Sheets, Folders);
+	FScoreSection::LoadScoreLibrary(Sheets, Folders);
 	bBrowsing = false;
 	Draft = Section;
 	bPicking = false;
@@ -202,7 +202,7 @@ void URecitalSections::Edit(const FScoreSection& Section)
 
 void URecitalSections::Offer(const FString& Path)
 {
-	FScoreSection::LoadLibrary(Sheets, Folders);
+	FScoreSection::LoadScoreLibrary(Sheets, Folders);
 	bBrowsing = false;
 	Draft = FScoreSection();
 	Draft.Source = Path;
@@ -525,7 +525,7 @@ TSharedRef<SWidget> URecitalSections::LibraryFolders()
 		Row->SetHAlign(HAlign_Fill);
 		Row->SetContent(SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1).Padding(FMath::Min(Depth, 5) * 10.f, 0, 4, 0)
-			[SNew(STextBlock).Font(UI(14)).ColorAndOpacity(Ivory).AutoWrapText(true).Text(FText::FromString(Caption))]
+			[SNew(STextBlock).Font(Recital::UI(14)).ColorAndOpacity(Ivory).AutoWrapText(true).Text(FText::FromString(Caption))]
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[TextLabel(FString::FromInt(Count), 12, Mist)]);
 		Row->SetToolTip(Tip(FText::FromString(Scope == 2 ? FolderLabel(Folder) + TEXT(" (including subfolders)") : Caption)));
 		Tree->AddSlot().Padding(0, 0, 5, 5)[Row];
@@ -552,14 +552,14 @@ TSharedRef<SWidget> URecitalSections::LibraryFolders()
 	return SNew(SVerticalBox)
 		+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)[TextLabel(TEXT("VIRTUAL FOLDERS"), 13, Brass, true, 80)]
 		+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
-		[SNew(STextBlock).Font(UI(12)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(TEXT("Organize your library without moving any files.")))]
+		[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(TEXT("Organize your library without moving any files.")))]
 		+SVerticalBox::Slot().FillHeight(1)[Tree]
 		+SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 8)[Rule()]
 		+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
-		[SNew(STextBlock).Font(UI(12)).ColorAndOpacity(Mist).AutoWrapText(true)
+		[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Mist).AutoWrapText(true)
 			.Text_Lambda([this]() { return FText::FromString(LibraryScope == 2 ? TEXT("Create inside the selected folder, or rename it.") : TEXT("Create a folder at the top level.")); })]
 		+SVerticalBox::Slot().AutoHeight()
-		[SNew(SEditableTextBox).Style(&Recital::TextBoxStyle()).Font(UI(14))
+		[SNew(SEditableTextBox).Style(&Recital::TextBoxStyle()).Font(Recital::UI(14))
 			.HintText(FText::FromString(TEXT("Folder name / path")))
 			.Text(FText::FromString(NewFolderText))
 			.OnTextChanged_Lambda([this](const FText& Text) { NewFolderText = Text.ToString(); })
@@ -606,7 +606,7 @@ void URecitalSections::RefreshLibraryRows()
 			: TEXT("No scores match this folder and filter. Try a different folder, clear the search or add a file here.");
 		LibraryRows->AddSlot().Padding(20, 32)
 		[
-			SNew(STextBlock).Font(UI(16)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(Message))
+			SNew(STextBlock).Font(Recital::UI(16)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(Message))
 		];
 	}
 	for (const int32 i : Matches)
@@ -622,10 +622,10 @@ void URecitalSections::RefreshLibraryRows()
 			[SNew(STextBlock).Text(FText::FromString(Sheet.GetName())).Font(Font(18)).AutoWrapText(true).ColorAndOpacity(Ivory)]
 			+SHorizontalBox::Slot().FillWidth(1.f).Padding(0, 0, 12, 0).VAlign(VAlign_Center)
 			[SNew(SVerticalBox)
-				+SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(UI(13)).ColorAndOpacity(Ivory).AutoWrapText(true).Text(FText::FromString(FPaths::GetCleanFilename(Sheet.Source)))]
+				+SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Ivory).AutoWrapText(true).Text(FText::FromString(FPaths::GetCleanFilename(Sheet.Source)))]
 				+SVerticalBox::Slot().AutoHeight().Padding(0, 3, 0, 0)[TextLabel(ScoreRange(Sheet), 12, Mist)]]
 			+SHorizontalBox::Slot().FillWidth(.68f).Padding(0, 0, 8, 0).VAlign(VAlign_Center)
-			[SNew(STextBlock).Font(UI(13)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(FolderLabel(Sheet.Folder)))]
+			[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(FolderLabel(Sheet.Folder)))]
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(100)[TextLabel(ScoreFormat(Sheet.Source), 13, Brass, true)]]
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(70)
 				[TextLabel(bExists ? TEXT("Ready") : TEXT("Missing"), 12, bExists ? Jade : Color(TEXT("FF948B")), true)]]);
@@ -687,7 +687,7 @@ void URecitalSections::RefreshLibrarySelection()
 			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)
 			[Button(Remove, [this]() { RemoveSelectedSheet(); }, [this]() { return Doomed == LibrarySelected; })]]
 		+SVerticalBox::Slot().AutoHeight()
-		[SNew(STextBlock).Font(UI(12)).ColorAndOpacity(bExists ? Mist : Color(TEXT("FF948B"))).AutoWrapText(true)
+		[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(bExists ? Mist : Color(TEXT("FF948B"))).AutoWrapText(true)
 			.Text(FText::FromString(Doomed == LibrarySelected ? TEXT("Remove the saved reference only. The original source file and its reader cache remain.")
 				: bExists ? Sheet.Source : TEXT("Source file is missing. Restore it to the original location, or add a new copy.")))]);
 }
@@ -712,12 +712,12 @@ TSharedRef<SWidget> URecitalSections::LibraryBrowser()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Add from current score"), [this, HUD]() { Edit(HUD->Loaded); })]];
 	}
 	Body->AddSlot().AutoHeight().Padding(0, 7, 0, 15)
-	[SNew(STextBlock).Font(UI(13)).ColorAndOpacity(Mist).AutoWrapText(true)
+	[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Mist).AutoWrapText(true)
 		.Text(FText::FromString(TEXT("Choose saved scores, organize virtual folders and search by title or file. Source files stay where they are.")))];
 	Body->AddSlot().AutoHeight()
 	[SNew(SHorizontalBox)
 		+SHorizontalBox::Slot().FillWidth(1)
-		[SNew(SEditableTextBox).Style(&Recital::TextBoxStyle()).Font(UI(16))
+		[SNew(SEditableTextBox).Style(&Recital::TextBoxStyle()).Font(Recital::UI(16))
 			.HintText(FText::FromString(TEXT("Search titles, source files, folders…")))
 			.Text(FText::FromString(SearchText))
 			.OnTextChanged_Lambda([this](const FText& Text) { SearchText = Text.ToString(); RefreshLibraryRows(); })]
@@ -731,7 +731,7 @@ TSharedRef<SWidget> URecitalSections::LibraryBrowser()
 		[Button(Names[Filter], [this, Filter]() { LibraryFilter = Filter; RefreshLibraryRows(); }, [this, Filter]() { return LibraryFilter == Filter; })];
 	}
 	Filters->AddSlot().FillWidth(1).VAlign(VAlign_Center).HAlign(HAlign_Right)
-	[SNew(STextBlock).Font(UI(13)).ColorAndOpacity(Mist).Text_Lambda([this]()
+	[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Mist).Text_Lambda([this]()
 	{
 		return FText::FromString(FString::Printf(TEXT("%d of %d scores"), LibraryCount, Sheets.Num()));
 	})];
@@ -751,12 +751,12 @@ TSharedRef<SWidget> URecitalSections::LibraryBrowser()
 	[SNew(SHorizontalBox)
 		+SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0).VAlign(VAlign_Center)[Up]
 		+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-		[SNew(STextBlock).Font(UI(13, true)).ColorAndOpacity(Brass).Text_Lambda([this]()
+		[SNew(STextBlock).Font(Recital::UI(13, true)).ColorAndOpacity(Brass).Text_Lambda([this]()
 		{
 			return FText::FromString(LibraryScope == 0 ? FString(TEXT("All sheets")) : LibraryScope == 1 ? FString(TEXT("Unfiled")) : FolderLabel(CurrentFolder));
 		})]
 		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(STextBlock).Font(UI(12)).ColorAndOpacity(Mist).Text_Lambda([this]()
+		[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Mist).Text_Lambda([this]()
 		{
 			return FText::FromString(LibraryScope == 2 ? TEXT("Includes subfolders") : TEXT(""));
 		})]];
@@ -771,7 +771,7 @@ TSharedRef<SWidget> URecitalSections::LibraryBrowser()
 	Body->AddSlot().FillHeight(1)[SAssignNew(LibraryRows, SScrollBox)];
 	Body->AddSlot().AutoHeight().Padding(0, 7, 0, 10)[Rule()];
 	Body->AddSlot().AutoHeight()
-	[SNew(STextBlock).Font(UI(13)).ColorAndOpacity(Color(TEXT("FF948B"))).AutoWrapText(true)
+	[SNew(STextBlock).Font(Recital::UI(13)).ColorAndOpacity(Color(TEXT("FF948B"))).AutoWrapText(true)
 		.Visibility_Lambda([this]() { return Problem.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
 		.Text_Lambda([this]() { return FText::FromString(Problem); })];
 	Body->AddSlot().AutoHeight().Padding(0, 5, 0, 0)[SAssignNew(LibrarySelection, SBox)];
