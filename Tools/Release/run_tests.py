@@ -19,6 +19,9 @@ def run(test):
 if __name__ == '__main__':
     # The search of the accurate PDF reader is C++. A fresh copy of the repository has not built it yet.
     subprocess.run([sys.executable, 'build_clock.py'], cwd=ROOT/'Tools/PdfScores/Reader', check=True)
+    # Both the strokes and harmony suites execute the same performer binary. Build it once before parallel tests;
+    # on Windows a concurrent linker cannot replace an executable that another suite is already running.
+    subprocess.run([sys.executable, 'build.py'], cwd=ROOT/'Tools/Performance', check=True)
     (ROOT/'Saved/Omr/regression').mkdir(parents=True, exist_ok=True)
     failed = 0
     with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:

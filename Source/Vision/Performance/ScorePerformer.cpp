@@ -1,3 +1,4 @@
+#include "Performance/ScorePerformer.h"
 #include "Performance/Strokes.h"
 
 #include <algorithm>
