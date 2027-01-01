@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
-project(PianoVizAudio VERSION 1.0.0 LANGUAGES CXX C)
+project(VisionAudio VERSION 1.0.0 LANGUAGES CXX C)
 set(CMAKE_CXX_STANDARD 17)
 add_subdirectory("${JUCE_ROOT}" juce)
-juce_add_plugin(Felt COMPANY_NAME PianoViz PLUGIN_MANUFACTURER_CODE Pviz PLUGIN_CODE Pvft
+juce_add_plugin(Felt COMPANY_NAME Vision PLUGIN_MANUFACTURER_CODE Pviz PLUGIN_CODE Pvft
   FORMATS VST3 IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE PRODUCT_NAME "Felt")
 target_sources(Felt PRIVATE Felt.cpp)
 juce_add_console_app(PianoHost PRODUCT_NAME PianoHost)

@@ -1,0 +1,352 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "Components/Button.h"
+#include "Components/ComboBoxString.h"
+#include "Components/Slider.h"
+#include "Parsing/ScoreSection.h"
+#include "VisionTypes.h"
+#include "MainMenuWidget.generated.h"
+
+class UTextBlock;
+class USheetMusicWidget;
+class UNoteManagerSubsystem;
+class URecitalSettings;
+class URecitalSections;
+class UMediaPlayer;
+class UMediaTexture;
+
+/** A local video or sound file that goes along with the performance. */
+USTRUCT()
+struct FMediaClip
+{
+	GENERATED_BODY()
+	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> Player;
+	UPROPERTY(Transient) TObjectPtr<class UMediaSoundComponent> Sound;
+	FString Path;
+	/** It is a performance of this piece and its seconds are those of the notes. Anything else goes round. */
+	bool bMatched = false;
+	/** The sound component was started. It may call itself idle while it is silent. */
+	bool bSounding = false;
+	/** Its clock has moved since it was opened. Windows never starts a file that is told to seek before that. */
+	bool bAwake = false;
+	/** Counts what was opened, so that a conversion that comes too late is dropped. */
+	int32 Job = 0;
+	double LastSeek = -1., LastTime = -1.;
+	/** The place the player last reported and since when, to notice a file that no longer plays. */
+	double Seen = -1., SeenAt = 0.;
+};
+
+UCLASS()
+class UPianoDevicePicker : public UComboBoxString
+{
+	GENERATED_BODY()
+public:
+	explicit UPianoDevicePicker(const FObjectInitializer& Initializer);
+};
+
+/** Buttons that leave the keyboard alone, so Space always means play or pause. */
+UCLASS()
+class UPianoButton : public UButton
+{
+	GENERATED_BODY()
+public:
+	UPianoButton() { InitIsFocusable(false); }
+};
+
+UCLASS()
+class UPianoSlider : public USlider
+{
+	GENERATED_BODY()
+public:
+	UPianoSlider() { IsFocusable = false; }
+};
+
+/**
+ * Overlay HUD widget. The entire UI is built in C++ (see RebuildWidget /
+ * BuildUI) so it does NOT depend on any Blueprint widget tree or named slots.
+ * It can be instantiated directly from UMainMenuWidget::StaticClass().
+ *
+ * The top row holds the mode, recording, import and MIDI device. The transport under it
+ * has play and pause, the timeline, tempo and the sheet music switches.
+ */
+UCLASS()
+class VISION_API UMainMenuWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+	void ChooseMedia(bool bMatch);
+	void RemoveMedia();
+	void OpenMedia(const FString& Path, bool bMatch);
+	void ToggleCinema();
+	void ToggleSettings();
+	/** Who plays in ML mode, and how. The music goes on while it is open. */
+	void ShowInterpretation(bool bShow, int32 Tab = -1);
+	/** How the piano, the room and the recording sound. */
+	void ShowSound(bool bShow);
+	/** Hear the chosen sound (0), Neutral (1) or the original recording (2) at the same place and equally loud. -1 goes to the next. */
+	void CompareSound(int32 Side = -1);
+	int32 SoundSide() const;
+	/** The recording of this music that can be compared, or empty. */
+	FString Original() const;
+	/** Play the original recording at this place in the music, with the score following it. Again to stop. */
+	void HearRecording(const FString& Id);
+	bool IsHearing(const FString& Id) const { return Hearing == Id; }
+	/** Show the panel that marks off virtual sheets and lists the saved ones. */
+	void ShowSections(bool bShow, bool bUseLoaded = true);
+	/** Pick a file. A long PDF goes to the sections panel, or any file when bSections is set. */
+	void ChooseScore(bool bSections, bool bTakes=false);
+	/** Open a score. A PDF first asks which reader to use. */
+	void ImportSection(const FScoreSection& Section);
+	void CancelImport();
+	void StartImport(const FScoreSection& Section);
+	bool IsImporting() const { return bImporting; }
+	/** What is open now, the bars its file has, and how many of them come before it. */
+	FScoreSection Loaded;
+	int32 LoadedBars = 0, LoadedCut = 0, LoadedNumber = 1;
+	FString MediaStatus;
+	/** What is heard with a video or audio file: 0 the file alone, 1 the file and the piano, 2 the piano alone. */
+	int32 MediaMix = 0;
+	float VideoOffset = 0.f;
+	bool HasMedia() const { return !Film.Path.IsEmpty() || !Track.Path.IsEmpty(); }
+	bool HasFilm() const { return !Film.Path.IsEmpty(); }
+	virtual void NativeTick(const FGeometry& MyGeometry, float DeltaTime) override;
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+
+protected:
+	// -----------------------------------------------------------------------
+	// Widgets (constructed in C++, not bound from a Blueprint)
+	// -----------------------------------------------------------------------
+
+	UPROPERTY(Transient)
+	TObjectPtr<UComboBoxString> DeviceComboBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnLiveMode;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnStartRecord;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnStopRecord;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnPlayPause;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtPlayPause;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USlider> Timeline;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtTime;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnSlower;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnTempo;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtTempo;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnFaster;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnStraight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnML;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnSheet;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtSheet;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnReveal;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtReveal;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnImportScore;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ImportStatus;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtCurrentBeat;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtMode;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtDeviceStatus;
+
+	/** Under the transport while a piece is up. */
+	UPROPERTY(Transient)
+	TObjectPtr<USheetMusicWidget> SheetMusic;
+
+	// -----------------------------------------------------------------------
+	// Button handlers
+	// -----------------------------------------------------------------------
+
+	UFUNCTION()
+	void OnDeviceSelectionChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+
+	UFUNCTION()
+	void OnLiveModeClicked();
+
+	UFUNCTION()
+	void OnStartRecordClicked();
+
+	UFUNCTION()
+	void OnStopRecordClicked();
+
+	UFUNCTION()
+	void OnPlayPauseClicked();
+
+	UFUNCTION()
+	void OnTimelineGrabbed();
+
+	UFUNCTION()
+	void OnTimelineReleased();
+
+	UFUNCTION()
+	void OnTimelineMoved(float Value);
+
+	UFUNCTION()
+	void OnSlowerClicked();
+
+	UFUNCTION()
+	void OnTempoClicked();
+
+	UFUNCTION()
+	void OnFasterClicked();
+
+	UFUNCTION()
+	void OnStraightClicked();
+
+	UFUNCTION()
+	void OnMLClicked();
+
+	UFUNCTION()
+	void OnSheetClicked();
+
+	UFUNCTION()
+	void OnRevealClicked();
+
+	UFUNCTION()
+	void OnImportScoreClicked();
+	void ImportScore(const FString& Path);
+	UFUNCTION() void OnSectionsClicked();
+
+private:
+	UFUNCTION() void OnCinemaClicked();
+	UFUNCTION() void OnSaveClicked();
+	UFUNCTION() void OnPresetsClicked();
+	UFUNCTION() void OnShortcutsClicked();
+	UFUNCTION() void OnLoopClicked();
+	void OpenPage(int32 Index);
+#if !UE_BUILD_SHIPPING
+	void ProbeControls();
+	/** Chooses, changes, saves, renames and deletes sounds, and looks for them again after a restart. */
+	void ProbeSounds();
+	/** Writes every line of the sheet as the game draws it to -ProbeSheet=folder, then quits. */
+	void ProbeSheet(const FString& Folder);
+	void ProbeSwitching();
+	void ProbeBook();
+#endif
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnSave;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnPresets;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnKeys;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnLoop;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtLoop;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtPiece;
+	double SavedUntil = 0.;
+	UFUNCTION() void OnSettingsClicked();
+	/** Put a file in a clip. An empty path takes out what is there. */
+	void OpenClip(FMediaClip& Clip, const FString& Path, bool bMatched);
+	void SyncMedia(UNoteManagerSubsystem& NM);
+	/** Keep one clip with the music. True while its sound is what is heard. */
+	bool SyncClip(UNoteManagerSubsystem& NM, FMediaClip& Clip, bool bVoice);
+	static bool IsVideo(const FString& Path);
+	/** The media player knows AAC, M4A, WAV and WMA. Any other sound file is written out as WAV with FFmpeg first. */
+	static bool IsPlainSound(const FString& Path);
+	static FString Convert(const FString& Path);
+	void StartClip(FMediaClip& Clip, const FString& File);
+	FString MediaName() const;
+	void UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& Geometry);
+
+	UPROPERTY(Transient) TObjectPtr<UWidget> Header;
+	UPROPERTY(Transient) TObjectPtr<UWidget> Transport;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnCinema;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnSettings;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtCinema;
+	UPROPERTY(Transient) TObjectPtr<URecitalSettings> Preferences;
+	UPROPERTY(Transient) TObjectPtr<URecitalSections> Sections;
+	UPROPERTY(Transient) TObjectPtr<class UPdfReaderCard> ReaderCard;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnSections;
+	UFUNCTION() void OnInterpretationClicked();
+	UFUNCTION() void OnSoundClicked();
+	void SyncRecording(UNoteManagerSubsystem& NM);
+	void StopHearing();
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnInterpretation;
+	UPROPERTY(Transient) TObjectPtr<class URecitalInterpretation> Interpretation;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnSound;
+	UPROPERTY(Transient) TObjectPtr<class URecitalSound> SoundPanel;
+	UPROPERTY(Transient) TObjectPtr<UMediaPlayer> Reference;
+	UPROPERTY(Transient) TObjectPtr<class UMediaSoundComponent> ReferenceSound;
+	FString Hearing;
+	double HearFrom = -1., HearSince = 0.;
+	bool bWasTyping = false;
+	bool bImporting = false;
+	TSharedPtr<TAtomic<bool>> ImportCancel;
+	void PauseForPicker();
+	/** The picture, and a sound file that takes the place of the picture's own sound. */
+	UPROPERTY(Transient) FMediaClip Film;
+	UPROPERTY(Transient) FMediaClip Track;
+	UPROPERTY(Transient) TObjectPtr<UMediaTexture> Frames;
+	FVector2D LastMouse = FVector2D::ZeroVector;
+	double LastMotion = 0.;
+	bool bCursorHidden = false;
+	/** A part of the interface that slides and fades. It is Visible from the moment it opens and stops taking clicks when it closes. */
+	struct FPart { TWeakObjectPtr<UWidget> Widget; FVector2D Away; float Shown = 0.f; bool bOpen = false; };
+	TArray<FPart> Parts;
+	void AddPart(UWidget* Widget, const FVector2D& Away, bool bOpen);
+	void SetOpen(UWidget* Widget, bool bOpen);
+	bool IsOpen(const UWidget* Widget) const;
+	void Animate(const UNoteManagerSubsystem& NM, float DeltaTime);
+	struct FLively { TWeakObjectPtr<UButton> Button; float Hover = 0.f, Press = 0.f; };
+	TArray<FLively> Lively;
+	/** The organ pipes beside the name. Each one answers to a fifth of the keyboard. */
+	UPROPERTY(Transient) TArray<TObjectPtr<UWidget>> Pipes;
+	float PipeLevel[5] = {};
+	TWeakObjectPtr<class UGameViewportClient> SuppressedViewport;
+	void SuppressPracticeView(bool bSuppress);
+	int32 MediaJob = 0;
+	/** Builds the whole HUD widget tree in C++. */
+	void BuildUI();
+	void UpdateTransport(UNoteManagerSubsystem& NM);
+	/** True while the user holds the timeline, so that updates do not fight the mouse. */
+	bool bGrabbed = false;
+	bool bWasPlaying = false;
+	int32 SelectedPerformance = -1;
+	/** Creates a styled button with a text label and returns it. */
+	UButton* MakeButton(const FString& Label, UTextBlock** OutLabel = nullptr);
+
+	void PopulateDeviceList();
+	UNoteManagerSubsystem* GetNoteManager() const;
+	class UMidiInputComponent* GetMidiComponent() const;
+};

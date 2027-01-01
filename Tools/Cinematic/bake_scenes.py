@@ -1,4 +1,4 @@
-"""Build PianoViz fixed-camera sets and bake Cycles lighting and articulated key poses."""
+"""Build Vision fixed-camera sets and bake Cycles lighting and articulated key poses."""
 import sys
 import math
 import random

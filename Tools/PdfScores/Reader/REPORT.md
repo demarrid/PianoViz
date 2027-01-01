@@ -1,4 +1,4 @@
-# PianoViz PDF reader experiment · 30 December 2026
+# Vision PDF reader experiment · 30 December 2026
 
 **Decision. Keep the production importer unchanged.** The local experimental reader substantially improves pitch and wins on aggregate onset accuracy, but misses the requested thresholds and loses strict onset accuracy on two of five scores. There is no independent clean-versus-scan test split, so these numbers cannot certify either target. No new model was deployed by default.
 

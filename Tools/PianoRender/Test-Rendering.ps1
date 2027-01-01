@@ -8,7 +8,7 @@ $modes = @('Lumen', 'ReSTIR', 'SSGI', 'SSAO')
 foreach ($i in 0..3) {
     $mode = $modes[$i]
     $shadow = if ($i -eq 3) { 'CSM' } else { 'VSM' }
-    $argsLine = '"{0}\PianoViz.uproject" -game -RenderOffscreen -nosplash -unattended -nosound -NoScreenMessages -windowed -ResX=1536 -ResY=864 -PianoDiagnostic -UseFixedTimeStep -FPS=60 -PianoRender={1} -log=PV{1}.log' -f $root,$mode
+    $argsLine = '"{0}\Vision.uproject" -game -RenderOffscreen -nosplash -unattended -nosound -NoScreenMessages -windowed -ResX=1536 -ResY=864 -PianoDiagnostic -UseFixedTimeStep -FPS=60 -PianoRender={1} -log=PV{1}.log' -f $root,$mode
     if ($shadow -eq 'CSM') { $argsLine += ' -PianoCSM' }
     $start = [datetime]::MinValue
     if (!$CheckExisting) {
@@ -20,7 +20,7 @@ foreach ($i in 0..3) {
     if ($process.ExitCode -or $log -match 'Fatal error|Assertion failed|LogMaterial: Warning:|LogShaderCompilers: Error:|LogWindows: Error:') {
         throw "$mode render failed. Inspect Saved\Logs\PV$mode.log"
     }
-    if ($log -notmatch 'Spawned 88 keys' -or ([regex]::Matches($log,'\[PianoViz\] Ribbon ')).Count -ne 6) {
+    if ($log -notmatch 'Spawned 88 keys' -or ([regex]::Matches($log,'\[Vision\] Ribbon ')).Count -ne 6) {
         throw "$mode failed to spawn keyboard or note bars"
     }
     $passes = @('Decals (Relevant: 8','Translucency::OITCombine','ComputeVolumetricFog',
