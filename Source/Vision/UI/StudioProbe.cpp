@@ -5,6 +5,12 @@
 #include "InputKeyEventArgs.h"
 #include "TimerManager.h"
 #include "UI/RecitalSettings.h"
+#include "UI/Kit/Kit.h"
+#include "Engine/GameViewportClient.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SDPIScaler.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "HAL/IConsoleManager.h"
 #include "Subsystems/NoteManagerSubsystem.h"
 #include "Parsing/SheetMusicParser.h"
 #include "UI/SheetMusicWidget.h"
@@ -13,6 +19,34 @@
 #include "Misc/FileHelper.h"
 #include "Slate/WidgetRenderer.h"
 #include "TextureResource.h"
+
+// Stage 1 is intentionally opt-in. The real gameplay HUD remains unchanged in normal runs.
+void UMainMenuWidget::ProbeKit(bool bBar)
+{
+    UGameViewportClient* Viewport=GetGameInstance()?GetGameInstance()->GetGameViewportClient():nullptr;
+    if(!Viewport)return;
+    FVector2D Size;Viewport->GetViewportSize(Size);
+    if(Size.X<1)Size=FVector2D(1920,1080);
+    int32 W=int32(Size.X),H=int32(Size.Y);FParse::Value(FCommandLine::Get(),TEXT("ResX="),W);FParse::Value(FCommandLine::Get(),TEXT("ResY="),H);Size=FVector2D(W,H);
+    if(auto* Delay=IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.TooltipSummonDelay"))) Delay->Set(Lacquer::T::TooltipDelay);
+    UE_LOG(LogTemp,Display,TEXT("[Vision] Lacquer probe %dx%d, DPI %.3f"),W,H,UWidgetLayoutLibrary::GetViewportScale(this));
+    for(UWidget* Part : {Header.Get(),Transport.Get(),EmptyCard.Get()})if(Part)Part->RemoveFromParent();
+    const auto O=MakeShared<Lacquer::FKitOptions>();
+    if(FParse::Param(FCommandLine::Get(),TEXT("ProbeKitContrast"))) O->Theme.Contrast(true);
+    O->Sound=[Weak=TWeakObjectPtr<UMainMenuWidget>(this)](Lacquer::ESound Kind,Lacquer::EFeedback Mode){if(auto* HUD=Weak.Get())if(auto* Notes=HUD->GetNoteManager())Notes->InterfaceFeedback(int32(Kind),int32(Mode));};
+    const auto Height=[Weak=TWeakObjectPtr<UMainMenuWidget>(this),Viewport]() -> FOptionalSize
+    {
+        FVector2D Size;Viewport->GetViewportSize(Size);
+        FVector2D Point(0,Size.Y*.8);
+        if(auto* HUD=Weak.Get())if(auto* Player=HUD->GetOwningPlayer())if(auto* Notes=HUD->GetNoteManager())Player->ProjectWorldLocationToScreen(Notes->GetRollPoint(0),Point);
+        return FOptionalSize(FMath::Max(240.f,FMath::Min(float(Size.Y-Lacquer::T::S32),float(Point.Y-2*Lacquer::T::S16))));
+    };
+    auto Layer=SNew(SOverlay);
+    if(bBar) Layer->AddSlot().HAlign(HAlign_Fill).VAlign(VAlign_Top)[Lacquer::MakeBar(O,float(Size.X))];
+    else Layer->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(Lacquer::T::S16)
+        [SNew(SBox).WidthOverride(FMath::Min(float(Size.X)-2*Lacquer::T::S16,Lacquer::T::GalleryWidth)).HeightOverride_Lambda(Height)[Lacquer::MakeGallery(O)]];
+    Viewport->AddViewportWidgetContent(SNew(SDPIScaler).DPIScale_Lambda([Weak=TWeakObjectPtr<UMainMenuWidget>(this)](){return Weak.IsValid()?1.f/FMath::Max(.2f,UWidgetLayoutLibrary::GetViewportScale(Weak.Get())):1.f;})[Layer],100);
+}
 
 // Run only in an offscreen instance without a score. All writes use Saved/Tests.
 void UMainMenuWidget::ProbeControls()

@@ -337,6 +337,7 @@ private:
 	UFUNCTION() void OnLoopClicked();
 #if !UE_BUILD_SHIPPING
 	void ProbeControls();
+    void ProbeKit(bool bBar);
 	/** Chooses, changes, saves, renames and deletes sounds, and looks for them again after a restart. */
 	void ProbeSounds();
 	/** Writes every line of the sheet as the game draws it to -ProbeSheet=folder, then quits. */

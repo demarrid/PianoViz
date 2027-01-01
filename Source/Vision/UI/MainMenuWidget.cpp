@@ -12,6 +12,7 @@
 
 #include "Async/Async.h"
 #include "Blueprint/WidgetTree.h"
+#include "TimerManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Components/MidiInputComponent.h"
 #include "Components/Button.h"
@@ -501,7 +502,8 @@ void UMainMenuWidget::NativeConstruct()
 		UE_LOG(LogTemp, Display, TEXT("[Vision] Action table check %s: %d actions"), Problems.IsEmpty() ? TEXT("passed") : TEXT("failed"), Vision::Actions().Num());
 		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeActions"))) FPlatformMisc::RequestExit(false);
 	}
-	// -ProbeEmpty shows the first-run card, and -ProbeToasts one message of each kind, for screenshots.
+	if (!FParse::Param(FCommandLine::Get(), TEXT("OldInterface")) && (FParse::Param(FCommandLine::Get(), TEXT("ProbeKit")) || FParse::Param(FCommandLine::Get(), TEXT("ProbeKitBar")))) { FTimerHandle Timer; GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this,[this](){ProbeKit(FParse::Param(FCommandLine::Get(), TEXT("ProbeKitBar")));}), .2f,false); }
+    // -ProbeEmpty shows the first-run card, and -ProbeToasts one message of each kind, for screenshots.
 	bProbeEmpty = FParse::Param(FCommandLine::Get(), TEXT("ProbeEmpty"));
 	if (FParse::Param(FCommandLine::Get(), TEXT("ProbeToasts")))
 	{
