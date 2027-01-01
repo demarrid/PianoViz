@@ -216,8 +216,8 @@ TSharedRef<SWidget> MakeBar(const FOptions& O,float Width)
 			+SVerticalBox::Slot().AutoHeight()[Text(O,TEXT("Saved · loop active"),T::Body,false,false,true)]];
 	Add(TEXT("Playback"));Add(TEXT(""),TEXT("\uE7C8"));Add(TEXT(""),TEXT("\uE768"),true);
 	Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(T::S12,0)[Text(O,TEXT("0:42 / 4:10"))];
-	if(Width>=T::Compact){Add(TEXT("90%"));Add(TEXT("Practice"));Add(TEXT("Loop"),TEXT("\uE8EE"));}
-	if(bCompact)Add(TEXT("Shape"));else{Add(bWide?TEXT("Style: Romantic"):TEXT("Style"));Add(bWide?TEXT("Sound: Hall"):TEXT("Sound"));Add(TEXT("Look"));Add(TEXT("Watch"));}
+	if(Width>=T::Compact){Add(TEXT("90%"));Add(TEXT("Practice"));if(bWide)Add(TEXT("Loop"),TEXT("\uE8EE"));}
+	if(bCompact)Add(TEXT("Shape"));else{Add(bWide?TEXT("Style: Romantic"):TEXT("Style"));Add(bWide?TEXT("Sound: Hall"):TEXT("Sound"));if(bWide){Add(TEXT("Look"));Add(TEXT("Watch"));}else Add(TEXT("Shape"));}
 	Add(TEXT("Search"));Add(TEXT("More"));
 	return SNew(SBorder).BorderImage(&Solid).BorderBackgroundColor(O->Theme.Base).Padding(FMargin(T::S12,T::S4))
 		[SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(T::Bar)[Row]]
