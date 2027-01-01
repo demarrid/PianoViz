@@ -1,0 +1,10 @@
+{
+ "name": "Rousseau, Op. 39 No. 6",
+ "note": "36% closer than Neutral. The lid is a guess",
+ "recording": "op39no6rousseau",
+ "order": 106,
+ "guessed": "the lid",
+ "recording_loudness": -16.07,
+ "felt_loudness": -15.6,
+ "sound": "1 hammers=0.266 singing=-0.56 dampers=-0.628 strings=0.035 brightness=0.259 lid=0.936 size=-0.294 level=10.3 tone=-0.308 warmth=0.161 distance=1.51 spacing=0.398 width=-0.218 bass=-5.08 air=-8.69 noise=0.322 drive=0.107 levelling=0.0327 a4=440 length=-0.082 drift=0.176 trim=2.89"
+}

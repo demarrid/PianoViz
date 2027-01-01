@@ -1,0 +1,10 @@
+{
+ "name": "Lim, Liszt, S. 139 No. 4",
+ "note": "26% closer than Neutral. The lid is a guess",
+ "recording": "s139no4lim",
+ "order": 108,
+ "guessed": "the lid",
+ "recording_loudness": -22.15,
+ "felt_loudness": -15.6,
+ "sound": "1 hammers=0.754 singing=0.334 dampers=0.697 strings=0.0344 brightness=0.325 lid=0.662 size=-0.448 level=19.2 tone=-0.815 warmth=0.178 distance=2.68 spacing=0.555 width=-0.684 bass=-12.3 air=-3.67 noise=0.214 drive=0.35 levelling=0.0357 a4=439.2 length=0.007 drift=0.172 trim=1.31"
+}
