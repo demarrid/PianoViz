@@ -107,3 +107,36 @@ pitch names, so use the XML for spelling.
   to .5, followed by a genuine one from .5 to 1. Check the Siloti theme ties
   in the review rows before accepting them. No scan audit is implied by the
   automatic checks or the availability of crops.
+
+## After r45
+
+Measured on the PC on 1 January 2027, each run against the one before over the 7,508 bars of the 112 reference scores.
+A control run first took in the concurrent Mazeppa work, which had won four bars, so the base is 5,691.
+
+- r46 joins a short curve across a bar line if the same figure has the same curve elsewhere, once with both halves at a
+  line break (`curves.repeated_curves`). It restored the tie of F5 into Breitkopf 30, Peters 30 and 47, and Muzyka 30
+  and 47. `pitch.paired_natural` reads a faint natural beside a flat when two adjacent heads stand staggered, which gives
+  B natural in Peters 207. 5,691 exact bars, none lost. 137 tests, harmony parity 0 differences.
+- r47 reads a run of triplet eighths whose last beam crosses to the other staff (`beam_sums.crossing_run`), Porro 89,
+  and a sixteenth rest that stands under the quarter before it (`beam_sums.displaced_rest`), Porro 266, where C4 now
+  starts at 1.25. Only those two bars changed. 5,691 exact bars, none lost. 139 tests, harmony parity 0 differences.
+  The annotated render of r47 was not looked at.
+
+Found on the scans and not corrected: Breitkopf 69 and 253, Peters 69, 254 and 280, Muzyka 106, 293 and 311, Siloti 49
+(C5 and B4 together at .25, and a missing tie from C4), Porro 28 and 29 (dotted eighth rests), 32, 36, 39, 53, 77, 143,
+170, 183, 207, 226, 227 and 232. Still to check on the scan: Muzyka 278, Porro 43 to 48, 90, 94, 130, 199, 215 and 216,
+Siloti 10 to 12, 39, 40, 42 to 44, 50, 51, 67 and 68.
+
+## After r47, not measured
+
+These rules came last. They have unit tests on drawn pages (`test_twins.py`, `test_engraving.py`). **No run over the
+references with them is on record**, and the counts above do not include them.
+
+- `twins.py` adds a solid head on a stem, or a sign directly beside its head, when the ink there matches the certain
+  ones of the same page. It is meant for errors like Breitkopf 253, Peters 69 and 254 and Muzyka 106.
+- `clockread.crosses` drops a doubtful double sharp that is not its own mirror image, a fingering 2.
+- `heights.level` moves a ledger head if only two neighbours disagree with it, one on either side and agreeing closely.
+- `clock.stems` and the second look part two quick notes that were taken for a second on one stem.
+
+Page geometry is stored in a new folder, `pages22`, so the first run after this measures every page again. Run
+`exact_bars.py` with and without `--no-copies` before promoting any of it.
