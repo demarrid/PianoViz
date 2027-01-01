@@ -1,4 +1,5 @@
 #include "UI/RecitalInterpretation.h"
+#include "UI/RecitalTooltips.h"
 
 #include "Engine/GameInstance.h"
 #include "Framework/Application/SlateApplication.h"
@@ -152,11 +153,11 @@ TSharedRef<SWidget> URecitalInterpretation::Card(const FString& Id, const FStrin
 			Refresh();
 		}, [this, Id]() { return Doomed == Id ? Brass : Mist; }, 11)];
 	}
-	Tools->AddSlot().AutoWidth()[SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false).ContentPadding(FMargin(6, 5)).ToolTipText(Say(TEXT("Favourite")))
+	Tools->AddSlot().AutoWidth()[SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false).ContentPadding(FMargin(6, 5)).ToolTip(Recital::Tip(Say(TEXT("Favourite"))))
 		.OnClicked_Lambda([this, I, Id]() { I->ToggleFavourite(Id); Refresh(); return FReply::Handled(); })
 		[SNew(STextBlock).Font(Icon(12)).Text_Lambda([Favourite]() { return Say(Favourite() ? TEXT("\uE735") : TEXT("\uE734")); }).ColorAndOpacity_Lambda([Favourite]() -> FSlateColor { return Favourite() ? Brass : Mist; })]];
 	return SNew(SBox).HeightOverride(58)
-		[SNew(SButton).ButtonStyle(&CardStyle()).IsFocusable(false).ContentPadding(FMargin(13, 5, 4, 5)).HAlign(HAlign_Fill).VAlign(VAlign_Center).ToolTipText(Say(Note))
+		[SNew(SButton).ButtonStyle(&CardStyle()).IsFocusable(false).ContentPadding(FMargin(13, 5, 4, 5)).HAlign(HAlign_Fill).VAlign(VAlign_Center).ToolTip(Recital::Tip(Say(Note)))
 			.ButtonColorAndOpacity_Lambda([Chosen]() { return Chosen() ? Color(TEXT("673948")) : Panel; })
 			.OnClicked_Lambda([this, Id]() { Pick(Id); return FReply::Handled(); })
 			[SNew(SHorizontalBox)
@@ -183,7 +184,7 @@ TSharedRef<SWidget> URecitalInterpretation::Styles()
 			return I->NameOf(C.Preset);
 		};
 		return SNew(SBox).HeightOverride(42).WidthOverride(172)
-			[SNew(SButton).ButtonStyle(&CardStyle()).IsFocusable(false).HAlign(HAlign_Center).VAlign(VAlign_Center).ToolTipText(Say(Which ? TEXT("Press, then choose the style to mix in") : TEXT("The style you start from")))
+			[SNew(SButton).ButtonStyle(&CardStyle()).IsFocusable(false).HAlign(HAlign_Center).VAlign(VAlign_Center).ToolTip(Recital::Tip(Say(Which ? TEXT("Press, then choose the style to mix in") : TEXT("The style you start from"))))
 				.ButtonColorAndOpacity_Lambda([this, Which]() { return Place == Which ? Color(TEXT("673948")) : Color(TEXT("473447")); })
 				.OnClicked_Lambda([this, Which]() { Place = Which; return FReply::Handled(); })
 				[SNew(STextBlock).Font(Font(14)).Text_Lambda([Name]() { return Say(Name()); }).ColorAndOpacity_Lambda([this, Which]() -> FSlateColor { return Place == Which ? Brass : Ivory; })]];
@@ -287,7 +288,7 @@ TSharedRef<SWidget> URecitalInterpretation::Knob(int32 k)
 	const auto& K = Music::Knobs[k];
 	const FString Unit = UTF8_TO_TCHAR(K.Unit), Sign = K.Min < 0 ? TEXT("+") : TEXT("");
 	const auto Changed = [I, k]() { return !FMath::IsNearlyEqual(I->Current().Style.V[k], I->Origin(I->Current()).V[k], .01f); };
-	return SNew(SBox).HeightOverride(34).ToolTipText(Say(UTF8_TO_TCHAR(K.Tip)))
+	return SNew(SBox).HeightOverride(34).ToolTip(Recital::Tip(Say(UTF8_TO_TCHAR(K.Tip))))
 		[SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 			[SNew(STextBlock).Font(Recital::UI(13)).Text(Say(UTF8_TO_TCHAR(K.Name))).ColorAndOpacity_Lambda([Changed]() -> FSlateColor { return Changed() ? Brass : Ivory; })]
@@ -396,13 +397,13 @@ TSharedRef<SWidget> URecitalInterpretation::Take(const FStudiedRecording& R)
 		if (bCan)
 		{
 			auto Move = Button(TEXT("No, it is the piece at the playhead"), Assign);
-			Move->SetToolTipText(Say(Only));
+			Move->SetToolTip(Recital::Tip(Say(Only)));
 			Doubt->AddSlot().AutoWidth().Padding(5, 0, 0, 0)[Move];
 		}
 	}
 	else if (bCan && !R.bHere) Buttons->AddSlot().AutoWidth()[Tool(TEXT("\uE71B"), Only, Assign)];
 	static const FSlateRoundedBoxBrush Base(Panel, FVector4(2, 14, 2, 14));
-	return SNew(SBorder).BorderImage(&Base).Padding(FMargin(15, 9, 12, 9)).ToolTipText(Say(Tip))
+	return SNew(SBorder).BorderImage(&Base).Padding(FMargin(15, 9, 12, 9)).ToolTip(Recital::Tip(Say(Tip)))
 		[SNew(SVerticalBox)
 			+SVerticalBox::Slot().AutoHeight()[SNew(SHorizontalBox)
 				+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[SNew(SVerticalBox)
@@ -509,10 +510,10 @@ TSharedRef<SWidget> URecitalInterpretation::Corrections(int32 Piece)
 		+SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 0, 0)[Button(TEXT("+10"), [Pace]() { Pace(10); })]];
 	auto Split = Button(TEXT(""), [NM, Correct]() { Correct("split", NM->GetSourceBar()); });
 	Split->SetContent(SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Ivory).Text_Lambda([Here]() { return Say(FString::Printf(TEXT("Split at bar %d"), Here())); }));
-	Split->SetToolTipText(Say(TEXT("A new piece begins at the bar where the music stands")));
+	Split->SetToolTip(Recital::Tip(Say(TEXT("A new piece begins at the bar where the music stands"))));
 	auto Begin = Button(TEXT(""), [NM, Correct, Bar = P.Bar]() { Correct("move", Bar, NM->GetSourceBar()); });
 	Begin->SetContent(SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Ivory).Text_Lambda([Here]() { return Say(FString::Printf(TEXT("Begin at bar %d"), Here())); }));
-	Begin->SetToolTipText(Say(TEXT("Move the beginning of this piece to the bar where the music stands")));
+	Begin->SetToolTip(Recital::Tip(Say(TEXT("Move the beginning of this piece to the bar where the music stands"))));
 	auto Row = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(5, 5));
 	Row->AddSlot()[Split];
 	if (Piece > 0)
@@ -559,7 +560,7 @@ TSharedRef<SWidget> URecitalInterpretation::Pieces()
 		auto Inside = SNew(SVerticalBox);
 		Inside->AddSlot().AutoHeight()[SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1)[SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false).ContentPadding(0).HAlign(HAlign_Fill)
-				.ToolTipText(Say(FString::Printf(TEXT("%d%% sure that a piece begins here"), FMath::RoundToInt32(P.Confidence * 100))))
+				.ToolTip(Recital::Tip(Say(FString::Printf(TEXT("%d%% sure that a piece begins here"), FMath::RoundToInt32(P.Confidence * 100)))))
 				.OnClicked_Lambda([NM, First]() { NM->SeekSourceBar(First); return FReply::Handled(); })
 				[SNew(SVerticalBox)
 					+SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Font(16)).ColorAndOpacity(bNow ? Brass : Ivory).Text(Say(Wide(P.Title))).OverflowPolicy(ETextOverflowPolicy::Ellipsis)]
@@ -602,7 +603,7 @@ TSharedRef<SWidget> URecitalInterpretation::Scopes()
 	const auto Choice = [&](const FString& Name, EScope Scope, const FString& Tip)
 	{
 		auto Chip = Button(Name.Len() > 21 ? Name.Left(20) + TEXT("\u2026") : Name, [this, Scope]() { SetScope(Scope); }, [I, Scope]() { return I->Scope == Scope; });
-		Chip->SetToolTipText(Say(Tip));
+		Chip->SetToolTip(Recital::Tip(Say(Tip)));
 		Row->AddSlot().AutoWidth().Padding(0, 0, 5, 0)[Chip];
 	};
 	Choice(TEXT("All music"), EScope::Everywhere, TEXT("Changes apply to all music without settings of its own"));
@@ -638,7 +639,7 @@ TSharedRef<SWidget> URecitalInterpretation::Foot()
 		})];
 		auto Lock = Button(TEXT(""), [I]() { I->Book.bLockSeed = !I->Book.bLockSeed; I->SaveAt = FPlatformTime::Seconds() + .8; }, [I]() { return I->Book.bLockSeed; });
 		Lock->SetContent(SNew(STextBlock).Font(Icon(13)).Text_Lambda([I]() { return Say(I->Book.bLockSeed ? TEXT("\uE72E") : TEXT("\uE785")); }).ColorAndOpacity_Lambda([I]() -> FSlateColor { return I->Book.bLockSeed ? Brass : Mist; }));
-		Lock->SetToolTipText(Say(TEXT("Locked: every performance is the same. Unlocked: small differences, as between two evenings")));
+		Lock->SetToolTip(Recital::Tip(Say(TEXT("Locked: every performance is the same. Unlocked: small differences, as between two evenings"))));
 		Row->AddSlot().AutoWidth()[Lock];
 	}
 	return Row;
@@ -660,7 +661,7 @@ void URecitalInterpretation::Refresh()
 	for (int32 Side : {0, 1})
 	{
 		auto Key = Button(Side ? TEXT("B") : TEXT("A"), [this, &I, Side]() { if (int32(I.Book.bOnB) != Side) { I.SwapSides(); Refresh(); } }, [&I, Side]() { return int32(I.Book.bOnB) == Side; });
-		Key->SetToolTipText(Say(Vision::Hint(TEXT("Compare two settings at the same place in the music"), Vision::EAction::SwapSides) + TEXT("\nThe other side starts as a copy")));
+		Key->SetToolTip(Recital::Tip(Say(Vision::Hint(TEXT("Compare two settings at the same place in the music"), Vision::EAction::SwapSides) + TEXT("\nThe other side starts as a copy"))));
 		Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, Side ? 14 : 3, 0)[Key];
 	}
 	Head->AddSlot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("  Done  "), [this]() { if (Menu.IsValid()) Menu->ShowInterpretation(false); }, {}, true)];

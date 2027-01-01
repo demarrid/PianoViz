@@ -1,4 +1,5 @@
 #include "UI/MainMenuWidget.h"
+#include "UI/RecitalTooltips.h"
 #include "UI/RecitalSections.h"
 #include "UI/RecitalInterpretation.h"
 #include "UI/RecitalSound.h"
@@ -183,7 +184,7 @@ void UMainMenuWidget::BuildUI()
 		FButtonStyle Style = Btn->GetStyle();
 		Style.NormalPadding = Style.PressedPadding = FMargin(12.f, 10.f);
 		Btn->SetStyle(Style);
-		Btn->SetToolTipText(FText::FromString(Tip));
+		Recital::SetTip(Btn, FText::FromString(Tip));
 		ToolNames.Add(Words);
 		if (OutName) *OutName = Words;
 		AddBtn(Btn, Gap);
@@ -192,9 +193,9 @@ void UMainMenuWidget::BuildUI()
 
 	// Mode: one at a time, and a click switches it.
 	Segments({&BtnLiveMode, &BtnPlaybackMode, &BtnStartRecord}, {TEXT("Live"), TEXT("Playback"), TEXT("Record")}, 14.f);
-	BtnLiveMode->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Live: play your piano or the computer keys"), Vision::EAction::Live)));
-	BtnPlaybackMode->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Playback: play the open score or take"), Vision::EAction::PlayPause)));
-	BtnStartRecord->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Record a take, and click again to finish"), Vision::EAction::Record)));
+	Recital::SetTip(BtnLiveMode, FText::FromString(Vision::Hint(TEXT("Live: play your piano or the computer keys"), Vision::EAction::Live)));
+	Recital::SetTip(BtnPlaybackMode, FText::FromString(Vision::Hint(TEXT("Playback: play the open score or take"), Vision::EAction::PlayPause)));
+	Recital::SetTip(BtnStartRecord, FText::FromString(Vision::Hint(TEXT("Record a take, and click again to finish"), Vision::EAction::Record)));
 	Divider();
 	// File.
 	BtnImportScore = Tool(TEXT("\uE8E5"), TEXT("Open"), Vision::Hint(TEXT("Open a PDF, MIDI or MusicXML file"), Vision::EAction::Open));
@@ -203,8 +204,8 @@ void UMainMenuWidget::BuildUI()
 	Divider();
 	// Playback style.
 	Segments({&BtnStraight, &BtnML}, {TEXT("As written"), TEXT("Expressive")}, 14.f);
-	BtnStraight->SetToolTipText(FText::FromString(Vision::Hint(TEXT("As written (Straight): the timing and touch in the file, or the written rhythm"), Vision::EAction::Style)));
-	BtnML->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Expressive (ML): phrasing, timing, touch and pedal worked out from the score. Shape it in Interpretation"), Vision::EAction::Style)));
+	Recital::SetTip(BtnStraight, FText::FromString(Vision::Hint(TEXT("As written (Straight): the timing and touch in the file, or the written rhythm"), Vision::EAction::Style)));
+	Recital::SetTip(BtnML, FText::FromString(Vision::Hint(TEXT("Expressive (ML): phrasing, timing, touch and pedal worked out from the score. Shape it in Interpretation"), Vision::EAction::Style)));
 	Divider();
 	// Panels.
 	BtnInterpretation = Tool(TEXT("\uE8D6"), TEXT("Interpretation"), Vision::Hint(TEXT("Interpretation: how Expressive plays, from styles and controls"), Vision::EAction::Interpretation));
@@ -249,7 +250,7 @@ void UMainMenuWidget::BuildUI()
 		Style.NormalPadding = Style.PressedPadding = FMargin(10.f, 6.f);
 		BtnRescan->SetStyle(Style);
 	}
-	BtnRescan->SetToolTipText(FText::FromString(TEXT("Look for a MIDI piano again. Check the USB cable and that the piano is on first.")));
+	Recital::SetTip(BtnRescan, FText::FromString(TEXT("Look for a MIDI piano again. Check the USB cable and that the piano is on first.")));
 	AddBtn(BtnRescan, 6.f);
 	DeviceComboBox = WidgetTree->ConstructWidget<UPianoDevicePicker>();
 	auto Combo = DeviceComboBox->GetWidgetStyle();
@@ -271,7 +272,7 @@ void UMainMenuWidget::BuildUI()
 	auto* DeviceWidth = WidgetTree->ConstructWidget<USizeBox>();
 	DeviceWidth->SetWidthOverride(220.f);
 	DeviceWidth->AddChild(DeviceComboBox);
-	DeviceComboBox->SetToolTipText(FText::FromString(TEXT("The MIDI piano Vision listens to")));
+	Recital::SetTip(DeviceComboBox, FText::FromString(TEXT("The MIDI piano Vision listens to")));
 	AddBtn(DeviceWidth, 22.f);
 	Divider();
 	// App.
@@ -307,7 +308,7 @@ void UMainMenuWidget::BuildUI()
 		FButtonStyle Style = Button->GetStyle();
 		Style.NormalPadding = Style.PressedPadding = FMargin(12.f,7.f);
 		Button->SetStyle(Style);
-		Button->SetToolTipText(FText::FromString(Tip));
+		Recital::SetTip(Button, FText::FromString(Tip));
 		return Button;
 	};
 	const auto Fixed = [&](UTextBlock* Text, float Width)
@@ -333,7 +334,7 @@ void UMainMenuWidget::BuildUI()
 	Rail.SetHoveredThumbImage(FSlateRoundedBoxBrush(Recital::Jade, FVector4(2,9,2,9), FVector2f(18.f)));
 	Rail.SetDisabledThumbImage(FSlateRoundedBoxBrush(FLinearColor(.07f,.09f,.11f), 6.f, FVector2f(12.f)));
 	Timeline->SetWidgetStyle(Rail);
-	Timeline->SetToolTipText(FText::FromString(TEXT("Drag to any point. ") + Vision::Hint(Vision::EAction::Back) + TEXT(", ") + Vision::Hint(Vision::EAction::Forward)));
+	Recital::SetTip(Timeline, FText::FromString(TEXT("Drag to any point. ") + Vision::Hint(Vision::EAction::Back) + TEXT(", ") + Vision::Hint(Vision::EAction::Forward)));
 	Add(Timeline, 10.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	TxtNothingToPlay = Label(TEXT(""), 13, Muted);
 	TxtNothingToPlay->SetText(FText::FromString(FString::Printf(TEXT("Nothing to play yet. Open a score (%s) or record a take (%s)."),
@@ -638,7 +639,7 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 				Tip = FString::Printf(TEXT("Listening to %s. %s"), *Midi->GetActiveDeviceName(), *Midi->GetStatusText());
 			}
 			if (TxtDeviceStatus->GetText().ToString() != Words) TxtDeviceStatus->SetText(FText::FromString(Words));
-			TxtDeviceStatus->SetToolTipText(FText::FromString(Tip));
+			Recital::SetTip(TxtDeviceStatus, FText::FromString(Tip));
 			// A note that just arrived lights the words, as a sign of life and not as the only sign.
 			TxtDeviceStatus->SetColorAndOpacity(FSlateColor(bOpen && bHeard && Since < .28 ? Recital::Jade : bOpen ? Recital::Ivory : Recital::Brass));
 			if (DeviceComboBox->GetOptionCount() != Midi->GetAvailableDeviceNames().Num() ||
@@ -734,7 +735,7 @@ void UMainMenuWidget::SetBadge(int32 Which, const FString& Words, FLinearColor T
 		Badge->SetBrush(FSlateRoundedBoxBrush(Recital::Panel, 9.f, Tint, 1.f));
 		Text->SetColorAndOpacity(FSlateColor(Tint));
 	}
-	Badge->SetToolTipText(FText::FromString(Tip.IsEmpty() ? Words : Tip));
+	Recital::SetTip(Badge, FText::FromString(Tip.IsEmpty() ? Words : Tip));
 }
 
 void UMainMenuWidget::OnPlaybackModeClicked()
@@ -810,7 +811,7 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	const FString Piece = !Loaded.Source.IsEmpty() ? Loaded.GetName() : NM.HasPerformance() ? FString(TEXT("Recorded take")) : FString(TEXT("No score open"));
 	SetText(TxtPiece, Piece.Len() > 40 ? Piece.Left(39)+TEXT("\u2026") : Piece);
 	TxtPiece->SetColorAndOpacity(FSlateColor(NM.HasPerformance() || !Loaded.Source.IsEmpty() ? Recital::Ivory : Recital::Mist));
-	TxtPiece->SetToolTipText(FText::FromString(!Loaded.Source.IsEmpty() ? Piece + TEXT("\n") + Loaded.Source : Piece));
+	Recital::SetTip(TxtPiece, FText::FromString(!Loaded.Source.IsEmpty() ? Piece + TEXT("\n") + Loaded.Source : Piece));
 	static const FLinearColor Coral = Recital::Color(TEXT("FF948B"));
 	SetBadge(BadgeRecord, NM.IsRecording() ? TEXT("Recording") : TEXT(""), Coral, Vision::Hint(TEXT("A take is being recorded. Finish it"), Vision::EAction::Record));
 	FString LoopWords;
@@ -842,10 +843,10 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 		Engraver::BarNumber(Bars, NM.GetBarAt(NM.TimeToBeat(At))), Engraver::BarNumber(Bars, (int32)Bars.size() - 1)) : TEXT(""));
 	SetText(TxtTempo, Playback ? FString::Printf(TEXT("Speed %.0f%%"), NM.GetPlaybackRate() * 100.f) : FString::Printf(TEXT("Grid tempo %.0f"), NM.GetCurrentTempo()));
 	SetText(TxtTempoDetail, Playback ? FString::Printf(TEXT("tempo %.0f"), NM.GetCurrentTempo()) : FString(TEXT("beats a minute")));
-	TxtTempo->SetToolTipText(FText::FromString(Playback
+	Recital::SetTip(TxtTempo, FText::FromString(Playback
 		? FString::Printf(TEXT("Playing at %.0f%% of the written tempo, %.0f beats a minute here. Down and Up arrows change it."), NM.GetPlaybackRate() * 100.f, NM.GetCurrentTempo())
 		: TEXT("The tempo of the beat grid while you play live. Down and Up arrows change it.")));
-	BtnTempo->SetToolTipText(FText::FromString(Playback ? TEXT("Back to 100% speed") : TEXT("Back to the grid tempo of the piece")));
+	Recital::SetTip(BtnTempo, FText::FromString(Playback ? TEXT("Back to 100% speed") : TEXT("Back to the grid tempo of the piece")));
 	BtnTempo->SetIsEnabled(Playback ? !FMath::IsNearlyEqual(NM.GetPlaybackRate(), 1.f) : true);
 
 	const bool Sheet = NM.bCinema || (Playback && NM.ShowSheet() && !NM.GetSheet().empty());
@@ -873,7 +874,7 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	// What is heard, in words, and what each means on hover.
 	const bool bMediaSound = NM.HasMediaSound(), bFelt = NM.HasInstrument();
 	SetText(TxtSound, bMediaSound ? TEXT("Sound: recording") : bFelt ? TEXT("Sound: Felt piano") : TEXT("Sound off"));
-	TxtSound->SetToolTipText(FText::FromString(bMediaSound ? TEXT("You hear the video or audio file, and the piano is silent. Change this under Sound with a file on the Cinematic page of Settings.")
+	Recital::SetTip(TxtSound, FText::FromString(bMediaSound ? TEXT("You hear the video or audio file, and the piano is silent. Change this under Sound with a file on the Cinematic page of Settings.")
 		: bFelt ? TEXT("You hear Felt, the piano instrument (VST3). Shape it in the Sound panel (V).")
 		: TEXT("No instrument is running, so playback is silent. A MIDI piano still sounds by itself.")));
 	TxtSound->SetColorAndOpacity(FSlateColor(bMediaSound || bFelt ? Recital::Brass : Coral));

@@ -1,4 +1,5 @@
 #include "UI/SheetMusicWidget.h"
+#include "UI/RecitalTooltips.h"
 #include "UI/RecitalStyle.h"
 #include "Notation/Harmony.h"
 
@@ -37,7 +38,7 @@ bool USheetMusicWidget::Initialize()
 	SetClipping(EWidgetClipping::ClipToBounds);
 	// The sheet can be clicked to move playback, so it looks like it.
 	SetCursor(EMouseCursor::Hand);
-	SetToolTipText(FText::FromString(TEXT("Click the sheet music to move playback to that place")));
+	Recital::SetTip(this, FText::FromString(TEXT("Click the sheet music to move playback to that place")));
 	if (!Spot.GetResourceObject())
 	{
 		constexpr int32 Side = 32;
@@ -529,7 +530,7 @@ FReply USheetMusicWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, con
 	if (!bSeekExplained)
 	{
 		bSeekExplained = true;
-		SetToolTipText(FText::GetEmpty());
+		Recital::SetTip(this, FText::GetEmpty());
 	}
 	return FReply::Handled();
 }

@@ -1,4 +1,5 @@
 #include "UI/RecitalSound.h"
+#include "UI/RecitalTooltips.h"
 
 #include "Engine/GameInstance.h"
 #include "Performance/PianoSounds.h"
@@ -108,7 +109,7 @@ TSharedRef<SWidget> URecitalSound::Sides()
 	const auto Add = [&](const TCHAR* Name, int32 Side, const TCHAR* Tip)
 	{
 		auto Chip = Button(Name, [this, Side]() { if (Menu.IsValid()) Menu->CompareSound(Side); }, [this, Side]() { return Menu.IsValid() && Menu->SoundSide() == Side; });
-		Chip->SetToolTipText(Say(Tip));
+		Chip->SetToolTip(Recital::Tip(Say(Tip)));
 		Row->AddSlot().AutoWidth().Padding(0, 0, 5, 0)[Chip];
 	};
 	Add(TEXT("This sound"), 0, *Vision::Hint(TEXT("What you chose here. Next"), Vision::EAction::CompareSound));
@@ -142,7 +143,7 @@ TSharedRef<SWidget> URecitalSound::Blend()
 	const auto Holder = [this, S](int32 Which)
 	{
 		return SNew(SBox).HeightOverride(42)
-			[SNew(SButton).ButtonStyle(&CardStyle()).IsFocusable(false).HAlign(HAlign_Center).VAlign(VAlign_Center).ToolTipText(Say(Which ? TEXT("Press, then choose the sound to mix in") : TEXT("The sound you start from")))
+			[SNew(SButton).ButtonStyle(&CardStyle()).IsFocusable(false).HAlign(HAlign_Center).VAlign(VAlign_Center).ToolTip(Recital::Tip(Say(Which ? TEXT("Press, then choose the sound to mix in") : TEXT("The sound you start from"))))
 				.ButtonColorAndOpacity_Lambda([this, Which]() { return Place == Which ? Color(TEXT("673948")) : Color(TEXT("473447")); })
 				.OnClicked_Lambda([this, Which]() { Place = Which; return FReply::Handled(); })
 				[SNew(STextBlock).Font(Font(14)).OverflowPolicy(ETextOverflowPolicy::Ellipsis).ColorAndOpacity_Lambda([this, Which]() -> FSlateColor { return Place == Which ? Brass : Ivory; })
@@ -172,7 +173,7 @@ TSharedRef<SWidget> URecitalSound::Knob(int32 k)
 	const bool bLog = k == felt::Distance || k == felt::Spacing;
 	const float Low = bLog ? FMath::Loge(P.low) : P.low, High = bLog ? FMath::Loge(P.high) : P.high;
 	const auto Changed = [S, k, Step = (P.high - P.low) * .004f]() { return !FMath::IsNearlyEqual(S->Get(k), S->Origin(k), Step); };
-	return SNew(SBox).HeightOverride(P.main ? 42 : 34).ToolTipText(Say(UTF8_TO_TCHAR(P.hint)))
+	return SNew(SBox).HeightOverride(P.main ? 42 : 34).ToolTip(Recital::Tip(Say(UTF8_TO_TCHAR(P.hint))))
 		[SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
 			[SNew(STextBlock).Font(P.main ? Font(17) : Recital::UI(13)).Text(Say(UTF8_TO_TCHAR(P.label))).ColorAndOpacity_Lambda([Changed]() -> FSlateColor { return Changed() ? Brass : Ivory; })]
@@ -237,7 +238,7 @@ TSharedRef<SWidget> URecitalSound::Card(const FPianoSound& Sound)
 	}
 	const FString Tip = Sound.Note + (Sound.Guessed.IsEmpty() ? FString() : TEXT("\nA guess, not measured: ") + Sound.Guessed);
 	return SNew(SBox).HeightOverride(58)
-		[SNew(SButton).ButtonStyle(&CardStyle()).IsFocusable(false).ContentPadding(FMargin(13, 5, 4, 5)).HAlign(HAlign_Fill).VAlign(VAlign_Center).ToolTipText(Say(Tip))
+		[SNew(SButton).ButtonStyle(&CardStyle()).IsFocusable(false).ContentPadding(FMargin(13, 5, 4, 5)).HAlign(HAlign_Fill).VAlign(VAlign_Center).ToolTip(Recital::Tip(Say(Tip)))
 			.ButtonColorAndOpacity_Lambda([Chosen]() { return Chosen() ? Color(TEXT("673948")) : Panel; })
 			.OnClicked_Lambda([this, Id]() { Pick(Id); return FReply::Handled(); })
 			[SNew(SHorizontalBox)
@@ -304,7 +305,7 @@ TSharedRef<SWidget> URecitalSound::Keep()
 		+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[Button(TEXT("Save as"), Save)]];
 	Fields.Add(Field);
 	auto Follow = Button(TEXT("Follow the room on the screen"), [this, S]() { S->Book.bFollowRoom = !S->Book.bFollowRoom; S->Touch(); Refresh(); }, [S]() { return S->Book.bFollowRoom; });
-	Follow->SetToolTipText(Say(TEXT("In cinematic mode the stage, home, upright and library each bring a fitting sound. A piece with its own sound keeps it")));
+	Follow->SetToolTip(Recital::Tip(Say(TEXT("In cinematic mode the stage, home, upright and library each bring a fitting sound. A piece with its own sound keeps it"))));
 	Body->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 10)[Follow];
 	return Body;
 }

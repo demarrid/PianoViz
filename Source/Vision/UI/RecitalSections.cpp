@@ -1,4 +1,5 @@
 #include "UI/RecitalSections.h"
+#include "UI/RecitalTooltips.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
@@ -318,7 +319,7 @@ TSharedRef<SWidget> URecitalSections::Library()
 	{
 		const FScoreSection& Sheet = Sheets[i];
 		auto Open = Button(FString(), [this, i]() { Play(FScoreSection(Sheets[i])); }, [this, i]() { return Editing == i; });
-		Open->SetToolTipText(FText::FromString(TEXT("Open this sheet")));
+		Open->SetToolTip(Recital::Tip(FText::FromString(TEXT("Open this sheet"))));
 		Open->SetHAlign(HAlign_Fill);
 		Open->SetContent(SNew(SVerticalBox)
 			+SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Font(Font(15)).ColorAndOpacity(Ivory).AutoWrapText(true).Text(FText::FromString(Sheet.GetName()))]
@@ -412,8 +413,8 @@ TSharedRef<SWidget> URecitalSections::PageEnd(bool bStart)
 		+SVerticalBox::Slot().FillHeight(1)
 		[
 			SNew(SCutPage).Start(bStart)
-			.ToolTipText(FText::FromString(bStart ? TEXT("Drag down if another piece ends on this page. Whole systems are kept.")
-				: TEXT("Drag up if the next piece starts on this page. Whole systems are kept.")))
+			.ToolTip(Recital::Tip(FText::FromString(bStart ? TEXT("Drag down if another piece ends on this page. Whole systems are kept.")
+				: TEXT("Drag up if the next piece starts on this page. Whole systems are kept."))))
 			.IsEnabled(Page > 0)
 			.Picture([this, Page]() { return Picture(Page); })
 			.Cut([this, bStart]() { return bStart ? Draft.StartAt : Draft.EndAt; })
@@ -478,7 +479,7 @@ void URecitalSections::Refresh()
 
 	const TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
 	auto Another = Button(TEXT("Open file"), [HUD]() { HUD->ChooseScore(true); });
-	Another->SetToolTipText(FText::FromString(TEXT("Make sheets from another PDF, MIDI or MusicXML file")));
+	Another->SetToolTip(Recital::Tip(FText::FromString(TEXT("Make sheets from another PDF, MIDI or MusicXML file"))));
 	Body->AddSlot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
@@ -523,7 +524,7 @@ void URecitalSections::Refresh()
 			All.Source = Draft.Source;
 			Play(All);
 		});
-		Whole->SetToolTipText(FText::FromString(TEXT("Import every page or bar")));
+		Whole->SetToolTip(Recital::Tip(FText::FromString(TEXT("Import every page or bar"))));
 		Body->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
 		[
 			SNew(SHorizontalBox)
