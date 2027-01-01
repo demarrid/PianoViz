@@ -274,6 +274,22 @@ class Crosses(unittest.TestCase):
             clockread.crosses(page, s.gray)
             self.assertEqual(page.dets[0]['conf'], want)
 
+    def test_a_wavy_line_is_no_sharp(self):
+        s = Sheet()
+        for w, h, conf, want in ((14, 58, .9, 0.), (14, 58, .98, .98), (19, 53, .9, .9)):       # the last is a tall sharp
+            page = self.page([dict(cls='accid_sharp', conf=conf, xyxy=(100, 100, 100+w, 100+h))])
+            clockread.crosses(page, s.gray)
+            self.assertEqual(page.dets[0]['conf'], want)
+
+    def test_a_small_double_sharp_read_as_a_sharp(self):
+        s = Sheet()
+        for x, code, want in ((1000, CROSS, 'accid_dsharp'), (1100, TWO, 'accid_sharp')):
+            l, t, r, b = s.glyph(x, 560, code)
+            y, reach = (t+b)/2, min(b-t, 1.1*(r-l))/2
+            page = self.page([dict(cls='accid_sharp', conf=.6, xyxy=(l, y-reach, r, y+reach))])
+            clockread.crosses(page, s.gray)
+            self.assertEqual((page.dets[0]['cls'], page.dets[0]['conf']), (want, .6))
+
     def test_enlarged_page_keeps_its_scale(self):
         s = Sheet()
         box = s.glyph(1000, 560, CROSS)

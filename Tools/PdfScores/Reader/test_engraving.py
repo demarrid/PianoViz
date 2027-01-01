@@ -277,6 +277,29 @@ class Signs(unittest.TestCase):
         self.assertFalse(pitch.digit(d('dsharp', 20, 20, .5), SP))
 
 
+class Octaves(unittest.TestCase):
+    def echo(self, steps, printed, lines=('a', 'a'), xs=(100, 100), earlier=()):
+        hs = [head(x, 0, line=l) for x, l in zip(xs, lines)]+[head(40, 0, line='b') for _ in earlier]
+        for h, step, p in zip(hs, [*steps, *(s for s, _ in earlier)], [*printed, *(p for _, p in earlier)]):
+            h.step, h.printed = step, p
+        pitch.octaves(hs, SP)
+        return getattr(hs[1], 'echo', None)
+
+    def test_one_sign_serves_both_notes_of_an_octave(self):
+        self.assertEqual(self.echo((28, 35), (1, None)), 1)
+        self.assertEqual(self.echo((28, 42), (-1, None)), -1)
+
+    def test_it_serves_no_other_note(self):
+        self.assertIsNone(self.echo((28, 34), (1, None)))                       # a seventh
+        self.assertIsNone(self.echo((28, 35), (1, None), lines=('a', 'c')))     # two chords
+        self.assertIsNone(self.echo((28, 35), (1, None), xs=(100, 140)))        # one after the other
+        self.assertIsNone(self.echo((28, 35), (None, None)))
+
+    def test_a_sign_of_its_own_comes_first(self):
+        self.assertIsNone(self.echo((28, 35), (1, 0)))
+        self.assertIsNone(self.echo((28, 35), (1, None), earlier=[(35, 0)]))
+
+
 class Stems(unittest.TestCase):
     def groups(self, *notes):
         line = NS(way=-1, beam=3, x=112.)

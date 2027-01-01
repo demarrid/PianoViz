@@ -183,16 +183,29 @@ def cancelled(page, gray):
             page.dets[k] = {**d, 'cls': 'keySig_0', 'conf': 1., 'votes': {'keySig_0': 1.}}
 
 
+WAVE, SQUARE, CROSS = 3.7, 1.25, .12                # height to width of a wavy line, and of a double sharp, and how sure its look must be
+
+
 def crosses(page, gray):
-    """A fingering taken for a double sharp goes, unless the detector is all but certain."""
+    """Signs taken for one another. Their shape settles it, unless the detector is all but certain.
+
+    A fingering is no double sharp. A small square sharp is a double sharp if it looks like one. Nothing much taller than
+    a sharp ever is can be one: of 5,406 certain sharps hardly one is 3.3 times as high as it is wide. It is a short
+    wavy line, the sign of a rolled chord."""
     zoom = getattr(page, 'zoom', 1) or 1
-    found = [d for d in page.dets if d['cls'] == 'accid_dsharp' and .2 < d['conf'] < .97]
+    found = [d for d in page.dets if d['cls'] in ('accid_dsharp', 'accid_sharp') and .2 < d['conf'] < .97]
     if not found or not page.systems:
         return
     sp = float(np.median([s.space for y in page.systems for s in y.staves]))/zoom
     for d in found:
-        if twins.crossed(gray(), [v/zoom for v in d['xyxy']], sp) < 0:
-            d['conf'] = 0.                                # kept in its place: curves are known by their number
+        l, t, r, b = (v/zoom for v in d['xyxy'])
+        if d['cls'] == 'accid_dsharp':
+            if twins.crossed(gray(), [l, t, r, b], sp) < 0:
+                d['conf'] = 0.                            # kept in its place: curves are known by their number
+        elif b-t > WAVE*(r-l):
+            d['conf'] = 0.
+        elif b-t < SQUARE*(r-l) and b-t < 1.1*sp and twins.crossed(gray(), [l, t, r, b], sp) > CROSS:
+            d.update(cls='accid_dsharp', votes={'accid_dsharp': d['conf']})
 
 
 def old_rests(page):

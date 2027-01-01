@@ -278,6 +278,16 @@ def paired_natural(hs, weak, flats, sp):
                 h.printed = 0
 
 
+def octaves(hs, sp):
+    """Two notes an octave apart in one chord are one note twice. A sign lost or left out at one of them is that of the other."""
+    for h in hs:
+        if h.printed is not None or h.grace: continue
+        mate = next((o for o in hs if o.printed is not None and not o.grace and o.bar == h.bar and abs(o.step - h.step) in (7, 14) and abs(o.x - h.x) < .4 * sp
+                     and getattr(o, 'line', None) is not None and o.line is getattr(h, 'line', None)), None)
+        # a sign that this height had before in the bar stays in force
+        if mate and not any(o.printed is not None and o.step == h.step and o.bar == h.bar and o.x < h.x for o in hs): h.echo = mate.printed
+
+
 def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3)):
     """Fill in clef, step, alteration, octave and MIDI pitch of every head, with what carries over from page to page."""
     pages = [p for p in pages if p.systems]; G = [signs(p.systems, p.dets) for p in pages]
@@ -295,7 +305,7 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
                 C = sorted((x, n) for x, r, n, _ in clefs.get(i, []) if r == s.row); first = [c for c in C if c[0] < s.x0 + 6 * sp]
                 times = [(-1e9, first[0][1] if first else held_clef.get(low, 'F4' if low == 0 else 'G2'))] + [c for c in C if not (first and c == first[0])]
                 held_clef[low] = times[-1][1]
-                for h in hs: h.clef = [n for x, n in times if x <= h.x + .3 * sp][-1]; h.step = CLEF[h.clef] + h.pos; h.printed = None; h.shift = 0
+                for h in hs: h.clef = [n for x, n in times if x <= h.x + .3 * sp][-1]; h.step = CLEF[h.clef] + h.pos; h.printed = h.echo = None; h.shift = 0
                 mine = []
                 for a, x0, y, x1, conf in accs:
                     if not s.x0 < x0 < s.x1 + sp: continue
@@ -307,11 +317,13 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
                     flats = [(hs[j], x0, y) for _, j, _, a, x0, y in mine if a == -1]
                     if flats:
                         paired_natural(hs, weak, flats, sp)
+                octaves(hs, sp)
                 held, bar = {}, -1
                 for h in sorted(hs, key=lambda h: (h.bar, h.x)):
                     if h.bar != bar: held, bar = {}, h.bar
                     f = [v for x, v in keys[i] if x <= h.x][-1]; n = h.step % 7
                     if h.printed is not None: held[h.step] = h.printed
+                    elif getattr(h, 'echo', None) is not None: held[h.step] = h.echo
                     h.alter = held.get(h.step, 1 if n in SHARPS[:max(0, f)] else -1 if n in FLATS[:max(0, -f)] else 0)
                 for si, r, a, b, o, _ in lines:
                     if (si, r) == (i, s.row):
