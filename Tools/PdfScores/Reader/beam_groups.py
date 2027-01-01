@@ -49,7 +49,7 @@ def offer(places, ev, length, space, C, cost, settle, snapshot, restore, value=N
     """Reject any partial repair and restore the search inputs as well as its output."""
     def fits():
         for e, tick, ratio in places:
-            a,b = map(int, ratio.split('/'))
+            a,b = (1,1) if ratio == 'none' else map(int, ratio.split('/'))
             if e.skipped or e.on != tick or e.duration*a != (value or beam_sums.written(e))*b:
                 return False
         return True
@@ -59,7 +59,7 @@ def offer(places, ev, length, space, C, cost, settle, snapshot, restore, value=N
     old = [(e, e.values, e.group, e.free) for e in ev]
     for e, tick, ratio in places:
         beam_sums.lean(e, tick)
-        e.tuplet = {ratio: .999, 'none': .001}
+        e.tuplet = {'none': 1.} if ratio == 'none' else {ratio: .999, 'none': .001}
         if value:
             e.values = {value: 1.}
     trial = settle(ev, round(length*Q), space, C)
@@ -102,6 +102,65 @@ def span(groups, left, right, space):
     return (min(covered), max(covered)) if covered else None
 
 
+def opposed_middle(events, space, length):
+    """Aligned outer beams and an overlapping, opposite-stem chord on both staves.
+
+    When two independent voices are printed without extra rests, serializing
+    their values forces the un-beamed notes to become spurious tuplets. Require
+    independent evidence from *both* staves: identical written divisions,
+    visible three-note beams on each side, a longer single stem followed by
+    an opposite-stem chord, and a final rest that closes the known meter.
+    No pitches or reference data are used.
+    """
+    parts = []
+    for staff in (0, 1):
+        cells = columns(events, staff, space)
+        if len(cells) != 9 or any(len(c) != 1 for c in cells):
+            return
+        line = [c[0] for c in cells]
+        if any(not e.heads for e in line[:-1]) or line[-1].heads:
+            return
+        values = [beam_sums.written(e) for e in line]
+        a, b, c = values[0], values[3], values[4]
+        d, rest = values[5], values[8]
+        if (values[:3] != [a]*3 or values[5:8] != [d]*3
+                or b != 2*c or a != 2*d or b != 4*a or rest != a
+                or a not in (Q//2, Q//4, Q//8)):
+            return
+        # The two ends are regular triplet groups, not a single free beam.
+        for run in (line[:3], line[5:8]):
+            if not run[0].beams & run[-1].beams:
+                return
+        long, short = line[3:5]
+        if (long.beams or short.beams or not long.stem or short.stem != -long.stem
+                or len(long.heads) != 1 or len(short.heads) < 2
+                or any(e.stem != long.stem for e in line[:3]+line[5:8])):
+            return
+        if any(e.tuplet.get('none', 0) < .65 for e in (long, short)):
+            return
+        if 2*a+b+2*d+rest != round(length*Q):
+            return
+        parts.append((line, values))
+    left, right = parts
+    if left[1] != right[1] or any(abs(x.x-y.x) >= .65*space for x,y in zip(left[0],right[0])):
+        return
+    # The ink beams must agree on each staff; the learned tuplet hint may
+    # be missed on one of the two visually aligned copies.
+    if not all(any(e.tuplet.get('3/2', 0) >= .5 for line,_ in parts for e in line[a:b])
+               for a,b in ((0,3),(5,8))):
+        return
+    placements = []
+    for line, values in parts:
+        a,b,c,d,rest = values[0],values[3],values[4],values[5],values[8]
+        start = 2*a
+        end = start+b
+        placements.extend((e,k*2*a//3,'3/2') for k,e in enumerate(line[:3]))
+        placements.extend(((line[3],start,'none'), (line[4],end-c,'none')))
+        placements.extend((e,end+k*2*d//3,'3/2') for k,e in enumerate(line[5:8]))
+        placements.append((line[8],end+2*d,'none'))
+    return placements
+
+
 def revise(pages, pngs, items, lengths, costs, C, settle, snapshot, restore):
     from marks import ink_of
     from functools import lru_cache
@@ -124,6 +183,12 @@ def revise(pages, pngs, items, lengths, costs, C, settle, snapshot, restore):
         return edits
     candidates = {}
     for n,(ev,sp) in enumerate(items):
+        overlap = opposed_middle(ev, sp, lengths[n]) if len(ev) == 18 else None
+        if overlap:
+            trial = offer(overlap, ev, lengths[n], sp, C, costs[n], settle, snapshot, restore)
+            if trial is not None:
+                record(n, 'aligned opposite-stem middle voice', trial)
+                continue
         if len(ev) >= 12 and any(e.heads and beam_sums.written(e) == Q for e in ev if not e.skipped):
             tree = nested(ev, sp, lengths[n])
             if tree:
