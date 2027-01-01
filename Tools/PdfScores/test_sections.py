@@ -53,7 +53,7 @@ def musicxml():
 def run(engine, folder, source, label, *section):
     notes, events, log = (folder / f"{label}.{end}" for end in ("notes", "ev", "log"))
     code = subprocess.run([
-        engine / "Binaries/Win64/UnrealEditor-Cmd.exe", PROJECT / "PianoViz.uproject", "-run=PianoPerform",
+        engine / "Binaries/Win64/UnrealEditor-Cmd.exe", PROJECT / "Vision.uproject", "-run=PianoPerform",
         f"-Score={source}", f"-Out={events}", f"-Notes={notes}", "-Straight", "-nullrhi", "-unattended", "-nosound",
         "-nosplash", f"-abslog={log}", *section], cwd=PROJECT, creationflags=subprocess.CREATE_NO_WINDOW,
         stdout=subprocess.DEVNULL).returncode

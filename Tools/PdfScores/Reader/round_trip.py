@@ -151,7 +151,7 @@ def compare(h, capture, out, page=1, first=0):
         top, low = max(0, lo-4), min(ink.shape[0], hi+4)
         pad = np.full((26, ink.shape[1], 3), 235, np.uint8)
         block = []
-        for title, q in (('Page', cv2.cvtColor(255-255*source, cv2.COLOR_GRAY2BGR)), ('PianoViz', cv2.cvtColor(255-255*ink, cv2.COLOR_GRAY2BGR)),
+        for title, q in (('Page', cv2.cvtColor(255-255*source, cv2.COLOR_GRAY2BGR)), ('Vision', cv2.cvtColor(255-255*ink, cv2.COLOR_GRAY2BGR)),
                          ('Difference: red is missing from the drawing, blue is not on the page', overlay)):
             head = pad.copy()
             cv2.putText(head, title, (8, 18), cv2.FONT_HERSHEY_SIMPLEX, .5, (40, 40, 40), 1, cv2.LINE_AA)

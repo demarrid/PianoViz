@@ -1,4 +1,4 @@
-"""Import clock readings through the built PianoViz editor. Labels are new, pinned outputs stay as they are.
+"""Import clock readings through the built Vision editor. Labels are new, pinned outputs stay as they are.
 
   python check_clock.py PIECE ...      publish the reading, run the import, count what arrived"""
 import sys

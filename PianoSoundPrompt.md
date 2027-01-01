@@ -1,4 +1,4 @@
-Build a customizable piano sound for PianoViz. I want to choose how the piano itself sounds, independently of how it is played: the instrument and its age, the lid, the room, where I am listening from, and the recording it seems to come from. The reference is the 15 recordings in `C:\Real\Piano\audio`. I should be able to pick "sounds like the Volodos recording" and hear that piano in that space, with any interpretation, on any score. I should also be able to build my own sound from plain controls.
+Build a customizable piano sound for Vision. I want to choose how the piano itself sounds, independently of how it is played: the instrument and its age, the lid, the room, where I am listening from, and the recording it seems to come from. The reference is the 15 recordings in `C:\Real\Piano\audio`. I should be able to pick "sounds like the Volodos recording" and hear that piano in that space, with any interpretation, on any score. I should also be able to build my own sound from plain controls.
 
 Follow AGENTS.md. The repository is the source of truth: read the code before relying on anything below. Keep Unreal Editor closed during C++ work and run builds and renders in the background. Other sessions may be working here, so check for their changes before editing and do not overwrite them. Never modify the recordings, never publish excerpts of them, and ask me before downloading anything (file, source, size, license).
 
@@ -93,6 +93,6 @@ Read them with care:
 * Repeat the pedal test: add three rooms to dry performances with known pedalling, and show that the pedal reading stays put.
 * A table per recording: error of Neutral, error of the fitted sound, both on the unseen half.
 * A local listening page with the recording, Neutral and the fitted sound at equal loudness, plus sweeps of each main control. Let me mark which one sounds closer without seeing the names. Start with Volodos.
-* Build, run the offscreen probes, then launch the game with Play-PianoViz.ps1 and leave it running for me.
+* Build, run the offscreen probes, then launch the game with Play-Vision.ps1 and leave it running for me.
 
 Work in this order: measurements that agree with the ear, engine stages, fitting, panel, tests and listening page. Show me the Volodos comparison as soon as it exists, before fitting the rest. At the end, tell me plainly what matches well, what does not, and what you could only measure rather than hear.

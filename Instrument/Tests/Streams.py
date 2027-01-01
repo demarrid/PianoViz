@@ -17,7 +17,7 @@ def run(job):
     ml, name, seconds, score = job
     wire = OUT/f"{'ml' if ml else 'straight'}-{name.replace(' ', '-')}.txt"
     wire.unlink(missing_ok=True)
-    line = [str(GAME), str(ROOT/'PianoViz.uproject'), '-game', '-RenderOffscreen', '-PreviewFrame', f'-PreviewAt={seconds}', '-nosound', '-NoMIDI', '-unattended', '-nosplash',
+    line = [str(GAME), str(ROOT/'Vision.uproject'), '-game', '-RenderOffscreen', '-PreviewFrame', f'-PreviewAt={seconds}', '-nosound', '-NoMIDI', '-unattended', '-nosplash',
             '-windowed', '-ResX=640', '-ResY=360', '-UseFixedTimeStep', '-FPS=60', f'-ProbeScore={score}', '-ProbePlayback', f'-ProbeUseML={ml}', f'-ProbeWire={wire}', f'-log=Streams{ml}{name.replace(" ", "")}.log']
     if SOUNDS[name]: line.append(f'-ProbeSound={SOUNDS[name]}')
     subprocess.run(line, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=170)

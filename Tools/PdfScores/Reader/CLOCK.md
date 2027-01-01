@@ -417,7 +417,7 @@ About 3.4 seconds a page on one CPU core after detection: S.137 (116 pages) took
 - Beams whose tuplet is unmarked, when one note under them is misread (S.144 no. 3 bars 14-20, S.541 no. 3 bar 43).
 - Single "8" marks, and "8" under bass notes.
 - At that stage repeats and jumps were not played. Since `round-trip-1` they are.
-- Preparing a PDF still needs Python and the GPU. PianoViz starts it and shows its progress.
+- Preparing a PDF still needs Python and the GPU. Vision starts it and shows its progress.
 - The first opening reads the whole PDF, even for one section of a book.
 - At this stage a kept reading needed a manual refresh. The current release check above supersedes that behavior.
 

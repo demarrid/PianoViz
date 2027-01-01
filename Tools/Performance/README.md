@@ -1,6 +1,6 @@
 # The performer and what it learned
 
-ML playback is a performer written in C++ (`Source/PianoViz/Performance/Interpretation*.cpp`, no engine code), with a small model trained on recordings of pianists. This folder finds out what the recordings contain, trains the model and measures the result. The recordings are only ever read. Everything made from them stays under `Saved/Performance`.
+ML playback is a performer written in C++ (`Source/Vision/Performance/Interpretation*.cpp`, no engine code), with a small model trained on recordings of pianists. This folder finds out what the recordings contain, trains the model and measures the result. The recordings are only ever read. Everything made from them stays under `Saved/Performance`.
 
 ## From a recording to an interpretation
 
