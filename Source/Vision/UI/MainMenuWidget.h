@@ -146,8 +146,13 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnStartRecord;
 
+	/** The middle of the Live, Playback and Record control. */
 	UPROPERTY(Transient)
-	TObjectPtr<UButton> BtnStopRecord;
+	TObjectPtr<UButton> BtnPlaybackMode;
+
+	/** Look for a MIDI piano again, shown while none is connected. */
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnRescan;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnPlayPause;
@@ -207,11 +212,25 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTextBlock>> ToastTexts;
 
+	/** What is heard: the Felt piano, a recording, or nothing. */
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> TxtCurrentBeat;
+	TObjectPtr<UTextBlock> TxtSound;
 
+	/** Recording, loop, practice and media state, beside the title and never in its place. */
+	enum { BadgeRecord, BadgeLoop, BadgePractice, BadgeMedia, NumBadges };
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> TxtMode;
+	TArray<TObjectPtr<class UBorder>> Badges;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> BadgeTexts;
+	void SetBadge(int32 Which, const FString& Words, FLinearColor Tint, const FString& Tip = FString());
+
+	/** The names beside the header icons. They fold away when the window is too narrow for them. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> ToolNames;
+	bool bToolNames = true;
+	float FullHeaderWidth = 0.f;
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> HeaderRow;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TxtDeviceStatus;
@@ -235,6 +254,15 @@ protected:
 
 	UFUNCTION()
 	void OnStopRecordClicked();
+
+	UFUNCTION()
+	void OnPlaybackModeClicked();
+
+	UFUNCTION()
+	void OnRescanClicked();
+
+	UFUNCTION()
+	void OnRecordClicked();
 
 	UFUNCTION()
 	void OnPlayPauseClicked();
@@ -391,6 +419,10 @@ private:
 	bool bGrabbed = false;
 	bool bWasPlaying = false;
 	int32 SelectedPerformance = -1;
+	/** The mode segment drawn as chosen: 0 live, 1 playback, 2 recording. */
+	int32 SelectedMode = -1;
+	/** Fill the chosen segment of a choice-of-one control. */
+	static void SelectSegment(UButton* Button, bool bActive);
 	/** Creates a styled button with a text label and returns it. */
 	UButton* MakeButton(const FString& Label, UTextBlock** OutLabel = nullptr);
 
