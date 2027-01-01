@@ -71,8 +71,12 @@ def missed_heads(gray, mask, systems, dets):
     seen = [middle(d) for d in notes]
     held = [middle(d) for d in notes if d['conf'] > .3]
     other = [d['xyxy'] for d in dets if d['conf'] > .3 and d['cls'].startswith(('accid_', 'keySig', 'clef', 'meter', 'rest', 'dyn'))]
+    # The thick line of a repeat sign is as wide as a head, and its foot on the last staff line looks like one.
+    bands = cv2.morphologyEx((mask > 0).astype(np.uint8), cv2.MORPH_OPEN, np.ones((int(2.4*sp), int(.7*sp)), np.uint8))
     out = []
     for y, x in zip(*np.nonzero(peaks)):
+        if bands[y, x]:
+            continue
         if any(abs(a-x) < sp and abs(b-y) < .42*sp for a, b in seen):
             continue
         if any(l-.1*sp < x < r+.1*sp and t-.1*sp < y < b+.1*sp for l, t, r, b in other):
@@ -114,6 +118,9 @@ def missed_signs(gray, page):
             if not part.size or part.max() < SIGN:
                 continue
             j, i = np.unravel_index(part.argmax(), part.shape)
+            # Only a natural is printed before another sign. Anything else there is a stem crossing a staff line.
+            if kind != 'natural' and any(x0+i < (l+r)/2 < left and t < h.y < b for l, t, r, b in known):
+                continue
             found.append((float(part[j, i]), x0+int(i), y0+int(j), kind))
     out = []
     for v, x, y, kind in sorted(found, reverse=True):
