@@ -479,6 +479,29 @@ class Plates(unittest.TestCase):
         self.assertEqual([h.x for h in p.heads], [200])
         self.assertEqual([d['cls'] for d in p.dets], ['rest_quarter'])
 
+    def old_rest(self, height, conf=.6, twin=False):
+        """Whether a low head without a stem is taken for a rest, on a page with eight certain heads."""
+        g = np.full((400, 700), 240, np.uint8)
+        heads = [head(60+60*k, 0, 'quarter') for k in range(8)]
+        for h in heads:
+            cv2.ellipse(g, (int(h.x), int(h.y)), (12, 9), -20, 0, 360, 20, -1)
+        low = head(600, 0, 'quarter')
+        low.h, low.conf = height, conf
+        if twin:
+            cv2.ellipse(g, (600, 200), (12, 9), -20, 0, 360, 20, -1)
+        else:
+            cv2.rectangle(g, (590, 194), (606, 204), 20, -1)
+            cv2.line(g, (606, 194), (596, 240), 20, 2)
+        p = NS(systems=[NS(staves=[staff()])], heads=[*heads, low], reserve=[], dets=[])
+        clockread.old_rests(p, lambda: g)
+        return len(p.dets) == 1
+
+    def test_a_thicker_bar_must_also_look_unlike_a_head(self):
+        self.assertTrue(self.old_rest(18.))
+        self.assertFalse(self.old_rest(18., twin=True))
+        self.assertFalse(self.old_rest(23.))
+        self.assertFalse(self.old_rest(18., conf=.95))
+
 
 
 class Passages(unittest.TestCase):

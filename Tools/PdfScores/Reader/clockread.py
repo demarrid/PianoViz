@@ -208,19 +208,36 @@ def crosses(page, gray):
             d.update(cls='accid_dsharp', votes={'accid_dsharp': d['conf']})
 
 
-def old_rests(page):
+FLAT = .98                                          # height of a head that may be the bar of a rest, if it looks unlike the page's heads
+
+
+def old_rests(page, gray=None):
     """Old plates print the quarter rest as a short bar on a thin stroke. The detector takes the bar for a note.
 
-    It is flatter than a head, hardly believed, inside the staff, and has no stem to speak of."""
+    It is flatter than a head, hardly believed, in or near the staff, and has no stem to speak of. Where it is not much
+    flatter, it also has to look unlike the heads of its page."""
     company = defaultdict(int)
     for h in [*page.heads, *page.reserve]:
         if h.line:
             company[id(h.line)] += 1
-    out = []
+    out, seen, zoom = [], [], getattr(page, 'zoom', 1) or 1
+
+    def unlike(h, sp):
+        if gray is None:
+            return False
+        if not seen:
+            seen.append(twins.resemblance(gray(), page.heads, sp, zoom))
+        if seen[0] is None:
+            return False
+        x, y, r = round(h.x/zoom), round(h.y/zoom), round(.3*sp/zoom)
+        near = seen[0][max(0, y-r):y+r+1, max(0, x-r):x+r+1]
+        return near.size > 0 and near.max() < twins.UNLIKE
     for h in [*page.heads, *page.reserve]:
         sp = page.systems[h.system].staves[h.staff].space
         stub = not h.line or (h.line.beam < 0 and h.line.way < 0 and company[id(h.line)] == 1 and abs(h.line.tip-h.y) < 2.3*sp)
-        if h.kind == 'quarter' and not h.grace and h.conf < .7 and h.h < .83*sp and abs(h.pos) < 4 and stub:
+        if h.kind != 'quarter' or h.grace or not stub:
+            continue
+        if h.conf < .7 and h.h < .83*sp and abs(h.pos) < 4 or h.conf < .9 and h.h < FLAT*sp and abs(h.pos) < 8 and unlike(h, sp):
             out.append(h)
     for h in out:
         sp = page.systems[h.system].staves[h.staff].space
@@ -686,9 +703,9 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         restore_screened(p, gray)
         cancelled(p, gray)
         crosses(p, gray)
-    for p, tokens, _ in data:
+    for (p, tokens, _), png in zip(data, pngs):
         same_stem(p)
-        old_rests(p)
+        old_rests(p, lru_cache(1)(lambda png=png: cv2.imread(str(png), 0)))
         rests = defaultdict(list) if second else None
         ev = clock.events(p, tokens, rests)
         if tidy(p, ev):
