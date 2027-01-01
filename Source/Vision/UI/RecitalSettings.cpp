@@ -31,6 +31,7 @@
 #include "Rendering/DrawElements.h"
 #include "Widgets/Text/STextBlock.h"
 #include "VisionPaths.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 namespace Recital
 {
@@ -262,8 +263,14 @@ void URecitalSettings::Refresh()
 	auto Content = SNew(SVerticalBox);
 	Content->AddSlot().AutoHeight()[SNew(SHorizontalBox)
 		+SHorizontalBox::Slot().FillWidth(1)[Label(Pages[Page],30,Ivory)]
+		+SHorizontalBox::Slot().AutoWidth().Padding(0,0,12,0).VAlign(VAlign_Center)[Button(TEXT("Quit Vision"),[HUD](){
+			UKismetSystemLibrary::QuitGame(HUD, HUD->GetOwningPlayer(), EQuitPreference::Quit, false);
+		})]
 		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("    Done    "),CloseSettings,{},true)]];
 	Content->AddSlot().AutoHeight().Padding(0,7,0,19)[TextLabel(Help[Page],12,Mist)];
+	Content->AddSlot().AutoHeight().Padding(0,0,0,12)[SNew(SHorizontalBox)
+		+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(TEXT("Master volume"),14,Ivory)]
+		+SHorizontalBox::Slot().AutoWidth()[Slider(NM->Studio.MasterVolume,0,1,.01f,100,TEXT("%"),[NM](){ NM->ApplyVolume(); NM->QueueSave(); })]];
 	Content->AddSlot().AutoHeight()[Rule()];
 	auto Body = SNew(SVerticalBox);
 	Content->AddSlot().FillHeight(1).Padding(0,12,0,0)[SNew(SScrollBox)

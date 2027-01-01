@@ -3,6 +3,7 @@
 #include "Actors/FallingNoteActor.h"
 #include "Actors/PianoKeyActor.h"
 #include "Engine/World.h"
+#include "AudioDevice.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Notation/Engraver.h"
@@ -64,12 +65,32 @@ void UNoteManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 #endif
 
+	ApplyVolume();
 	ResetLiveClock();
 
 	// Register a global tick via FTSTicker so we don't rely on the actor tick.
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &UNoteManagerSubsystem::TickInternal),
 		0.f);
+}
+
+static TWeakObjectPtr<UNoteManagerSubsystem> ButtonAudio;
+
+void PlayVisionClick()
+{
+	if (auto* NM = ButtonAudio.Get()) NM->ButtonClick();
+}
+
+void UNoteManagerSubsystem::ApplyVolume()
+{
+	Studio.MasterVolume = FMath::Clamp(Studio.MasterVolume, 0.f, 1.f);
+	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"))) return;
+	ButtonAudio = this;
+	// The OS resets FApp's multiplier on focus changes. Leave it in charge of focus.
+	if (UWorld* World = GetWorld())
+		if (FAudioDevice* Device = World->GetAudioDeviceRaw())
+			Device->SetTransientPrimaryVolume(Studio.MasterVolume);
+	SendLine(FString::Printf(TEXT("M %.3f\n"), Studio.MasterVolume));
 }
 
 void UNoteManagerSubsystem::SendNote(int32 Note, int32 Velocity)

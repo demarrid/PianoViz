@@ -38,3 +38,17 @@ __pycache__/
 *.pkl
 *.pfx
 *.p12
+
+# Local performance fits and learned rhythm data
+/Content/Performance/Interpretation.model
+/Tools/PdfScores/rhythm-model.bin
+/Content/Performance/Sounds/*.json
+!/Content/Performance/Sounds/church.json
+!/Content/Performance/Sounds/concert-hall.json
+!/Content/Performance/Sounds/library.json
+!/Content/Performance/Sounds/living-room.json
+!/Content/Performance/Sounds/old-broadcast.json
+!/Content/Performance/Sounds/practice-room.json
+!/Content/Performance/Sounds/recital-hall.json
+!/Content/Performance/Sounds/studio.json
+!/Content/Performance/Sounds/upright-at-home.json

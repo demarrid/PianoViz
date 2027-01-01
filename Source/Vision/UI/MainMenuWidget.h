@@ -58,6 +58,12 @@ class UPianoButton : public UButton
 	GENERATED_BODY()
 public:
 	UPianoButton() { InitIsFocusable(false); }
+	virtual void PostInitProperties() override
+	{
+		Super::PostInitProperties();
+		if (!IsTemplate()) OnPressed.AddUniqueDynamic(this, &UPianoButton::ClickSound);
+	}
+	UFUNCTION() void ClickSound();
 };
 
 UCLASS()
