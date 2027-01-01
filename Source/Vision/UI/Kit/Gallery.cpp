@@ -122,7 +122,7 @@ public:
 		const auto Sub=[this](const FString& S){return Text(O.ToSharedRef(),S,T::Section,true);};
 		auto Header=SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1)
-			[SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[Text(O.ToSharedRef(),TEXT("Lacquer"),T::Heading,true,true)]
+			[SNew(SVerticalBox)+SVerticalBox::Slot().AutoHeight()[Text(O.ToSharedRef(),TEXT("Lacquer"),T::Heading,false,false)]
 				+SVerticalBox::Slot().AutoHeight()[Text(O.ToSharedRef(),TEXT("Vision · interface kit / Stage 1"),T::Body,false,false,true)]]
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[Button(O.ToSharedRef(),TEXT("High contrast"),[this]{O->Theme.Contrast(!O->Theme.bHighContrast);Invalidate(EInvalidateWidgetReason::Paint);},

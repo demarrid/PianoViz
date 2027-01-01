@@ -30,7 +30,9 @@ void UMainMenuWidget::ProbeKit(bool bBar)
     int32 W=int32(Size.X),H=int32(Size.Y);FParse::Value(FCommandLine::Get(),TEXT("ResX="),W);FParse::Value(FCommandLine::Get(),TEXT("ResY="),H);Size=FVector2D(W,H);
     if(auto* Delay=IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.TooltipSummonDelay"))) Delay->Set(Lacquer::T::TooltipDelay);
     UE_LOG(LogTemp,Display,TEXT("[Vision] Lacquer probe %dx%d, DPI %.3f"),W,H,UWidgetLayoutLibrary::GetViewportScale(this));
-    for(UWidget* Part : {Header.Get(),Transport.Get(),EmptyCard.Get()})if(Part)Part->RemoveFromParent();
+    bKitOverlay=true;
+    SetOpen(Header,false);SetOpen(Transport,false);
+    for(UWidget* Part : {Header.Get(),Transport.Get(),EmptyCard.Get()})if(Part){Part->SetVisibility(ESlateVisibility::Collapsed);Part->RemoveFromParent();}
     const auto O=MakeShared<Lacquer::FKitOptions>();
     if(FParse::Param(FCommandLine::Get(),TEXT("ProbeKitContrast"))) O->Theme.Contrast(true);
     O->Sound=[Weak=TWeakObjectPtr<UMainMenuWidget>(this)](Lacquer::ESound Kind,Lacquer::EFeedback Mode){if(auto* HUD=Weak.Get())if(auto* Notes=HUD->GetNoteManager())Notes->InterfaceFeedback(int32(Kind),int32(Mode));};

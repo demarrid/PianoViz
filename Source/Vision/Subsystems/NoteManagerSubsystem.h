@@ -102,6 +102,7 @@ public:
 	FString SaveStatus, MidiStatus;
 	bool bSavePending = false;
 	void SetLoopPoint(bool bEnd);
+    void SetLoopRange(double From,double To,bool bSnapToBars=true);
 	void ToggleLoop();
 	void ClearLoop();
 	bool bLoop = false;
@@ -122,6 +123,7 @@ public:
 	bool bTyping = false;
 	/** A panel or the PDF reader card is open. The computer piano stays quiet behind it. Set by the HUD every frame. */
 	bool bPanelOpen = false;
+    bool bSlateKeyboard = false;
 	bool IsMatched() const { return !OriginalEvents.IsEmpty(); }
 	FString MatchInput() const;
 	void ApplyMatch(const FPerformanceMatch& Match);

@@ -1321,6 +1321,21 @@ double UNoteManagerSubsystem::LoopEnd() const
 	return LoopB < 0 ? Duration : FMath::Min(Duration, FMath::Max(LoopStart()+.1,BeatToTime(LoopB)));
 }
 
+void UNoteManagerSubsystem::SetLoopRange(double From,double To,bool bSnapToBars)
+{
+    if(!HasPerformance()||IsRecording()||Duration<.1||!FMath::IsFinite(From)||!FMath::IsFinite(To))return;
+    if(From>To)Swap(From,To);
+    From=FMath::Clamp(From,0.,Duration);To=FMath::Clamp(To,0.,Duration);
+    if(bSnapToBars&&!Page.Visits.empty()){
+        const int32 A=FMath::Clamp(GetVisitAt(TimeToBeat(From)),0,int32(Page.Visits.size())-1);
+        const int32 B=FMath::Clamp(GetVisitAt(TimeToBeat(FMath::Max(From,To-.000001))),A,int32(Page.Visits.size())-1);
+        From=FMath::Clamp(BeatToTime(Page.Visits[A].Beat),0.,Duration);
+        To=FMath::Clamp(BeatToTime(Page.Visits[B].Beat+Page.Visits[B].Length),0.,Duration);
+    }
+    if(To-From<.1)return;
+    LoopA=TimeToBeat(From);LoopB=TimeToBeat(To);bLoop=true;
+    if(Position<LoopStart()||Position>=LoopEnd())Seek(LoopStart());else if(bIsPlayingBack)Seek(Position);
+}
 void UNoteManagerSubsystem::SetLoopPoint(bool bEnd)
 {
 	if (!HasPerformance() || IsRecording() || Duration < .1) return;

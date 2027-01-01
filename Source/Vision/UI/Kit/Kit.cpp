@@ -59,7 +59,7 @@ void Ring(FSlateWindowElementList& Out,int Layer,const FGeometry& G,FLinearColor
 }
 TSharedRef<STextBlock> Text(const FOptions& O,const FString& Label,float Size,bool bHeavy,bool bMusic,bool bSecondary)
 {
-	return SNew(STextBlock).Text(FText::FromString(Label)).Font(Font(Size,bHeavy,bMusic))
+	return SNew(STextBlock).Text(FText::FromString(Label)).Font(bMusic?SettingsControlFont(Size):Font(Size,bHeavy,false))
 		.OverflowPolicy(ETextOverflowPolicy::Ellipsis).ColorAndOpacity_Lambda([O,bSecondary]()->FSlateColor{return bSecondary?O->Theme.Ash:O->Theme.Ivory;});
 }
 TSharedRef<SWidget> Surface(const FOptions& O,const TSharedRef<SWidget>& Content,bool bPanel)
@@ -85,13 +85,13 @@ void SKitButton::Construct(const FArguments& A)
 	HoverShare=State==EState::Hover?1.f:0.f;
 	DownShare=State==EState::Press?1.f:0.f;
 	auto Row=SNew(SHorizontalBox);
-	if (!A._IconGlyph.IsEmpty())
+	if (!A._IconGlyph.Get(FString()).IsEmpty())
 	{
 		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,A._Label.Get().IsEmpty()?0:T::S8,0)
-			[SNew(STextBlock).Text(FText::FromString(A._IconGlyph)).Font(Icon(bStrong?T::S24:T::Name)).ColorAndOpacity_Lambda([this,Glyph=A._IconGlyph]()->FSlateColor {if(bStrong)return bQuiet?Options->Theme.Copper:Options->Theme.Base;return Glyph==TEXT("\uE7C8")?Options->Theme.Coral:Options->Theme.Ivory;})];
+			[SNew(STextBlock).Text_Lambda([Glyph=A._IconGlyph]{return FText::FromString(Glyph.Get(FString()));}).Font(Icon(bStrong?T::S24:T::Name)).ColorAndOpacity_Lambda([this,Glyph=A._IconGlyph]()->FSlateColor {if(bStrong)return bQuiet?Options->Theme.Copper:Options->Theme.Base;return (Glyph.Get(FString())==TEXT("\uE7C8")||Glyph.Get(FString())==TEXT("\uE71A"))?Options->Theme.Coral:Options->Theme.Ivory;})];
 	}
 	Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(STextBlock).Text(A._Label).Font(Options->bSettingsControls&&!A._MusicLabel?SettingsControlFont():Font(T::Body)).ColorAndOpacity_Lambda([this]()->FSlateColor
+		[SNew(STextBlock).Text(A._Label).Font((Options->bSettingsControls||A._MusicLabel)?SettingsControlFont():Font(T::Body)).ColorAndOpacity_Lambda([this]()->FSlateColor
 		{ return bStrong&&!bQuiet?Options->Theme.Base:(State==EState::Disabled?Options->Theme.Ash:Options->Theme.Ivory); })];
 	if(!A._Detail.IsEmpty())
     {
@@ -175,8 +175,11 @@ int32 SKitButton::OnPaint(const FPaintArgs& A,const FGeometry& G,const FSlateRec
 
 void SStringSlider::Construct(const FArguments& A)
 {
-	Options=A._Options;Current=A._Value;Changed=A._Changed;Default=A._Default;Step=FMath::Max(.0001f,A._Step);bTimeline=A._Timeline;bMix=A._Mix;LoopA=A._LoopFrom;LoopB=A._LoopTo;
+	Options=A._Options;Current=A._Value;Changed=A._Changed;Grabbed=A._Grabbed;Released=A._Released;LoopChanged=A._LoopChanged;HoverLabel=A._HoverLabel;Default=A._Default;Step=FMath::Max(.0001f,A._Step);bTimeline=A._Timeline;bMix=A._Mix;LoopA=A._LoopFrom;LoopB=A._LoopTo;
 	Accessible(SharedThis(this),A._AccessibleLabel);
+    if(bTimeline)ForceVolatile(true);
+    if(HoverLabel)SetToolTip(SNew(SToolTip).IsInteractive(false).BorderImage(&PanelBrush).TextMargin(FMargin(0))
+        [Surface(A._Options,SNew(STextBlock).Text_Lambda([this]{return FText::FromString(HoverLabel(HoverValue));}).Font(Font()).ColorAndOpacity(A._Options->Theme.Ivory),true)]);
 }
 void SStringSlider::Set(float V)
 {
@@ -189,22 +192,47 @@ void SStringSlider::Set(float V)
 void SStringSlider::At(const FGeometry& G,const FPointerEvent& E)
 {
 	const auto P=G.AbsoluteToLocal(E.GetScreenSpacePosition()); const float W=FMath::Max(1.f,float(G.GetLocalSize().X)-2*T::S12);
-	const float X=float(P.X); Set(E.IsShiftDown()?Current.Get()+(X-LastX)/W*.1f:(X-T::S12)/W); LastX=X;
+	const float X=float(P.X); HoverValue=FMath::Clamp((X-T::S12)/W,0.f,1.f);
+    if(LoopDrag){
+        if(LoopDrag==1){PreviewA=FMath::Min(LoopOrigin,HoverValue);PreviewB=FMath::Max(LoopOrigin,HoverValue);}
+        else if(LoopDrag==2)PreviewA=FMath::Min(HoverValue,PreviewB);
+        else PreviewB=FMath::Max(HoverValue,PreviewA);
+        Invalidate(EInvalidateWidgetReason::Paint);return;
+    }
+    Set(E.IsShiftDown()&&!bTimeline?Current.Get()+(X-LastX)/W*.1f:HoverValue); LastX=X;
 }
 FReply SStringSlider::OnMouseButtonDown(const FGeometry& G,const FPointerEvent& E)
 {
 	if(E.GetEffectingButton()!=EKeys::LeftMouseButton)return FReply::Unhandled();
+	const float W=FMath::Max(1.f,float(G.GetLocalSize().X)-2*T::S12);
+    const float X=FMath::Clamp((float(G.AbsoluteToLocal(E.GetScreenSpacePosition()).X)-T::S12)/W,0.f,1.f);
+    if(bTimeline&&LoopChanged){
+        if(E.IsShiftDown()){LoopDrag=1;LoopOrigin=PreviewA=PreviewB=X;}
+        else if(LoopA.Get()>=0&&LoopB.Get()>LoopA.Get()){
+            if(FMath::Abs(X-LoopA.Get())*W<=T::S8)LoopDrag=2;else if(FMath::Abs(X-LoopB.Get())*W<=T::S8)LoopDrag=3;
+            if(LoopDrag){PreviewA=LoopA.Get();PreviewB=LoopB.Get();}
+        }
+    }
+    bDragging=true;if(!LoopDrag&&Grabbed)Grabbed();
 	LastX=float(G.AbsoluteToLocal(E.GetScreenSpacePosition()).X); At(G,E); return FReply::Handled().SetUserFocus(SharedThis(this)).CaptureMouse(SharedThis(this));
 }
 FReply SStringSlider::OnMouseMove(const FGeometry& G,const FPointerEvent& E)
 {
-	if(!HasMouseCapture())return FReply::Unhandled();
+	if(!HasMouseCapture()){const float W=FMath::Max(1.f,float(G.GetLocalSize().X)-2*T::S12);HoverValue=FMath::Clamp((float(G.AbsoluteToLocal(E.GetScreenSpacePosition()).X)-T::S12)/W,0.f,1.f);return FReply::Unhandled();}
 	At(G,E);return FReply::Handled();
 }
 FReply SStringSlider::OnMouseButtonUp(const FGeometry& G,const FPointerEvent& E)
 {
 	if(E.GetEffectingButton()!=EKeys::LeftMouseButton||!HasMouseCapture())return FReply::Unhandled();
-	if(!E.IsShiftDown())At(G,E);return FReply::Handled().ReleaseMouseCapture();
+	if(!E.IsShiftDown()||LoopDrag)At(G,E);
+    if(LoopDrag){const float A=PreviewA,B=PreviewB;LoopDrag=0;bDragging=false;if(B-A>.0001f&&LoopChanged)LoopChanged(A,B);}
+    else if(bDragging){bDragging=false;if(Released)Released();}
+    return FReply::Handled().ReleaseMouseCapture();
+}
+void SStringSlider::OnMouseCaptureLost(const FCaptureLostEvent& E)
+{
+    if(LoopDrag){LoopDrag=0;bDragging=false;}else if(bDragging){bDragging=false;if(Released)Released();}
+    SLeafWidget::OnMouseCaptureLost(E);
 }
 FReply SStringSlider::OnMouseButtonDoubleClick(const FGeometry&,const FPointerEvent& E)
 {
@@ -229,9 +257,10 @@ int32 SStringSlider::OnPaint(const FPaintArgs&,const FGeometry& G,const FSlateRe
 	const float Y=S.Y*.5f,L=T::S12,R=FMath::Max(L,S.X-T::S12), V=FMath::Lerp(L,R,FMath::Clamp(Current.Get(),0.f,1.f));
 	Line(Out,Layer,G,{{L,Y},{R,Y}},P.Edge,T::Focus);
 	Line(Out,++Layer,G,{{L,Y},{V,Y}},P.Copper,T::Focus);
-	if(LoopA.Get()>=0&&LoopB.Get()>LoopA.Get())
+	const float LA=LoopDrag?PreviewA:LoopA.Get(),LB=LoopDrag?PreviewB:LoopB.Get();
+	if(LA>=0&&LB>LA)
 	{
-		const float A=FMath::Lerp(L,R,LoopA.Get()),B=FMath::Lerp(L,R,LoopB.Get());
+		const float A=FMath::Lerp(L,R,LA),B=FMath::Lerp(L,R,LB);
 		Box(Out,++Layer,G,{A,Y-T::S4},{B-A,T::S8},ControlBrush,P.Copper.CopyWithNewOpacity(.24f));
 		for(float X:{A,B})Box(Out,++Layer,G,{X-T::S4*.5f,Y-T::S8},{T::S4,T::S16},ControlBrush,P.Edge);
 	}
@@ -287,7 +316,7 @@ TSharedRef<SWidget> Card(const FOptions& O,const FString& Title,const FString& D
 {
 	return Surface(O,SNew(SVerticalBox)
 		+SVerticalBox::Slot().AutoHeight()[Text(O,Title,T::Name,false,true)]
-		+SVerticalBox::Slot().AutoHeight().Padding(0,T::S4,0,T::S8)[Text(O,Detail,T::Body,false,false,true)]
+		+SVerticalBox::Slot().AutoHeight().Padding(0,T::S4,0,T::S8)[Text(O,Detail,T::Body,false,true,true)]
 		+SVerticalBox::Slot().AutoHeight()[Button(O,TEXT("Apply"),MoveTemp(Apply))]);
 }
 TSharedRef<SWidget> Popover(const FOptions& O,const FString& Label,const TSharedRef<SWidget>& Body)

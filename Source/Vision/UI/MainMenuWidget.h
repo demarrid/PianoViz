@@ -18,6 +18,9 @@ class URecitalSettings;
 class URecitalSections;
 class UMediaPlayer;
 class UMediaTexture;
+class UNativeWidgetHost;
+class FLacquerInput;
+namespace Lacquer { struct FKitOptions; }
 
 /** How a short message under the transport reads. Each has its own icon and wording, not only a colour. */
 enum class EVisionToast : uint8 { Info, Success, Warning, Error };
@@ -337,6 +340,8 @@ private:
 	UFUNCTION() void OnLoopClicked();
 #if !UE_BUILD_SHIPPING
 	void ProbeControls();
+    void ProbeLacquerTransport();
+    bool bProbeLacquerRan=false;
     void ProbeKit(bool bBar);
 	/** Chooses, changes, saves, renames and deletes sounds, and looks for them again after a restart. */
 	void ProbeSounds();
@@ -470,6 +475,18 @@ private:
 	int32 MediaJob = 0;
 	/** Builds the whole HUD widget tree in C++. */
 	void BuildUI();
+    friend class FLacquerInput;
+    TSharedPtr<FLacquerInput> LacquerInput;
+    void InstallLacquerInput();
+    void RemoveLacquerInput();
+    bool bLacquer=false;
+    int32 LacquerTier=-1;
+    UPROPERTY(Transient) TObjectPtr<UNativeWidgetHost> LacquerHost;
+    TSharedPtr<Lacquer::FKitOptions> LacquerOptions;
+    void BuildLacquerBar(class UCanvasPanel* Root);
+    void UpdateLacquerBar(float Width);
+    float BarHeight() const;
+    bool bKitOverlay=false;
 	void UpdateTransport(UNoteManagerSubsystem& NM);
 	/** True while the user holds the timeline, so that updates do not fight the mouse. */
 	bool bGrabbed = false;

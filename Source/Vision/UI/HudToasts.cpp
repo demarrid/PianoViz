@@ -1,8 +1,10 @@
 #include "UI/MainMenuWidget.h"
+#include "UI/Kit/Tokens.h"
 #include "UI/RecitalTooltips.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Blueprint/WidgetTree.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
@@ -56,10 +58,11 @@ void UMainMenuWidget::BuildToasts(UCanvasPanel* Root)
 		UButton* Item = WidgetTree->ConstructWidget<UPianoButton>();
 		auto* Words = WidgetTree->ConstructWidget<UHorizontalBox>();
 		auto* Mark = WidgetTree->ConstructWidget<UTextBlock>();
-		Mark->SetFont(Recital::Icon(15.f));
+		Mark->SetFont(bLacquer?Lacquer::Icon():Recital::Icon(15.f));
 		auto* Message = WidgetTree->ConstructWidget<UTextBlock>();
-		Message->SetFont(Recital::UI(13));
-		Message->SetColorAndOpacity(FSlateColor(Recital::Ivory));
+		Message->SetFont(bLacquer?Lacquer::SettingsControlFont():Recital::UI(13));
+		Message->SetColorAndOpacity(FSlateColor(bLacquer?Lacquer::FTheme().Ivory:Recital::Ivory));
+        if(bLacquer)Message->SetWrapTextAt(Lacquer::T::Column);
 		auto* MarkSlot = Words->AddChildToHorizontalBox(Mark);
 		MarkSlot->SetVerticalAlignment(VAlign_Center);
 		MarkSlot->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
@@ -78,7 +81,7 @@ void UMainMenuWidget::BuildToasts(UCanvasPanel* Root)
 	Place->SetAutoSize(true);
 	Place->SetAnchors(FAnchors(.5f, 0.f));
 	Place->SetAlignment(FVector2D(.5f, 0.f));
-	Place->SetPosition(FVector2D(0.f, 146.f));
+	Place->SetPosition(FVector2D(0.f, BarHeight()+8.f));
 	// Above the panels and the reader card, so that a message about what a panel just did is seen.
 	Place->SetZOrder(7);
 }
@@ -122,6 +125,7 @@ void UMainMenuWidget::OnToast2Clicked() { DismissToast(2); }
 void UMainMenuWidget::UpdateToasts(const UNoteManagerSubsystem& NM)
 {
 	if (!ToastList) return;
+    if(bLacquer){const float Scale=1.f/FMath::Max(.2f,UWidgetLayoutLibrary::GetViewportScale(this));ToastList->SetRenderTransformPivot(FVector2D(.5,0));ToastList->SetRenderScale(FVector2D(Scale));}
 	const double Now = FPlatformTime::Seconds();
 	const int32 Before = Toasts.Num();
 	Toasts.RemoveAll([Now](const FToast& One) { return Now - One.Born > VisionToastLife(One.Kind, One.Topic); });
@@ -143,13 +147,17 @@ void UMainMenuWidget::UpdateToasts(const UNoteManagerSubsystem& NM)
 		const FToast& One = Toasts[Index];
 		if (ToastShown[Row] < 0 || ToastDrawn[Row] != One.Kind)
 		{
-			const FLinearColor Tint = VisionToastTint(One.Kind);
+			const Lacquer::FTheme P;
+            const FLinearColor Tint=bLacquer?(One.Kind==EVisionToast::Error?P.Coral:One.Kind==EVisionToast::Success?P.Jade:One.Kind==EVisionToast::Warning?P.Amber:P.Ash):VisionToastTint(One.Kind);
 			const FLinearColor Base = One.Kind == EVisionToast::Error ? Recital::Color(TEXT("3E2229")) : Recital::Panel;
 			FButtonStyle Style = Item->GetStyle();
 			Style.Normal = FSlateRoundedBoxBrush(Base, 12.f, Tint, 1.f);
 			Style.Hovered = FSlateRoundedBoxBrush(Base, 12.f, Recital::Ivory, 1.f);
 			Style.Pressed = FSlateRoundedBoxBrush(Recital::Ink, 12.f, Tint, 1.f);
-			Style.NormalPadding = Style.PressedPadding = FMargin(14.f, 8.f);
+			if(bLacquer){Style.Normal=FSlateRoundedBoxBrush(P.Raised,Lacquer::T::ControlRadius,P.Edge,Lacquer::T::Hair);
+                Style.Hovered=FSlateRoundedBoxBrush(P.Hover,Lacquer::T::ControlRadius,P.Copper,Lacquer::T::Hair);
+                Style.Pressed=FSlateRoundedBoxBrush(P.Well,Lacquer::T::ControlRadius,P.Copper,Lacquer::T::Hair);}
+            Style.NormalPadding = Style.PressedPadding = FMargin(14.f, 8.f);
 			Item->SetStyle(Style);
 			ToastIcons[Row]->SetText(FText::FromString(VisionToastGlyph(One.Kind)));
 			ToastIcons[Row]->SetColorAndOpacity(FSlateColor(Tint));
@@ -167,7 +175,7 @@ void UMainMenuWidget::UpdateToasts(const UNoteManagerSubsystem& NM)
 	if (auto* Place = Cast<UCanvasPanelSlot>(ToastList->Slot))
 	{
 		const bool bStrip = IsOpen(SheetMusic) && !NM.bCinema;
-		Place->SetPosition(FVector2D(0.f, bStrip ? 150.f + USheetMusicWidget::StripHeight(NM, GetCachedGeometry().GetLocalSize().Y) : 146.f));
+		Place->SetPosition(FVector2D(0.f, bStrip ? BarHeight()+12.f + USheetMusicWidget::StripHeight(NM, GetCachedGeometry().GetLocalSize().Y) : BarHeight()+8.f));
 	}
 }
 

@@ -39,7 +39,7 @@ public:
         SLATE_ARGUMENT(EHorizontalAlignment,Align)
         SLATE_ARGUMENT(FText,Detail)
 		SLATE_ARGUMENT(FAction,Action)
-		SLATE_ARGUMENT(FString,IconGlyph)
+		SLATE_ATTRIBUTE(FString,IconGlyph)
         SLATE_ARGUMENT(FString,TrailingGlyph)
 		SLATE_ARGUMENT(FText,Hint)
 	SLATE_END_ARGS()
@@ -72,6 +72,10 @@ public:
 		SLATE_ARGUMENT(float,Default)
 		SLATE_ARGUMENT(float,Step)
 		SLATE_ARGUMENT(FChange,Changed)
+        SLATE_ARGUMENT(FAction,Grabbed)
+        SLATE_ARGUMENT(FAction,Released)
+        SLATE_ARGUMENT(TFunction<void(float,float)>,LoopChanged)
+        SLATE_ARGUMENT(TFunction<FString(float)>,HoverLabel)
 		SLATE_ARGUMENT(FText,AccessibleLabel)
 		SLATE_ARGUMENT(bool,Timeline)
         SLATE_ARGUMENT(bool,Mix)
@@ -87,6 +91,7 @@ public:
 	virtual FReply OnMouseMove(const FGeometry&,const FPointerEvent&) override;
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry&,const FPointerEvent&) override;
 	virtual FReply OnMouseWheel(const FGeometry&,const FPointerEvent&) override;
+    virtual void OnMouseCaptureLost(const FCaptureLostEvent&) override;
 	virtual FReply OnKeyDown(const FGeometry&,const FKeyEvent&) override;
 private:
 	void Set(float Value);
@@ -94,6 +99,12 @@ private:
 	TSharedPtr<FKitOptions> Options;
 	TAttribute<float> Current,LoopA,LoopB;
 	FChange Changed;
+    FAction Grabbed,Released;
+    bool bDragging=false;
+    TFunction<void(float,float)> LoopChanged;
+    TFunction<FString(float)> HoverLabel;
+    float PreviewA=-1,PreviewB=-1,LoopOrigin=-1,HoverValue=0;
+    int8 LoopDrag=0;
 	float Default=.5f,Step=.01f;
 	bool bTimeline=false,bMix=false;
     float LastX=0; int32 LastDetent=-1;

@@ -1,4 +1,5 @@
 #include "UI/MainMenuWidget.h"
+#include "Components/NativeWidgetHost.h"
 
 #include "Actors/PianoKeyActor.h"
 #include "Async/Async.h"
@@ -112,6 +113,7 @@ void UMainMenuWidget::Animate(const UNoteManagerSubsystem& NM, float DeltaTime)
 
 void UMainMenuWidget::NativeDestruct()
 {
+    RemoveLacquerInput();
 	SuppressPracticeView(false);
 	CancelImport();
 	for (auto* Clip : {&Film, &Track})
@@ -300,7 +302,7 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 		bWasTyping = NM.bTyping;
 	}
 	NM.bPanelOpen = bAsking || OpenPanels() != Vision::EPanel::None;
-	if (!bAsking) PollActions(NM, *Player);
+	if (!bAsking && !LacquerInput) PollActions(NM, *Player);
 	BtnCinema->SetIsEnabled(!NM.IsRecording());
 	const double Now = FPlatformTime::Seconds();
 	const FVector2D Mouse = Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
@@ -311,8 +313,9 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 	}
 	const bool Hide = NM.bCinema && !NM.IsWaiting() && (NM.HasPerformance() || NM.InRenderedScene()) && (Now - LastMotion > NM.Look.HideDelay ||
 		(FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && !IsOpen(Preferences) && !IsOpen(Sections) && !IsOpen(Interpretation) && !IsOpen(SoundPanel)));
-	SetOpen(Header, !Hide);
-	SetOpen(Transport, !Hide);
+	if(bKitOverlay){SetOpen(Header,false);SetOpen(Transport,false);}
+    else if(bLacquer)SetOpen(LacquerHost,!Hide);
+    else {SetOpen(Header, !Hide);SetOpen(Transport, !Hide);}
 	if (Hide != bCursorHidden)
 	{
 		Player->CurrentMouseCursor = Hide ? EMouseCursor::None : EMouseCursor::Default;

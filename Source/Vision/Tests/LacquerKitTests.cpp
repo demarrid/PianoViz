@@ -34,6 +34,15 @@ bool FVisionLacquerWidgets::RunTest(const FString&)
 	auto O=MakeShared<FKitOptions>();
 	auto B=Button(O,TEXT("Test"),[]{});
 	TestTrue(TEXT("Focusable button"),B->NativeButton()->SupportsKeyboardFocus());
+    TestTrue(TEXT("Settings control has a separate sans face"),SettingsControlFont().GetCompositeFont()!=Font().GetCompositeFont());
+    O->bSettingsControls=true;
+    auto Seg=Segments(O,{TEXT("Off"),TEXT("Quiet"),TEXT("Full")},1,[](int32){});
+    Seg->SlatePrepass(1.f);
+    const auto* Cells=Seg->GetChildren();
+    float Widest=0;
+    for(int32 I=0;I<Cells->Num();++I)Widest=FMath::Max(Widest,float(Cells->GetChildAt(I)->GetDesiredSize().X));
+    TestTrue(TEXT("All feedback choices have room for widest label"),Seg->GetDesiredSize().X>=3*Widest);
+    O->bSettingsControls=false;
 	auto S=SNew(SStringSlider).Options(O).AccessibleLabel(FText::FromString(TEXT("Strength")));
 	TestTrue(TEXT("Focusable string slider"),S->SupportsKeyboardFocus());
 	auto P=SNew(SKitReveal).Options(O).Open(true).Drawer(true)[B];
