@@ -13,7 +13,7 @@ from pitch import name_all, signs as page_signs
 import second_look, twins
 from evidence import CACHE, ROOT, OLIMPIC
 
-GEOMETRY = ROOT/'Saved/Omr/clock/pages29'
+GEOMETRY = ROOT/'Saved/Omr/clock/pages30'
 WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
 
 

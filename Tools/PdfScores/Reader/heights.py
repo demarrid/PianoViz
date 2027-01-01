@@ -21,7 +21,7 @@ def reading(ink, staff, head, raw, side, k):
     return np.array([miss, miss/n if n else 0, abs(near-k), (near-k)**2, abs(raw-k), (raw-k)**2, far, more, n])
 
 
-GAP, THROUGH, BESIDE = (.72, 1.5), .24, (.34, .7)               # staff spaces: between two lines, and from a line to a head's middle
+GAP, FIRST, THROUGH, BESIDE = (.72, 1.5), .62, .24, (.34, .7)    # staff spaces: between two lines, from the staff to the first, and from a line to a head's middle
 
 
 def rungs(ink, x, half, edge, end, y, side, sp):
@@ -58,12 +58,14 @@ def counted(ink, staff, h, side):
     sp = staff.at(h.x)[1]
     edge = staff.y(h.x, 4*side)
     ladder = [edge]
-    for y in sorted(rungs(ink, h.x, max(h.w, sp)/2, edge-.45*side*sp, h.y-.75*side*sp, h.y, side, sp), key=lambda y: -side*y):
-        if not GAP[0] < (ladder[-1]-y)*side/sp < GAP[1]:
+    for y in sorted(rungs(ink, h.x, max(h.w, .7*sp)/2, edge-.45*side*sp, h.y-.75*side*sp, h.y, side, sp), key=lambda y: -side*y):
+        if not (GAP[0] if len(ladder) > 1 else FIRST) < (ladder[-1]-y)*side/sp < GAP[1]:
             return None
         ladder.append(y)
     beyond = (ladder[-1]-h.y)*side/sp
     k = 4+2*(len(ladder)-1)
+    if k == 6 and abs(ladder[1]-edge) < GAP[0]*sp and beyond < .45:
+        return None                                              # so near to the staff it may be the edge of a head on it
     if abs(beyond) < THROUGH:
         return side*k
     if BESIDE[0] < abs(beyond) < BESIDE[1] and (beyond > 0 or k > 4):
@@ -187,8 +189,9 @@ def refine(ink, page):
                 if (h.system, h.staff, side) not in edges:
                     edges[h.system, h.staff, side] = cut(ink, s, side)
                 away = min((abs(abs(k)-abs(h.pos)) for k in edges[h.system, h.staff, side]), default=99)
+                beyond = any(abs(k) < abs(h.pos) for k in edges[h.system, h.staff, side])
                 # On or right beside that line, or near it with no full ladder from here: a head of the other staff.
-                if away < 2 or away < 6 and h.ledger < .95:
+                if away < 2 or away < 6 and h.ledger < (.95 if beyond else .8):
                     continue
         keep.append(h)
         if abs(h.pos) < 5:

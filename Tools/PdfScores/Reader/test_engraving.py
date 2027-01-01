@@ -234,6 +234,7 @@ class CutStaff(unittest.TestCase):
         self.assertEqual(self.kept(13, line=17, ledger=.6, top=20), 0)
 
     def test_a_high_note_of_this_staff_stays(self):
+        self.assertEqual(self.kept(13, line=17, ledger=.85, top=20), 1)
         self.assertEqual(self.kept(13, top=0), 1)                 # no such line
         self.assertEqual(self.kept(10, line=15, top=0), 1)        # a full ladder leads to it
         self.assertEqual(self.kept(14, line=15, top=100), 1)      # not at the edge
@@ -298,6 +299,41 @@ class CloseNotes(unittest.TestCase):
         self.assertIsNone(self.trace(0))
 
 
+class TiltedPage(unittest.TestCase):
+    """A piano system whose lines fall by 1 in 16, with its bar lines square to them, as the detector outlines it."""
+    LEAN = 1/16
+
+    def page(self, gap=()):
+        m, d = np.full((700, 1700), 255, np.uint8), []
+        at = lambda x, y: (int(round(x-self.LEAN*y)), int(round(y+self.LEAN*x)))
+        for top in (160, 400):
+            for k in range(5):
+                cv2.line(m, at(100, top+20*k), at(1500, top+20*k), 0, 3)
+        bars = [100, 800, 1500]
+        for x in bars:
+            cv2.line(m, at(x, 160), at(x, 480), 0, 4)
+            for top in (160, 400):
+                (a, b), (c, e) = at(x, top), at(x, top+80)
+                d.append(dict(cls='barLine_single', conf=.99, xyxy=[min(a, c)-3, b, max(a, c)+3, e]))
+        for x, z in zip(bars, bars[1:]):
+            for top in (160, 400):
+                d.append(dict(cls='measure', conf=1., xyxy=[at(x, top+80)[0], at(x, top)[1], at(z, top)[0], at(z, top+80)[1]]))
+        return m, d
+
+    def test_the_whole_line_is_read(self):
+        ink, systems = layout.layout(*self.page())
+        self.assertEqual([len(y.staves) for y in systems], [2])
+        for s in systems[0].staves:
+            self.assertAlmostEqual(s.space, 20, delta=1)
+            self.assertLess(s.x0, 120)
+            self.assertGreater(s.x1, 1440)
+
+    def test_a_leaning_bar_line_is_one_line(self):
+        ink, systems = layout.layout(*self.page())
+        self.assertEqual(len(systems[0].bars), 3)
+        self.assertAlmostEqual(systems[0].bars[1], 800-self.LEAN*320, delta=12)
+
+
 class LedgerLines(unittest.TestCase):
     """Heads above a staff whose ledger lines stand further apart than its own lines, as old plates have them."""
     def counted(self, lines, y, short=False, side=1, beside=None):
@@ -315,6 +351,10 @@ class LedgerLines(unittest.TestCase):
         s = NS(space=SP, at=lambda x: (200., SP), y=lambda x, pos: 200-pos*SP/2)
         h = NS(x=200., y=160.-y if side > 0 else 240.+y, w=24., h=18., pos=0)
         return heights.counted(layout.Ink(m), s, h, side)
+
+    def test_a_first_line_close_to_the_staff(self):
+        self.assertEqual(self.counted((13,), 23), 7)
+        self.assertIsNone(self.counted((13,), 19))                # the edge of a head on the staff looks the same
 
     def test_lines_are_counted_and_not_measured(self):
         wide = (24, 48, 72, 96)                                   # the fourth stands where a fifth would
