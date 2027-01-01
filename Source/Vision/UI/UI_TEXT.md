@@ -27,12 +27,15 @@ Never type a key into a label by hand.
 
 One order everywhere, and `M` goes round in the same order:
 
-1. **Always shown**: every note is printed and a line moves along them. (Was "Follow line", "printed".)
+1. **Always shown**: every note is printed. The optional moving line marks playback. (Was "Follow line", "printed".)
 2. **Appear when played**: a note appears when it is struck. (Was "Reveal on strike".)
-3. **Faded, then lit**: notes wait faded and light up when struck.
+3. **Faded, then lit**: notes wait faded and stay lit when struck, until a repeat comes back to them.
 
-The saved values do not change: the strip uses `bReveal` and `bFaded`, the cinematic score uses `ScoreNotes`
-(0 appear, 1 faded, 2 always). Only the order and the names on the screen are shared.
+Both sheet views use the same saved `ScoreNotes` (0 appear, 1 faded, 2 always), moving line,
+paper/overlay theme, staff size, layout, played-note colour, and faded note strength. The old
+strip fields are migrated from studio version 1. A non-default old cinematic choice wins when
+the two views disagreed; otherwise the strip choice is retained. The shared controls are visible
+under Sheet music and Cinematic, while attack glow and full glow apply only to cinema.
 
 Music theory with the sheet, in the order Shift+H goes round: **Off**, **Numerals**, **With chords**, **With rhythm**.
 Say "Music theory", not "analysis" or "harmony layer", on the screen. The saved value is `Analysis` (0 to 3).

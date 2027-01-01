@@ -212,7 +212,7 @@ void URecitalSettings::Refresh()
 		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9"),TEXT("\uE896")};
 	const TCHAR* Help[] = {
 		TEXT("Shape the ribbons and choose how notes move across the stage."),
-		TEXT("The strip above the keyboard and the cinematic score view each show the notes in their own way."),
+		TEXT("Choose the notation shared by the keyboard strip and the cinematic score overlay."),
 		TEXT("Mark a passage with [ and ] or repeat the entire piece with R."),
 		TEXT("Watch a rendered piano, or the score in front of a room, a video or a recording of your own."),
 		TEXT("Choose a starting point or save your own. Use 1 to 6 while playing."),
@@ -306,23 +306,46 @@ void URecitalSettings::Refresh()
 		return List;
 	};
 
-	// What the score view draws. It is the same for the page about notation and the one about cinema.
+	// Both settings pages use the very same controls and saved values. Cinematic
+	// effects are deliberately outside this section; the regular view never glows.
 	const auto Score = [&]()
 	{
-		const auto Heading = [&](const TCHAR* Name) { Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(Name,20,Brass))]; };
-		Heading(TEXT("Cinematic score view"));
-		// Shown in the same order as on the strip. ScoreNotes keeps its saved values: 0 appear, 1 faded, 2 always.
+		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Sheet appearance (shared)"),20,Brass))];
+		Hint(TEXT("Changes here apply to both the main sheet and cinematic score. Only cinematic mode adds light effects."));
 		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
-			[&Look](){return (Look.ScoreNotes + 1) % 3;}, [&Look,Apply](int32 I){Look.ScoreNotes = (I + 2) % 3; Apply();}));
-		Row(*Vision::Hint(TEXT("Moving line"), Vision::EAction::ToggleLine), Switch([&Look](){return Look.bScoreLine;}, [&Look,Apply](){Look.bScoreLine = !Look.bScoreLine; Apply();}));
+			[&Look](){return (Look.ScoreNotes + 1) % 3;}, [&Look,Apply](int32 I){Look.SetScoreNotes((I + 2) % 3); Apply();}));
+		Row(TEXT("Faded note strength"), Slider(Look.FadedInk,.08f,.7f,.02f,100,TEXT("%"),Apply));
+		Hint(TEXT("In Faded, then lit, waiting notes are pale. Once struck they stay lit until a repeat comes round to them again."));
+		Row(TEXT("Moving line"), Switch([&Look](){return Look.bScoreLine;}, [&Look,Apply](){Look.bScoreLine = !Look.bScoreLine; Apply();}));
+		Row(TEXT("Paper / overlay"), Choices({TEXT("Adaptive"), TEXT("Parchment"), TEXT("Midnight")},
+			[&Look](){return Look.SheetTheme;}, [&Look,Apply](int32 I){Look.SheetTheme = I; Look.bDarkSheet = I == 2; Apply();}));
+		Hint(TEXT("Adaptive keeps light paper in the main view and ivory ink over the cinematic background."));
+		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
 		Toggle(TEXT("Show piece title"), Look.bTitle);
-		Heading(TEXT("Light on the page"));
+		Toggle(TEXT("Colour played noteheads"), Look.bHighlight);
+		Row(TEXT("Played-note colour"), Choices({TEXT("Adaptive"), TEXT("Piano palette"), TEXT("Custom")},
+			[&Look](){return Look.PlayedInk;}, [&Look,Apply](int32 I){Look.PlayedInk = I; Look.bHighlight = true; Apply();}));
+		const auto Custom = [&Look,Apply](){ Look.PlayedInk = 2; Look.bHighlight = true; Apply(); };
+		static const FSlateRoundedBoxBrush Swatch(FLinearColor::White, 5.f);
+		Row(TEXT("Custom hue"), SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,10,0)
+			[SNew(SBox).WidthOverride(24).HeightOverride(24)[SNew(SBorder).BorderImage(&Swatch)
+				.BorderBackgroundColor_Lambda([&Look](){return Look.CustomPlayedInk();})]]
+			+SHorizontalBox::Slot().AutoWidth()[Slider(Look.PlayedHue,0,360,1,1,TEXT("\u00B0"),Custom)]);
+		Row(TEXT("Custom saturation"), Slider(Look.PlayedSaturation,0,1,.02f,100,TEXT("%"),Custom));
+		Row(TEXT("Custom brightness"), Slider(Look.PlayedBrightness,0,1,.02f,100,TEXT("%"),Custom));
+		Hint(TEXT("Adaptive uses the original contrast-aware tints. Select the piano palette to match the roll, or adjust a custom colour. The custom swatch is the same in both views."));
+		Row(*Vision::Hint(TEXT("Music theory"), Vision::EAction::Analysis), Choices({TEXT("Off"), TEXT("Numerals"), TEXT("With chords"), TEXT("With rhythm")},
+			[&Look](){return Look.Analysis;}, [&Look,Apply](int32 I){Look.Analysis = I; Apply();}));
+	};
+	const auto CinemaScoreEffects = [&]()
+	{
+		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Light on the page (cinematic only)"),20,Brass))];
 		Row(TEXT("Attack glow"), Slider(Look.NoteGlow,0,2,.05f,100,TEXT("%"),Apply));
-		Row(TEXT("Faded note strength"), Slider(Look.FadedInk,.08f,.7f,.02f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Full glow on marked attacks"), Look.bFullGlow);
 		Row(TEXT("Full glow strength"), Slider(Look.FullGlow,.2f,2,.05f,100,TEXT("%"),Apply));
-		Hint(TEXT("Faded notes stay lit once played, until a repeat plays them again. Full glow lights the whole page on staccato, sforzando, tremolo and accents, in rising order. It grows with velocity and the number of notes struck."));
+		Hint(TEXT("Faded notes keep a soft afterglow in cinema only. Full glow lights the whole page on staccato, sforzando, tremolo and accents, in rising order. It grows with velocity and the number of notes struck."));
 	};
 
 	if (Page == 0)
@@ -370,17 +393,8 @@ void URecitalSettings::Refresh()
 	}
 	else if (Page == 1)
 	{
-		Toggle(*Vision::Hint(TEXT("Show the sheet music"), Vision::EAction::ToggleSheet), Look.bSheet);
-		// The one order and the one set of names of the note display, as in UI_TEXT.md.
-		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
-			[&Look](){return !Look.bReveal ? 0 : Look.bFaded ? 2 : 1;}, [&Look,Apply](int32 I){Look.bReveal = I > 0; Look.bFaded = I == 2; Apply();}));
-		Hint(TEXT("Always shown prints every note and moves a line along them. The other two hide or fade each note until it is played."));
-		Row(TEXT("Paper"), Choices({TEXT("Parchment"), TEXT("Midnight")},
-			[&Look](){return int32(Look.bDarkSheet);}, [&Look,Apply](int32 I){Look.bDarkSheet = I == 1; Apply();}));
-		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));
-		Toggle(TEXT("Highlight sounding notes"), Look.bHighlight);
-		Row(*Vision::Hint(TEXT("Music theory"), Vision::EAction::Analysis), Choices({TEXT("Off"), TEXT("Numerals"), TEXT("With chords"), TEXT("With rhythm")},
-			[&Look](){return Look.Analysis;}, [&Look,Apply](int32 I){Look.Analysis = I; Apply();}));
+		Toggle(*Vision::Hint(TEXT("Show sheet above the keyboard"), Vision::EAction::ToggleSheet), Look.bSheet);
+		Score();
 		Row(TEXT("PDF paper"), Choices({TEXT("A4"), TEXT("Letter")}, [this](){ return int32(bLetter); }, [this](int32 I){ bLetter = I == 1; }));
 		Row(TEXT("PDF measure numbers"), Choices({TEXT("Off"), TEXT("On")}, [this](){ return int32(bPdfNumbers); }, [this](int32 I){ bPdfNumbers = I == 1; }));
 		Row(TEXT("Export PDF"), SNew(SHorizontalBox)
@@ -392,7 +406,11 @@ void URecitalSettings::Refresh()
 				FPlatformProcess::ExploreFolder(*Folder);
 			})]);
 		Hint(PdfStatus.IsEmpty() ? TEXT("Annotated uses the selected theory level, or all annotations when theory is off.") : *PdfStatus);
-		Score();
+		if (HUD->Loaded.IsPdf())
+		{
+			Row(TEXT("Clock reader"), Button(TEXT("Clear Clock reading\u2026"), [HUD](){ HUD->AskClockReset(); }));
+			Hint(TEXT("Clears the cached Clock reading of the current PDF, so its next open reads it afresh. Your current score and original file stay."));
+		}
 	}
 	else if (Page == 2)
 	{
@@ -465,6 +483,10 @@ void URecitalSettings::Refresh()
 	else if (Page==3)
 	{
 		Row(TEXT("Cinematic mode     F9"), Switch([NM](){return NM->bCinema;},[HUD](){HUD->ToggleCinema();}));
+		Row(TEXT("Sheet appearance (shared)"), Button(TEXT("Notes, colour & layout"), [this](){
+			Page = 1; PendingDelete = -1; Renaming = -1; bRestore = false; Refresh();
+		}));
+
 		auto Select = [NM,HUD](int32 I)
 		{
 			NM->Look.Scene = I;
@@ -531,6 +553,7 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Media offset"), Slider(HUD->VideoOffset,-2,2,.01f,1000,TEXT(" ms"),{}));
 		Row(TEXT("Hide controls after"),Slider(Look.HideDelay,1,10,.5f,1,TEXT(" s"),Apply,1));
 		Score();
+		CinemaScoreEffects();
 	}
 	else if (Page==4)
 	{

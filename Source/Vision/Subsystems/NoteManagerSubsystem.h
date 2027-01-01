@@ -253,10 +253,10 @@ public:
 	bool ShowSheet() const { return bCinema || Look.bSheet; }
 	enum ENoteView { Hidden, Faded, Printed };
 	/** What the notes that are not sounding look like. */
-	int32 NoteView() const { return bCinema ? Look.ScoreNotes : !Look.bReveal ? Printed : Look.bFaded ? Faded : Hidden; }
+	int32 NoteView() const { return Look.ScoreNotes; }
 	/** A line crosses the page at the present beat. */
-	bool ShowLine() const { return bCinema ? Look.bScoreLine : !Look.bReveal; }
-	/** The next way to show the notes, in the view that is open. */
+	bool ShowLine() const { return Look.bScoreLine; }
+	/** The next way to show notes in both sheet views. */
 	void CycleNoteView();
 	/** How strongly the last marked attacks still light the whole page, 0 to 1. */
 	float GetSurge() const;
