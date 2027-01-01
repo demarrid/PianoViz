@@ -6,7 +6,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SOURCE = ROOT/'Source/Vision'
-EXE = ROOT/'Intermediate/engrave_test.exe'
+EXE = ROOT/('Intermediate/engrave_test.exe' if sys.platform == 'win32' else 'Intermediate/engrave_test')
 FILES = [HERE/'engrave_test.cpp', SOURCE/'Notation/Engraver.cpp']
 
 
@@ -14,9 +14,12 @@ def build():
     inputs = [*FILES, SOURCE/'Notation/Engraver.h', SOURCE/'Notation/ScoreText.h', SOURCE/'Performance/ScorePerformer.h']
     if EXE.exists() and EXE.stat().st_mtime > max(f.stat().st_mtime for f in inputs):
         return
+    EXE.parent.mkdir(exist_ok=True)
+    if sys.platform != 'win32':                       # the same engraver for checks on Linux or macOS
+        subprocess.run(['g++', '-std=c++20', '-O2', '-Wall', '-Wextra', '-Wno-unused-parameter', f'-I{SOURCE}', *map(str, FILES), '-o', str(EXE)], check=True)
+        return
     vswhere = 'C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe'
     vs = subprocess.check_output([vswhere, '-latest', '-products', '*', '-property', 'installationPath'], text=True).strip()
-    EXE.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         bat = Path(tmp)/'build.bat'
         bat.write_text(f'@call "{vs}\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul\n'

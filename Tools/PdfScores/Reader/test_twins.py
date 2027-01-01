@@ -1,0 +1,270 @@
+"""Missed heads and signs found as copies, on pages drawn with the game's music font. No model, no scan, no edition.
+python test_twins.py"""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+import unittest
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+import clockread, evidence, heights, layout, twins
+from pitch import Page, heads
+from stemlines import attach
+
+SP = 20
+FONT = ImageFont.truetype(str(Path(__file__).resolve().parents[3]/'Content/Fonts/Bravura.otf'), 4*SP)
+HEAD, SHARP, NATURAL, FLAT, CROSS, TWO = '\ue0a4', '\ue262', '\ue261', '\ue260', '\ue263', '\ued12'
+TOPS = (120, 320, 620, 820)                          # the top lines of four staves, two systems
+
+
+class Sheet:
+    """Two piano lines of beamed eighths. Everything is drawn, and detected unless it is asked to be missed."""
+    def __init__(self):
+        self.im = Image.new('L', (1700, 1000), 245)
+        self.d = ImageDraw.Draw(self.im)
+        self.dets = []
+        for t in TOPS:
+            for k in range(5):
+                self.d.line((60, t+k*SP, 1640, t+k*SP), fill=40, width=2)
+        for t in TOPS[::2]:
+            for x in (60, 850, 1640):
+                self.d.line((x, t, x, t+200+4*SP), fill=30, width=3)
+                for r in (t, t+200):
+                    self.dets.append(dict(cls='barLine_single', conf=.95, xyxy=[x-3, r, x+3, r+4*SP]))
+            for r in (t, t+200):
+                for a, b in ((60, 850), (850, 1640)):
+                    self.dets.append(dict(cls='measure', conf=.95, xyxy=[a, r, b, r+4*SP]))
+
+    def y(self, staff, pos):
+        return TOPS[staff]+2*SP-pos*SP/2
+
+    def glyph(self, x, y, code):
+        """Draw a symbol with its middle here and return its box."""
+        l, t, r, b = self.d.textbbox((0, 0), code, font=FONT, anchor='ls')
+        at = round(x-(l+r)/2), round(y-(t+b)/2)
+        self.d.text(at, code, font=FONT, fill=20, anchor='ls')
+        return [at[0]+l, at[1]+t, at[0]+r, at[1]+b]
+
+    def head(self, staff, x, pos, seen=True, kind='eighth', conf=.97):
+        box = self.glyph(x, self.y(staff, pos), HEAD)
+        if seen:
+            self.dets.append(dict(cls='note_'+kind, conf=conf, xyxy=box, attrs=dict(stem_dir='up')))
+        return box
+
+    def sign(self, staff, x, pos, code=SHARP, name='sharp', seen=True, conf=.98):
+        box = self.glyph(x, self.y(staff, pos), code)
+        if seen:
+            self.dets.append(dict(cls='accid_'+name, conf=conf, xyxy=box, attrs={}))
+        return box
+
+    def pair(self, staff, x, low, high, missing=(), kind='eighth'):
+        """Two chords under one beam, stems up. Missing ones are (chord, pos)."""
+        tip = self.y(staff, max(low+high))-3.5*SP
+        for k, chord in enumerate((low, high)):
+            at = x+k*3*SP
+            for pos in chord:
+                self.head(staff, at, pos, (k, pos) not in missing, kind)
+            right = at+.57*SP
+            self.d.line((right, self.y(staff, min(chord)), right, tip), fill=20, width=3)
+        self.d.rectangle((x+.57*SP, tip, x+3.57*SP, tip+.5*SP), fill=20)
+
+    def rows(self, missing=()):
+        """Twenty-four certain heads, each staff with some on lines and some in spaces."""
+        for staff in range(4):
+            for k, (a, b) in enumerate(((-2, 0), (1, -1), (-3, 2))):
+                self.pair(staff, 150+220*k, (a,), (b,), [(c, p) for s, n, c, p in missing if (s, n) == (staff, k)])
+
+    def gray(self):
+        return np.array(self.im)
+
+    def layout(self):
+        return layout.layout(self.gray(), self.dets, True)
+
+    def missed(self):
+        ink, systems = self.layout()
+        return twins.missed_heads(self.gray(), ink.m, systems, self.dets)
+
+    def page(self):
+        """The page as clockread.page_of has it when it looks for signs."""
+        ink, systems = self.layout()
+        page = Page(systems, heads(ink, systems, self.dets, floor=.2), [], self.dets, ink.w, ink.h)
+        return attach(ink.m, heights.refine(ink, page), self.gray())
+
+
+def centre(d):
+    return [round(v) for v in twins.middle(d)]
+
+
+class Heads(unittest.TestCase):
+    def near(self, d, x, y):
+        a, b = twins.middle(d)
+        self.assertLess(max(abs(a-x), abs(b-y)), .2*SP)
+
+    def test_certain_page_needs_nothing(self):
+        s = Sheet()
+        s.rows()
+        self.assertEqual(s.missed(), [])
+
+    def test_head_on_a_stem_comes_back(self):
+        s = Sheet()
+        s.rows()
+        s.pair(0, 950, (0,), (-2,), [(1, -2)])
+        found = s.missed()
+        self.assertEqual(len(found), 1)
+        self.near(found[0], 950+3*SP, s.y(0, -2))
+        self.assertEqual((found[0]['cls'], found[0]['attrs']['stem_dir']), ('note_eighth', 'up'))
+
+    def test_chord_note_takes_the_value_of_its_stem(self):
+        s = Sheet()
+        s.rows()
+        s.pair(2, 950, (-2,), (0,))                  # another value in the same column, a system away
+        s.pair(0, 950, (-3, -1), (-2,), [(0, -1)], kind='16th')
+        found = s.missed()
+        self.assertEqual(len(found), 1)
+        self.near(found[0], 950, s.y(0, -1))
+        self.assertEqual(found[0]['cls'], 'note_16th')
+
+    def test_blot_without_a_stem_is_no_head(self):
+        s = Sheet()
+        s.rows()
+        s.head(0, 1000, 0, seen=False)
+        self.assertEqual(s.missed(), [])
+
+    def test_foot_of_a_repeat_line_is_no_head(self):
+        # The music font's heads are rounder than an old plate's, so less likeness is asked here.
+        for width, gap in ((.9, .3), (.9, .4), (1.05, .3)):
+            s = Sheet()
+            s.rows()
+            for r in (TOPS[0], TOPS[1]):             # K. 265, Breitkopf page 2: a thick line, then a thin one
+                s.d.rectangle((1000, r, 1000+width*SP, r+4*SP), fill=20)
+                s.d.line((1000+(width+gap)*SP, r, 1000+(width+gap)*SP, r+4*SP), fill=20, width=3)
+            with patch.object(twins, 'HEAD', .62):
+                self.assertEqual(s.missed(), [], (width, gap))
+
+    def test_known_symbol_is_not_read_twice(self):
+        s = Sheet()
+        s.rows()
+        s.pair(0, 950, (0,), (-2,), [(1, -2)])
+        x, y = 950+3*SP, s.y(0, -2)
+        s.dets.append(dict(cls='rest_quarter', conf=.8, xyxy=[x-SP, y-SP, x+SP, y+SP]))
+        self.assertEqual(s.missed(), [])
+
+    def test_few_certain_heads_prove_nothing(self):
+        s = Sheet()
+        for staff in range(2):
+            s.pair(staff, 150, (-2,), (0,))
+        s.pair(0, 950, (0,), (-2,), [(1, -2)])
+        self.assertEqual(s.missed(), [])
+
+    def test_hook_at_the_end_of_a_stem(self):
+        stem = NS(x=100., top=100., low=180.)
+        self.assertFalse(twins.holds(stem, 112., 105., [(88., 180.)], SP))         # its head stands at the other end
+        self.assertTrue(twins.holds(stem, 88., 160., [(88., 180.)], SP))           # a third above that head
+        self.assertTrue(twins.holds(stem, 88., 178., [], SP))
+
+
+class Signs(unittest.TestCase):
+    def sheet(self):
+        s = Sheet()
+        s.rows()
+        for staff in range(4):
+            for k, pos in ((0, -2), (2, -3)):
+                s.sign(staff, 150+220*k-1.45*SP, pos)
+        return s
+
+    def found(self, s):
+        return twins.missed_signs(s.gray(), s.page())
+
+    def test_sharp_beside_its_head(self):
+        s = self.sheet()
+        x = 370-1.45*SP
+        s.sign(1, x, 1, seen=False)
+        found = self.found(s)
+        self.assertEqual([d['cls'] for d in found], ['accid_sharp'])
+        self.assertLess(abs(twins.middle(found[0])[0]-x), .2*SP)
+        self.assertLess(abs(twins.middle(found[0])[1]-s.y(1, 1)), .2*SP)
+
+    def test_sharp_without_a_head_is_left(self):
+        s = self.sheet()
+        s.sign(1, 1000, 1, seen=False)
+        self.assertEqual(self.found(s), [])
+
+    def test_only_a_natural_stands_before_another_sign(self):
+        for code, name, pos, want in ((FLAT, 'flat', 2, []), (NATURAL, 'natural', 1, ['accid_natural'])):
+            s = self.sheet()
+            for staff in range(4):                   # enough certain signs to compare with
+                for k in (0, 2):
+                    s.sign(staff, 950+150*k, 0, code, name)
+            s.sign(1, 370-1.3*SP, 1)
+            s.sign(1, 370-2.3*SP, pos, code, name, seen=False)   # a flat's box reaches higher than its note
+            self.assertEqual([d['cls'] for d in self.found(s)], want, name)
+
+    def test_known_signs_are_not_read_twice(self):
+        self.assertEqual(self.found(self.sheet()), [])
+
+    def test_one_sign_goes_to_one_place(self):
+        s = self.sheet()
+        s.head(1, 370, 3)                            # a third above, both heads beside the same sign
+        s.sign(1, 370-1.45*SP, 1, seen=False)
+        self.assertEqual(len(self.found(s)), 1)
+
+
+class Crosses(unittest.TestCase):
+    def page(self, dets, zoom=1):
+        return NS(dets=dets, zoom=zoom, systems=[NS(staves=[NS(space=SP*zoom)])])
+
+    def test_double_sharp_is_told_from_fingerings(self):
+        s = Sheet()
+        for x, y in ((1000, 560), (1000, s.y(0, 0)), (1000, s.y(1, 1))):           # on paper, on a line, in a space
+            s = Sheet()
+            box = s.glyph(x, y, CROSS)
+            self.assertGreater(twins.crossed(s.gray(), box, SP), 0)
+        for k in range(2, 6):
+            box = s.glyph(1000+60*k, 560, chr(0xED10+k))
+            self.assertLess(twins.crossed(s.gray(), box, SP), 0, k)
+        self.assertGreater(twins.crossed(s.gray(), [1200, 540, 1220, 560], SP), 0)          # blank paper tells nothing
+
+    def test_certain_signs_stay(self):
+        s = Sheet()
+        for conf, want in ((.5, 0.), (.9, 0.), (.98, .98)):
+            box = s.glyph(1100, 560, TWO)
+            page = self.page([dict(cls='accid_dsharp', conf=conf, xyxy=box)])
+            clockread.crosses(page, s.gray)
+            self.assertEqual(page.dets[0]['conf'], want)
+
+    def test_enlarged_page_keeps_its_scale(self):
+        s = Sheet()
+        box = s.glyph(1000, 560, CROSS)
+        page = self.page([dict(cls='accid_dsharp', conf=.5, xyxy=[2*v for v in box])], 2)
+        clockread.crosses(page, s.gray)
+        self.assertEqual(page.dets[0]['conf'], .5)
+
+
+class Whole(unittest.TestCase):
+    def test_page_geometry_holds_both(self):
+        """Through clockread.page_of, stored and read back."""
+        s = Sheet()
+        s.rows()
+        for staff in range(4):
+            for k, pos in ((0, -2), (2, -3)):
+                s.sign(staff, 150+220*k-1.45*SP, pos)
+        s.sign(1, 370-1.45*SP, 1, seen=False)
+        s.pair(0, 950, (0,), (-2,), [(1, -2)])
+        with TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            cv2.imwrite(str(tmp/'001.png'), s.gray())
+            cache = tmp/'evidence/drawn/001.pkl'
+            evidence.save(cache, dict(shape=s.gray().shape, dets=s.dets, tokens=[]))
+            with patch.object(clockread, 'GEOMETRY', tmp/'pages'), patch.object(clockread, 'CACHE', tmp/'evidence'):
+                for _ in range(2):
+                    page, tokens, ends = clockread.page_of(tmp/'001.png', cache)
+        self.assertEqual([len(y.staves) for y in page.systems], [2, 2])
+        self.assertEqual(len(page.heads), 26)
+        h = next(h for h in page.heads if abs(h.x-950-3*SP) < 5)
+        self.assertEqual((h.system, h.staff, h.pos, h.line is not None), (0, 0, -2, True))
+        self.assertEqual(sum(d['cls'] == 'accid_sharp' for d in page.dets), 9)
+
+
+if __name__ == '__main__':
+    unittest.main()

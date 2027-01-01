@@ -236,9 +236,19 @@ Exact bars against the archived references, before and after all changes of this
 
 With only these rules switched off, the working reader has 5,662 exact bars of 7,508. With them it has 5,687: 25 won, none lost. The rest of the change from 5,648 comes from `beam_groups.py` and the work around it, not from this pass.
 
+### Copies on the same page
+
+A plate repeats its own punches. `twins.py` compares the page with its certain heads and accidentals and adds what the detector passed over: a solid head that hangs on a stem, and a sign directly beside its head. It needs 20 certain heads, or five certain signs of a kind, and never looks at another bar. The foot of a thick repeat line is not a head, and only a natural may stand before another sign. A doubtful double sharp is compared with a double sharp and with the digits 1 to 5, and goes if it is nearer to a digit.
+
+On the 112 reference scores, run on the PC on 1 January 2027, the branch with these rules reads 5,732 of 7,508 bars exactly. `main`, which held the first untested version of them, reads 5,720. 13 bars were won and one lost (S. 141 no. 6, 139).
+
+    python exact_bars.py new.json                          exact bars of the 112 scores, by name and bar
+    python exact_bars.py plain.json --no-copies            the same without the copies
+    python exact_bars.py --compare plain.json new.json     what was won and lost
+
 ## Meter-guided second look
 
-The default Clock path now revisits strained bars before naming pitches or linking ties. It never consults an edition, reference notes, a piece identifier or a bar number. The page cache is `Saved/Omr/clock/pages21` (`pages20` before 1 January 2027). The original geometry in `pages19` and the frozen reader in `frozen-b` are still available.
+The default Clock path now revisits strained bars before naming pitches or linking ties. It never consults an edition, reference notes, a piece identifier or a bar number. The page cache is `Saved/Omr/clock/pages26` (`pages20` before 1 January 2027, `pages21` to `pages25` for the readings measured that day). The original geometry in `pages19` and the frozen reader in `frozen-b` are still available.
 
 ### How the decision works
 
