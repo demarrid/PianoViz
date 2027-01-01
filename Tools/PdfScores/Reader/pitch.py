@@ -99,12 +99,23 @@ def place(ink, system, h):
         out.append((cost, s.row, pos, p - pos, support))
     return sorted(out)
 
-def heads(ink, systems, dets, floor=.3):
+def heads(ink, systems, dets, floor=.3, trace=None):
     raw = [d for d in dets if d['cls'].startswith('note_') and d['conf'] > .08]; H = []
+    if trace:
+        for d in dets:
+            if d['cls'].startswith('note_') and d['conf'] <= .08:
+                trace('head_screen', d, 'below floor .08', floor=floor)
     if not systems: return H
     allst = [(s, i) for i, y in enumerate(systems) for s in y.staves]
-    for d in unique(raw, .4):
-        if d['conf'] < floor: continue
+    distinct = unique(raw, .4)
+    if trace:
+        for d in raw:
+            if not any(d['xyxy'] == q['xyxy'] for q in distinct):
+                trace('head_screen', d, 'merged overlapping note box', floor=floor)
+    for d in distinct:
+        if d['conf'] < floor:
+            if trace: trace('head_screen', d, 'below requested confidence floor', floor=floor)
+            continue
         x0, y0, x1, y1 = d['xyxy']; x, y = (x0 + x1) / 2, (y0 + y1) / 2; a = d['attrs']
         s, sy = min(allst, key=lambda q: abs(q[0].mid() - y) + (0 if q[0].x0 - 40 < x < q[0].x1 + 40 else 1e4)); sp = s.at(x)[1]
         t = sum(d['votes'].values()); dist = {k[5:]: v / t for k, v in d['votes'].items()}
@@ -121,17 +132,22 @@ def heads(ink, systems, dets, floor=.3):
     out = []
     for h in sorted(H, key=lambda h: -h.conf):
         sp = systems[h.system].staves[0].space
-        if any(abs(o.x - h.x) < .45 * sp and abs(o.y - h.y) < .3 * sp and o.system == h.system for o in out): continue
+        if any(abs(o.x - h.x) < .45 * sp and abs(o.y - h.y) < .3 * sp and o.system == h.system for o in out):
+            if trace: trace('head_screen', h, 'near higher-confidence accepted centre', floor=floor)
+            continue
         c = place(ink, systems[h.system], h)
         # the system above or below may explain a head in the gap between two systems better
         for j in (h.system - 1, h.system + 1):
             if 0 <= j < len(systems):
                 e = place(ink, systems[j], h)
                 if e and (not c or e[0][0] + .3 < c[0][0]): c = e; h.system = j
-        if not c: continue
+        if not c:
+            if trace: trace('head_screen', h, 'no eligible staff position', floor=floor)
+            continue
         cost, h.staff, h.pos, h.off, h.ledger = c[0]; h.others = [(q[1], q[2], q[0] - cost) for q in c[1:]]
         bars = systems[h.system].bars; h.bar = int(np.clip(np.searchsorted(bars, h.x) - 1, 0, max(0, len(bars) - 2)))
         out.append(h)
+        if trace: trace('staff_position', h, 'lowest geometric cost', floor=floor, eligible=[list(q) for q in c])
     return sorted(out, key=lambda h: (h.system, h.bar, h.x))
 
 def nearest(systems, x, y, reach=9):

@@ -309,11 +309,11 @@ def occupies_copy(head, other, original=None):
     return not independent
 
 
-def page_of(png, cache):
+def page_of(png, cache, trace=None):
     """(page geometry with heads, evidence tokens, curve ends), computed once."""
     import cv2
     dst = GEOMETRY/cache.relative_to(CACHE)
-    if dst.exists():
+    if dst.exists() and trace is None:
         return evidence.load(dst)
     from dashes import octave_lines
     from layout import ink_of, layout
@@ -323,25 +323,37 @@ def page_of(png, cache):
     gray = pdfpages.picture(png)
     data = evidence.load(cache)
     gray, data, zoom = enlarged(gray, data)
+    if trace:
+        for d in data['dets']:
+            trace('fused', d, 'stored multi-scale fused observation', zoom=zoom)
     ink, systems = layout(gray, data['dets'], True)
     data = {**data, 'dets': data['dets']+twins.missed_heads(gray, ink.m, systems, data['dets'])}
-    page = Page(systems, heads(ink, systems, data['dets'], floor=FAINT), [], data['dets'], ink.w, ink.h)
+    page = Page(systems, heads(ink, systems, data['dets'], floor=FAINT, trace=trace), [], data['dets'], ink.w, ink.h)
     # Measure reserves separately so their boxes cannot displace a stronger head or turn its stem.
-    faint = [h for h in heads(ink, systems, data['dets'], floor=.08) if h.conf < FAINT and not h.grace]
+    faint = [h for h in heads(ink, systems, data['dets'], floor=.08, trace=trace) if h.conf < FAINT and not h.grace]
     reserve = refine(ink, Page(systems, faint, [], page.dets)).heads
+    if trace:
+        for h in reserve: trace('reserve', h, 'weak observation retained before stem refinement')
     # Copies of the heads of the page: where a measured place has no stem, the detector's own box still counts.
     weak = [(h, copy.copy(h)) for h in page.heads if h.conf < .3]
     plain = refine(ink, Page(systems, twins.vouched(gray, ink, systems, page.heads, reserve+[c for _, c in weak]), [], page.dets)).heads
     attach(ink.m, refine(ink, page), gray, reserve+[c for _, c in weak if any(c is h for h in plain)])
     across(ink, page)
     back = [h for h in plain if h.line and h.core > .9]
+    if trace:
+        for h in plain: trace('page_copy', h, 'stem/core-supported copy' if h in back else 'copy lacks stem/core support')
     page.heads = [h for h in page.heads if not any(h is o and any(c is b for b in back) for o, c in weak)]
     originals = {id(c): o for o, c in weak}
+    if trace:
+        for h in back:
+            trace('copy_screen', h, 'overlap rejected' if any(occupies_copy(h, o, originals.get(id(h))) for o in page.heads) else 'copy accepted')
     back = [h for h in back if not any(occupies_copy(h, o, originals.get(id(h))) for o in page.heads)]
     page.heads = sorted(page.heads+back, key=lambda h: (h.system, h.bar, h.x))
     reserve = [h for h in reserve if not any(h is b for b in back)]
     reserve += unlike(page, back)
     page.reserve = reserve + [h for h in page.heads if not h.grace and not standing(h, page.dets)]
+    if trace:
+        for h in page.heads: trace('standing', h, 'accepted head' if standing(h, page.dets) else 'not standing; reserve or excluded grace')
     page.heads = [h for h in page.heads if standing(h, page.dets)]
     page.dets = page.dets+twins.missed_signs(gray, page)
     page.chains = []
@@ -354,7 +366,8 @@ def page_of(png, cache):
         if d['cls'] == 'curve':
             ends[k] = curves.arc(mask, d['xyxy'])
     out = (page, data['tokens'], ends)
-    evidence.save(dst, out)
+    if trace is None:
+        evidence.save(dst, out)
     return out
 
 
