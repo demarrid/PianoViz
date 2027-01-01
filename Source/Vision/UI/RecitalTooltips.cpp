@@ -117,7 +117,7 @@ void SetTip(UWidget* Widget, const FText& Text)
 
 #if WITH_DEV_AUTOMATION_TESTS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisionTooltipTest, "Vision.UI.Tooltips.ContentAndLifetime",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 
 bool FVisionTooltipTest::RunTest(const FString& Parameters)
 {
