@@ -3,6 +3,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 
@@ -99,6 +100,10 @@ FString VisionPaths::Launcher()
 {
 	// The folder of the game beside it is called Vision. Only Windows tells the two apart, by the .exe.
 	const FString Name = FString(PLATFORM_WINDOWS ? TEXT("Vision") : TEXT("VisionStart")) + VISION_EXE;
+#if PLATFORM_MAC
+	// The same folder of the bundle as the game itself.
+	if (IsInstalled()) return VisionAbsolute(FPaths::GetPath(FPlatformProcess::ExecutablePath()) / Name);
+#endif
 	return IsInstalled() ? VisionAbsolute(FPaths::RootDir() / Name) : App(TEXT("Launcher/Bin")) / Name;
 }
 

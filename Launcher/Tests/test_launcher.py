@@ -106,8 +106,8 @@ class Updates(unittest.TestCase):
                         '--channel', channel, '--releaseNotes', str(tmp/'notes.md'), '-i', str(Path(__file__).parents[2]/'docs/site/icon.png')], check=True, capture_output=True)
 
     def test_from_one_version_to_the_next(self):
-        if not VPK:
-            self.skipTest('no vpk')
+        if not VPK or sys.platform != 'linux':
+            self.skipTest('needs vpk, on Linux')
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         shutil.rmtree(FEED, ignore_errors=True)

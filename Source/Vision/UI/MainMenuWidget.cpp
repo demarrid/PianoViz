@@ -34,6 +34,7 @@
 #include "Subsystems/NoteManagerSubsystem.h"
 #include "UI/RollNumbersWidget.h"
 #include "UI/SheetMusicWidget.h"
+#include "VisionDialogs.h"
 
 // ---------------------------------------------------------------------------
 // C++ UI construction (no Blueprint dependency)
@@ -1122,8 +1123,25 @@ void UMainMenuWidget::ChooseScore(bool bSections, bool bTakes)
 		else ImportScore(Path);
 	}
 #else
-	UE_LOG(LogTemp, Warning,
-	       TEXT("[Vision] File dialog only implemented on Windows."));
+	// No PDF here yet: neither reader has been made to run outside Windows.
+	if (bImporting) return;
+	PauseForPicker();
+	FString Folder;
+	if (bTakes)
+	{
+		Folder = FPaths::ConvertRelativePathToFull(FPianoStudio::Directory() / TEXT("Takes"));
+		IFileManager::Get().MakeDirectory(*Folder, true);
+	}
+	const FString Path = VisionDialogs::File(bTakes ? TEXT("Vision takes\0*.mid;*.midi\0") : TEXT("Sheet music (MIDI, MusicXML)\0*.mid;*.midi;*.xml;*.musicxml\0"), false, FString(), Folder);
+	if (Path.IsEmpty()) return;
+	if (bSections)
+	{
+		FScoreSection Whole;
+		Whole.Source = Path;
+		ShowSections(true, false);
+		Sections->Edit(Whole);
+	}
+	else ImportScore(Path);
 #endif
 }
 

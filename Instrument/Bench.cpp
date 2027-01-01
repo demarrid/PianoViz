@@ -44,7 +44,7 @@ static std::vector<Ev> events(const std::string& path) {
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
     const int sr = 48000;
-    _mm_setcsr(_mm_getcsr() | 0x8040);     // as the plugin does
+    felt::dropTiny();     // as the plugin does
     static felt::Engine e;
     if (e.loadBank("Felt.bank")) { std::puts("Loaded acoustic bank"); std::fflush(stdout); }
     std::vector<float> l(256), r(256);
