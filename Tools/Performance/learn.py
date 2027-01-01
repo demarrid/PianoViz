@@ -440,7 +440,7 @@ def train(count=3):
     # Part of the difference is what a model cannot know. Restore the breadth that listeners would miss, and no more.
     keep = np.clip(1+.6*(g-1), 1, 1.8)
     gain = np.array([keep[0], keep[1], min(keep[2], 1.4), min(keep[3], 1.25), 1, 1], 'f')
-    release = f'{VERSION}.{len(names)}.'+hear.match.listen.hashlib.sha256(json.dumps([names, [len(r['rows']) for r in data]]).encode()).hexdigest()[:8]
+    release = f'{VERSION}.{len(names)}.'+hear.match.listen.hashlib.sha256(json.dumps([names, [len(r['rows']) for r in data], [round(float(r['F']['seconds'][r['b']-1]), 1) for r in data]]).encode()).hexdigest()[:8]
     people = np.concatenate([n[0].people.weight.detach().cpu().numpy() for n in nets], 1)
     write_model(merged([n[0] for n in nets]), nets[0][1], people.mean(0), gain, MODEL, release)
     torch.save([(n[0].state_dict(), n[1]) for n in nets], sc.HOME/'model.pt')

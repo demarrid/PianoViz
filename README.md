@@ -131,10 +131,12 @@ Set **Default GameMode** to **PianoVizGameMode** in **Project Settings** under *
 | Left, Right | Move five seconds back or forward |
 | Home  | Back to the beginning            |
 | Up, Down | Change the tempo              |
-| N     | Show or hide the sheet music     |
-| M     | Follow line, or notes that appear as they are played |
+| N     | Show or hide the sheet music. In score view, show or hide the moving line |
+| M     | Notes appear as they are played, wait faintly and light up, or are always printed |
 | B     | Switch between Straight and ML playback |
 | I     | Open or close Interpretation |
+| V     | Open or close Sound |
+| Q     | Compare this sound, Neutral and the matched recording |
 | C     | Compare: switch between interpretation A and B |
 | Page Up, Page Down | Previous or next piece of a collection |
 | Backspace | Return to live playing |
@@ -169,12 +171,25 @@ The music font is [Bravura](https://github.com/steinbergmedia/bravura), under th
 
 ---
 
+## Sound
+
+Press **V** or the speaker icon beside the interpretation slider. This is the piano, the room and the recording, never the playing: notes, speed, loudness of each note and pedal stay the same with every sound. It works in Straight, ML and when you play yourself.
+
+* **Age**, **Lid**, **Room**, **Distance** and **Recording** are the five main controls. **All controls** opens the rest, from worn hammers to the crackle of an old disc.
+* Choose a place, such as a practice room, a concert hall from the tenth row or an old broadcast, or a sound that was fitted to one of your recordings. These work with any piece and any interpretation. **Blend with...** mixes two, and **Save as** keeps your own.
+* **All music** and **This piece only** choose what you are changing. A piece remembers its own sound.
+* Press **Q** to compare your sound with Neutral, and with the original recording where there is one, at equal loudness and at the same place in the music.
+* **As the style likes** is the start: the interpretation style may colour the piano a little, as before. Once you choose a sound, styles leave it alone.
+* **Follow the room on screen** gives the recital hall, living room, upright and library scenes a sound of their own. It is off at first.
+
+Your sounds are in `Saved/PianoViz/Sounds.json`. The lid of a fitted sound is a guess, because a recording does not tell it for certain.
+
 ## Interpretation
 
 Press **I** or the slider icon beside **ML**. Every change is worked out in the background and joins at the next beat, so the music keeps its place, speed and pedal. Straight, live playing and recording are never affected.
 
 * **Style** has 18 presets, from Faithful and Mechanically Precise to Romantic and Highly Expressive. Star the ones you like, blend one into another, or save, rename, import and export your own. **A** and **B** hold two complete interpretations. Press **C** to compare them at the same place in the music.
-* **Controls** shows the most useful sliders, or all 62 under **All controls**: timing, dynamics, articulation, pedal, interpretation and the instrument itself. Hover for what a slider does. The arrow beside a changed slider resets it.
+* **Controls** shows the most useful sliders, or all 52 under **All controls**: timing, dynamics, articulation, pedal and interpretation. How the piano itself sounds has its own panel, **Sound**. Hover for what a slider does. The arrow beside a changed slider resets it.
 * **Recordings** lists the recordings that were studied. **Hear it** plays the recording while the score follows. **Share in the performance** makes ML play after that pianist, and several recordings of one work can be mixed. **Follow recording** sets how closely. **Add a recording** or **Search my folder** finds out which piece and which bars a new file holds, even if it is only part of the score. When PianoViz is not sure it asks you.
 * **Pieces** lists the pieces and movements of a collection such as Liszt's S.139, with their tempo. Play one, repeat it, or play the whole book. Under **Correct this piece** you can split, join, rename, move the beginning or set the tempo. Corrections survive a new import, and each can be undone.
 
@@ -198,7 +213,7 @@ Changes autosave locally after a short pause. The active setup and named presets
 
 ### Rendered pianos
 
-Open **F8 → Cinematic** and select **Stage Grand**, **Home Grand**, **Home Upright** or **Grand Library**. Click **Done** and play live or press **Space** with a take loaded. Each scene shows physical key motion without ribbons, key lights, sparks or score overlays. Move the mouse to bring back the controls. **F9** leaves or returns to the selected view. **Score view** restores notation and any loaded video. Selecting a background video switches back to that view.
+Open **F8 → Cinematic** and select **Stage Grand**, **Home Grand**, **Home Upright** or **Grand Library**. Click **Done** and play live or press **Space** with a take loaded. Each scene shows physical key motion without ribbons, key lights, sparks or score overlays. Move the mouse to bring back the controls. **F9** leaves or returns to the selected view. **Score view** restores notation and any loaded video. The same four rooms can stand behind the score, see below. Selecting a background video switches back to score view.
 
 The camera defaults to **Fixed**. **Slow pan and zoom** follows a 48-second spline across the 16:9 render, timed to playback so it pauses and seeks with the piece. This is a digital crop. New camera angles require another bake. See [Rendering.md](Rendering.md) for the scene source and diagnostics.
 
@@ -206,12 +221,16 @@ The camera defaults to **Fixed**. **Slow pan and zoom** follows a 48-second spli
 
 1. Import a score or finish a recording. Pick Straight or ML.
 2. Select **Score view** under **F8 → Cinematic** to see the animated score, or open **Settings → Cinematic** to add local media.
-3. Choose **Background** for a muted looping video. Choose **Match performance** for a video or audio recording of the same music. The first match analyzes the soundtrack locally and may take a little while. A successful match rewinds the piece. Click **Done** and press **Space**.
-4. Move the mouse to show the hidden controls or click a staff to seek. Each note appears on its attack. Cinematic mode overrides N and M while active. F9 restores the normal view and keeps the matched timing. Choose **Clear** in Cinematic settings to remove the media and restore the original timing.
+3. Under **Behind the score** pick a room, or choose **Video or audio** for a file of your own. It loops beside the score at its own pace. Choose **Match performance** for a video or audio recording of the same music. The first match analyzes the soundtrack locally and may take a little while. A successful match rewinds the piece. Click **Done** and press **Space**.
+4. Move the mouse to show the hidden controls or click a staff to seek. F9 restores the normal view and keeps the matched timing. Choose **Clear** in Cinematic settings to remove the media and restore the original timing.
 
-Felt plays the sound in both cases. The matcher uses the recording's pitches and attacks to retime the selected take, including note releases and pedals. It keeps the take's dynamics. Audio-only matching can accompany a separate background. Video offset shifts the picture in milliseconds, with positive values showing a later frame. Local media and matches last for the session. A new piece clears its predecessor's match.
+The file is what you hear, and Felt stays silent for the piece while the notes follow the file's clock. Your own playing still sounds. **Sound with a file** can mix both or keep the piano only. Felt takes over again if a file has no sound, cannot be played at the chosen speed or stops. Only a matched file lines up with the notes.
 
-For video, use an H.264 MP4 supported by Windows Media Foundation. Matching also accepts WAV, FLAC, MP3, M4A, AAC and Ogg. Install Python 3.10+, NumPy, SciPy and FFmpeg on PATH for matching. The matcher caches pitch features under `Saved/Cinematic`. Run `python Tools/Cinematic/test_align.py` for local regression checks. Basic score playback and backgrounds work without Python.
+The score view has its own look under **Cinematic** and **Sheet music**. **Notes** (M) appear on their attack, wait faintly and light up when played, or are always printed. **Moving position line** (N) sweeps through the bar. **Attack glow** sets the light around struck notes, which grows with velocity. **Full glow** lights every staff line, clef, beam and title on attacks from a velocity you choose. Turn off **Animated controls** under **Light & effects** for a still interface.
+
+The matcher uses the recording's pitches and attacks to retime the selected take, including note releases and pedals. It keeps the take's dynamics. A matched sound file can accompany a separate background video. **Media offset** shifts the file in milliseconds, with positive values playing a later moment. Local media and matches last for the session. A new piece clears its predecessor's match.
+
+For video, use an H.264 MP4 supported by Windows Media Foundation. Audio can be M4A, AAC, WAV or WMA. MP3, FLAC and Ogg are converted with FFmpeg into `Saved/Cinematic` the first time. Install Python 3.10+, NumPy, SciPy and FFmpeg on PATH for matching. The matcher caches pitch features under `Saved/Cinematic`. Run `python Tools/Cinematic/test_align.py` for local regression checks. Basic score playback and backgrounds work without Python.
 
 Use a clear piano soundtrack and the same order of sections and repeats. Silent footage works as a background. The matcher needs an existing score or take and at least three distinct attacks. Chords share timing anchors. Room noise, long introductions, missed score notes and different cuts can reduce accuracy. Use the preview to check the result.
 
@@ -256,6 +275,7 @@ Source/PianoViz/
     ├── SheetMusicWidget.h/.cpp  Draws the engraved page and its playback line
     ├── RecitalSections.h/.cpp  Sheets panel: marks sections of a score and lists them
     ├── RecitalInterpretation.h/.cpp  Interpretation panel
+    ├── RecitalSound.h/.cpp  Sound panel
     ├── RollNumbersWidget.h/.cpp Measure numbers beside the bar lines
     └── MainMenuWidget.h/.cpp    HUD overlay — device select, mode, import, transport
 ```
@@ -324,6 +344,8 @@ In a silent offscreen game run with the editor closed, use `-game -RenderOffscre
 - `-ProbeSaveStudio -ProbePreset=4 -ProbeSettings=4` saves a test workspace and opens the preset browser. In a second run use `-ProbeLoadStudio` and check the restart result.
 - Add `-ProbeReader` with a PDF as `-ProbeScore` to show the reader card, or `-ProbeReaderOpen` to answer it and show the progress bar. `-PreviewAt=<seconds>` moves the capture.
 - Add `-ProbeScore="<local test file>" -ProbePlayback` and optionally `-ProbeLoop` or `-ProbeGuided` to check playback. With `-ProbeSaveStudio` the loaded performance is exported to the test Takes folder.
+- `-ProbeSounds -ProbeSaveStudio` checks choosing, blending, saving and deleting sounds, and `-ProbeSounds -ProbeLoadStudio` in a second run that they survived. `-ProbeSoundPanel` opens the panel, `-ProbeSound=church` or `-ProbeSound="1 age=1"` sets a sound and `-ProbeUseML=1` chooses ML.
 - `-ProbeInterpretation=0` to `3` opens a tab of the interpretation panel, with `-ProbeAdvanced` for every control.
+- `-ProbeLook="(Room=1,ScoreNotes=1,bScoreLine=True,bFullGlow=True)"` sets any preference. `-ProbeCinema` opens the score view. With `-ProbeMedia=<file>`, and `-ProbeMatch` for a performance, `-ProbeSync` logs how far the file and the notes are apart. `-ProbeResume` pauses, scrubs, resumes and jumps on the way.
 - `-ProbeSwitching` changes presets, sliders, mode, speed and position while a score plays, and `-ProbeBook` checks presets, corrections, single pieces and following a recording. It wants a collection, for example `-ProbeSections="<S.139 PDF>" -ProbePages=3-115 -ProbeTitle=S139 -ProbeOpen -ProbeSaveStudio -ProbeLoadStudio`. Look for `Switching` and `Book` in the log.
 - `-ProbeWire=<file>` writes down what the instrument was told. Check it with `Tools/Performance/check_wire.py`. `-ProbeCapture=<file.wav>` has the real instrument play into a file. Leave out `-nosound` to test following a recording. It stays silent offscreen.

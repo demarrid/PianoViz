@@ -8,6 +8,8 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include "Sound.h"
 using namespace juce;
 
 // "seconds status data1 data2"
@@ -25,6 +27,24 @@ static bool parseEvent(std::istream& in, double& time, MidiMessage& message) {
     default: return false;
     }
 }
+
+// Sets how the piano sounds, through the parameters of the plugin. Safe while it plays: the plugin glides there.
+class Voicer {
+    std::array<AudioProcessorParameter*,felt::SoundCount> knobs{};
+public:
+    explicit Voicer(AudioPluginInstance& synth) {
+        std::unordered_map<std::string,AudioProcessorParameter*> by;
+        for(auto* p:synth.getParameters()) by.emplace(p->getName(64).toStdString(),p);
+        for(int i=0;i<felt::SoundCount;++i) if(auto f=by.find(felt::soundParams()[i].name);f!=by.end()) knobs[i]=f->second;
+    }
+    void set(const felt::Sound& s) {
+        for(int i=0;i<felt::SoundCount;++i) if(knobs[i]) {
+            const auto& p=felt::soundParams()[i];
+            const float v=(s[i]-p.low)/(p.high-p.low);
+            if(std::abs(knobs[i]->getValue()-v)>1e-7f) knobs[i]->setValue(v);
+        }
+    }
+};
 
 // Live notes sound at once. Playback arrives early and waits for its exact sample.
 class Player final : public AudioIODeviceCallback {
@@ -128,7 +148,17 @@ public:
     ~Capture() {done=true; if(clock.joinable()) clock.join();}
 };
 
-static int renderFile(AudioPluginInstance& synth,const String& source,const String& target) {
+// "seconds V 1 age=0.4 lid=0.2" in an event file changes the sound at that moment. A third file holds the sound from the start.
+static int renderFile(AudioPluginInstance& synth,const String& source,const String& target,const String& sound) {
+    Voicer voicer(synth);
+    std::vector<std::pair<int64,felt::Sound>> sounds;
+    felt::Sound first;
+    if(sound.isNotEmpty()) {
+        std::ifstream file(std::filesystem::path(sound.toWideCharPointer()));
+        std::string text; std::getline(file,text);
+        if(!first.parse(text)) return 10;
+    }
+    voicer.set(first);
     std::ifstream in(std::filesystem::path(source.toWideCharPointer()));
     std::string line;
     std::vector<std::pair<int64,MidiMessage>> events;
@@ -136,6 +166,11 @@ static int renderFile(AudioPluginInstance& synth,const String& source,const Stri
     while(std::getline(in,line)) {
         std::istringstream words(line);
         double time; MidiMessage m;
+        if(const size_t v=line.find(" V "); v!=std::string::npos) {
+            felt::Sound s;
+            if(words>>time && s.parse(line.substr(v+3))) sounds.push_back({std::llround(time*rate),s});
+            continue;
+        }
         if(parseEvent(words,time,m)) events.push_back({std::llround(time*rate),m});
     }
     if(events.empty()) return 7;
@@ -155,6 +190,7 @@ static int renderFile(AudioPluginInstance& synth,const String& source,const Stri
     size_t next=0;
     for(int64 at=0;at<events.back().first+4*rate;at+=block) {
         midi.clear(); audio.clear();
+        while(!sounds.empty() && sounds.front().first<at+block) {voicer.set(sounds.front().second); sounds.erase(sounds.begin());}
         for(;next<events.size() && events[next].first<at+block;++next)
             midi.addEvent(events[next].second,(int)jmax<int64>(0,events[next].first-at));
         synth.processBlock(audio,midi);
@@ -162,6 +198,48 @@ static int renderFile(AudioPluginInstance& synth,const String& source,const Stri
     }
     synth.releaseResources();
     return 0;
+}
+
+// How much louder than Neutral a sound is, in loudness units (ITU-R BS.1770), on a few bars of ordinary piano playing.
+static double loudness(AudioPluginInstance& synth,Voicer& voicer,const felt::Sound& sound) {
+    std::vector<std::pair<int64,MidiMessage>> events;
+    const auto at=[&](double time,const MidiMessage& m){events.push_back({std::llround(time*48000),m});};
+    static const int chords[4][3]={{48,64,67},{45,60,64},{41,57,60},{43,59,62}};
+    for(int bar=0;bar<4;++bar) {
+        const double t=.1+bar*1.6;
+        at(t,MidiMessage::controllerEvent(1,64,0)); at(t+.12,MidiMessage::controllerEvent(1,64,bar==3 ? 0 : 127));
+        const float hard=.38f+.13f*float(bar);
+        for(int k=0;k<8;++k) {
+            const int key=k==0 ? chords[bar][0]-12 : chords[bar][k%3]+(k>4 ? 24 : 12);
+            at(t+k*.2,MidiMessage::noteOn(1,key,hard)); at(t+k*.2+.22,MidiMessage::noteOff(1,key));
+            if(k%4==0) for(int n=1;n<3;++n){at(t+k*.2,MidiMessage::noteOn(1,chords[bar][n],hard*.8f)); at(t+k*.2+.5,MidiMessage::noteOff(1,chords[bar][n]));}
+        }
+    }
+    std::stable_sort(events.begin(),events.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+    synth.releaseResources();
+    voicer.set(sound);
+    synth.setPlayConfigDetails(0,2,48000,256);
+    synth.prepareToPlay(48000,256);
+    AudioBuffer<float> audio(2,256); MidiBuffer midi;
+    double a[2][2]={},b[2][2]={}; std::vector<double> parts; size_t next=0;
+    for(int64 t=0;t<48000*7;t+=256) {
+        midi.clear(); audio.clear();
+        for(;next<events.size() && events[next].first<t+256;++next) midi.addEvent(events[next].second,int(events[next].first-t));
+        synth.processBlock(audio,midi);
+        double sum=0;
+        for(int c=0;c<2;++c) for(int i=0;i<256;++i) {
+            const double x=audio.getSample(c,i)+1.69065929318241*a[c][0]-.73248077421585*a[c][1];
+            const double y=1.53512485958697*x-2.69169618940638*a[c][0]+1.19839281085285*a[c][1]; a[c][1]=a[c][0]; a[c][0]=x;
+            const double u=y+1.99004745483398*b[c][0]-.99007225036621*b[c][1];
+            const double z=u-2*b[c][0]+b[c][1]; b[c][1]=b[c][0]; b[c][0]=u;
+            sum+=z*z;
+        }
+        parts.push_back(sum/256);
+    }
+    double mean=0; for(double p:parts) mean+=p/parts.size();
+    double loud=0; int n=0;
+    for(double p:parts) if(p>mean*.1){loud+=p;++n;}
+    return 10*std::log10(loud/std::max(1,n)+1e-15);
 }
 
 int main(int argc,char** argv) {
@@ -177,7 +255,24 @@ int main(int argc,char** argv) {
     auto synth=format.createInstanceFromDescription(*types[0],48000,256,error);
     if(!synth){log.appendText(error);return 3;}
     const String mode=argc>1 ? argv[1] : "";
-    if(mode=="--render") return argc>3 ? renderFile(*synth,argv[2],argv[3]) : 1;
+    if(mode=="--render") return argc>3 ? renderFile(*synth,argv[2],argv[3],argc>4 ? argv[4] : "") : 1;
+    if(mode=="--weigh") {
+        // A hand never strikes twice alike. A fresh instrument for each sound varies every note in the same way.
+        const auto weigh=[&](const felt::Sound& sound) {
+            auto one=format.createInstanceFromDescription(*types[0],48000,256,error);
+            if(!one) return 0.;
+            Voicer voicer(*one);
+            return loudness(*one,voicer,sound);
+        };
+        const double usual=weigh({});
+        for(int i=2;i<argc;++i) {
+            felt::Sound s;
+            if(!s.parse(argv[i])) return 1;
+            s[felt::Trim]=0;
+            std::cout<<weigh(s)-usual<<std::endl;
+        }
+        return 0;
+    }
     if(mode=="--check"){
         synth->setPlayConfigDetails(0,2,48000,256);
         synth->prepareToPlay(48000,256);
@@ -202,6 +297,7 @@ int main(int argc,char** argv) {
         return dry.first>.01f && dry.second<.001f && held.second>dry.second*4 ? 0:4;
     }
     Player player(*synth);
+    Voicer voicer(*synth);
     AudioDeviceManager devices;
     Capture capture;
     if(mode=="--capture"){
@@ -231,11 +327,17 @@ int main(int argc,char** argv) {
     //   E 1.5 144 60 80   playback event: seconds, MIDI status, two data bytes
     //   K 2.75        forget the playback events from this time on. What sounds goes on
     //   X             stop playback
+    //   V 1 age=0.4   how the piano sounds (Sound.h). What is not named is Neutral. Notes and timing are untouched
     std::thread input([&]{
         std::string line;
         while(std::getline(std::cin,line)){
             std::istringstream words(line);
             const int first=words.peek();
+            if(first=='V') {
+                felt::Sound s;
+                if(s.parse(line.substr(1))) voicer.set(s);
+                continue;
+            }
             if(first=='E' || first=='S' || first=='C' || first=='K' || first=='X'){
                 words.get();
                 double time=0; int a,b; MidiMessage m;

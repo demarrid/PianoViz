@@ -8,7 +8,7 @@ class AFallingNoteActor;
 struct FRollNote
 {
 	double Start = 0, End = -1;
-	int32 Pitch = 60, Hand = -1, Staff = -1, Source = -1;
+	int32 Pitch = 60, Hand = -1, Staff = -1, Source = -1, Velocity = 80;
 	int32 Key = -1;                          // the written note and which of its strokes, the same in every interpretation
 	TWeakObjectPtr<AFallingNoteActor> Bar;
 };
@@ -34,7 +34,7 @@ struct FPlayedPage
 };
 
 /** One time a printed note sounds. */
-struct FSheetSpan { double On = 0, Off = 0; };
+struct FSheetSpan { double On = 0, Off = 0; int32 Velocity = 80; };
 
 /** A performance with everything the picture needs. It can be made on any thread and put on in one step. */
 struct FPreparedPlayback

@@ -1,11 +1,13 @@
 // Offline checks for Engine.h. Needs only a C++17 compiler.
 //   Bench levels            loudness of every patch at mf, against the piano
-//   Bench load              worst-case cost
+//   Bench load [sound]      worst-case cost, of Neutral, of every stage, or of one sound
+//   Bench serve             renders on request without loading the bank again: "events<TAB>out.f32<TAB>sound" per line
 //   Bench render in out     event file ("seconds status d1 d2" per line) to a WAV
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <string>
 #include "Engine.h"
@@ -32,11 +34,19 @@ static void wav(const char* path, const std::vector<float>& x, int sr) {
     fwrite(s.data(), 2, s.size(), f); fclose(f);
 }
 
+struct Ev { double t; int st, a, b; };
+static std::vector<Ev> events(const std::string& path) {
+    std::vector<Ev> ev; std::ifstream in(path); std::string line;
+    while (std::getline(in, line)) { std::istringstream q(line); Ev x; if (q >> x.t >> x.st >> x.a >> x.b) ev.push_back(x); }
+    return ev;
+}
+
 int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
     const int sr = 48000;
+    _mm_setcsr(_mm_getcsr() | 0x8040);     // as the plugin does
     static felt::Engine e;
-    if (e.loadBank("Felt.bank")) std::puts("Loaded acoustic bank");
+    if (e.loadBank("Felt.bank")) { std::puts("Loaded acoustic bank"); std::fflush(stdout); }
     std::vector<float> l(256), r(256);
     if (mode == "levels") {
         double ref = 0; bool bad = false;
@@ -63,23 +73,65 @@ int main(int argc, char** argv) {
         return bad ? 1 : 0;
     }
     if (mode == "load") {
-        e.prepare(sr); e.control(0, 64, 127);
+        struct Case { const char* name; std::string sound; };
+        std::vector<Case> cases{{"Neutral", "1"}, {"strings apart", "1 strings=1 drift=1 uneven=1"}, {"lid and position", "1 lid=0 distance=12"}, {"another room", "1 room=1"}, {"recorder", "1 era=1"},
+            {"everything", "1 age=1 lid=0.2 room=0.9 distance=20 era=1 bass=-3 air=-3"}, {"everything, moving", "*"}};
+        if (argc > 2) cases = {{argv[2], argv[2]}};
+        for (const bool band : {false, true}) for (const auto& what : cases) {
+        felt::Sound sound; const bool moving = what.sound == "*";
+        sound.parse(moving ? "1 age=1 room=1 era=1" : what.sound);
+        e.prepare(sr); e.sound(sound); e.control(0, 64, 127);
         for (int k = 21; k < 109; ++k) e.noteOn(0, k, 110);
-        for (int c = 1; c < 7; ++c) { e.program(c, 48); e.control(c, 104, 16); for (int k = 0; k < 4; ++k) e.noteOn(c, 48 + k * 4, 80); }
-        auto t = std::chrono::steady_clock::now(); double worst = 0;
+        if (band) for (int c = 1; c < 7; ++c) { e.program(c, 48); e.control(c, 104, 16); for (int k = 0; k < 4; ++k) e.noteOn(c, 48 + k * 4, 80); }
+        auto t = std::chrono::steady_clock::now(); std::vector<double> took;
         for (int i = 0; i < 400; ++i) {
             auto a = std::chrono::steady_clock::now();
+            if (moving) { const float x = .5f + .5f * std::sin(i * .09f); sound.set(felt::RoomMain, x); sound.set(felt::Distance, 1 + 25 * x); sound.set(felt::Lid, x); sound.set(felt::Age, x); sound.set(felt::Era, x); e.sound(sound); }
             e.render(l.data(), r.data(), 256);
-            worst = std::max(worst, std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
+            took.push_back(std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count());
         }
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count();
-        printf("88 pedalled keys + 24 notes of 16 strings: %.1f%% of real time, worst block %.2f ms of 5.33\n", 100 * s / (400 * 256.0 / sr), worst * 1000);
+        std::sort(took.begin(), took.end());
+        printf("%-34s %-20s %5.1f%% of real time, 99 of 100 blocks within %.2f ms, worst %.2f of 5.33\n", band ? "88 keys + 24 notes of 16 strings" : "88 pedalled keys", what.name, 100 * s / (400 * 256.0 / sr), took[took.size() * 99 / 100] * 1000, took.back() * 1000);
+        }
+        return 0;
+    }
+    if (mode == "serve") {
+        // Blocks of 256 and the seed of a fresh plugin, so this is what PianoHost renders.
+        std::string line, last; std::vector<Ev> ev;
+        while (std::getline(std::cin, line) && line != "quit") {
+            std::istringstream q(line); std::string from, to, text;
+            std::getline(q, from, '\t'); std::getline(q, to, '\t'); std::getline(q, text);
+            if (from != last) { ev = events(from); last = from; }
+            felt::Sound s;
+            // "~lid 0 1" moves one control there and back while the notes sound, as a hand on a slider would.
+            int knob = -1; float from_ = 0, to_ = 0;
+            if (!text.empty() && text[0] == '~') { std::istringstream z(text.substr(1)); std::string name; z >> name >> from_ >> to_; knob = felt::Sound::find(name); text = "1"; if (knob >= 0) text += " " + name + "=" + std::to_string(from_); }
+            if (ev.empty() || !s.parse(text)) { std::puts("bad"); std::fflush(stdout); continue; }
+            e.prepare(sr); e.seed(0x9e3779b9u); e.sound(s);
+            std::vector<float> out; out.reserve(size_t((ev.back().t + 4) * sr * 2) + 1024);
+            size_t k = 0; int held = 0, all = 0;
+            for (int64_t at = 0; at < std::llround(ev.back().t * sr) + 4 * sr; at += 256) {
+                int pos = 0;
+                if (knob >= 0 && at % 1024 == 0) { s.set(knob, from_ + (to_ - from_) * (.5f - .5f * std::cos(6.2832f * std::max(0.f, float(at) / sr - 1) / 3.1f))); e.sound(s); }
+                for (; k < ev.size() && std::llround(ev[k].t * sr) < at + 256; ++k) {
+                    const int when = int(std::max<int64_t>(0, std::llround(ev[k].t * sr) - at));
+                    if (when > pos) { e.render(l.data() + pos, r.data() + pos, when - pos); pos = when; }
+                    send(e, ev[k].st, ev[k].a, ev[k].b);
+                }
+                e.render(l.data() + pos, r.data() + pos, 256 - pos);
+                held += e.limiting() < .999f; ++all;
+                for (int i = 0; i < 256; ++i) { out.push_back(l[i]); out.push_back(r[i]); }
+            }
+            FILE* f = fopen(to.c_str(), "wb");
+            if (!f) { std::puts("bad"); std::fflush(stdout); continue; }
+            fwrite(out.data(), 4, out.size(), f); fclose(f);
+            printf("done %.4f\n", double(held) / all); std::fflush(stdout);
+        }
         return 0;
     }
     if (mode == "render" && argc > 3) {
-        struct Ev { double t; int st, a, b; };
-        std::vector<Ev> ev; std::ifstream in(argv[2]); std::string line;
-        while (std::getline(in, line)) { std::istringstream q(line); Ev x; if (q >> x.t >> x.st >> x.a >> x.b) ev.push_back(x); }
+        const auto ev = events(argv[2]);
         if (ev.empty()) return 2;
         const double limit = argc > 4 ? atof(argv[4]) : 1e9;
         const double end = std::min(limit, ev.back().t + 4);

@@ -1,0 +1,10 @@
+{
+ "name": "Pollini, Étude Op. 10 No. 4",
+ "note": "37% closer than Neutral. The lid is a guess",
+ "recording": "op10no4pollini",
+ "order": 101,
+ "guessed": "the lid",
+ "recording_loudness": -16.88,
+ "felt_loudness": -16.26,
+ "sound": "1 hammers=0.409 singing=-0.199 dampers=0.286 strings=0.0485 brightness=0.59 lid=0.741 size=-0.423 level=2.96 tone=0.00501 warmth=0.441 distance=6.76 spacing=0.177 width=-0.192 bass=-12.7 air=9 noise=0.407 drive=0.17 levelling=0.151 a4=442.4 length=-0.031 drift=0.119 trim=-0.09"
+}

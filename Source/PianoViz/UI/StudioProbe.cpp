@@ -94,6 +94,50 @@ void UMainMenuWidget::ProbeControls()
 	});
 }
 
+void UMainMenuWidget::ProbeSounds()
+{
+	auto* NM = GetNoteManager();
+	if (!NM) return;
+	auto& S = NM->Sounds;
+	const auto Say = [](const TCHAR* What, bool bGood) { UE_LOG(LogTemp, Display, TEXT("Sound %s check %s"), What, bGood ? TEXT("passed") : TEXT("failed")); };
+	const int32 Lid = 11;
+	if (!FParse::Param(FCommandLine::Get(), TEXT("ProbeSaveStudio")))
+	{
+		const auto* Mine = S.Find(TEXT("mine:Night lid"));
+		const auto* Own = S.Book.Pieces.Find(TEXT("a piece"));
+		Say(TEXT("restart"), S.Book.Everywhere.Id == TEXT("mine:Night lid") && Mine && Mine->Text.Contains(TEXT("lid=0.25")) && Own && Own->Id == TEXT("church") && S.Book.bFollowRoom && S.List().Num() > 2);
+		return;
+	}
+	S.Place(FString(), 0);
+	Say(TEXT("open"), S.IsOpen() && S.Tell().IsEmpty());
+	S.Choose(TEXT("church"));
+	Say(TEXT("choice"), !S.IsOpen() && S.Tell().Contains(TEXT("room=1")) && S.Tell().IsEmpty());
+	S.Blend(TEXT("neutral"), .5f);
+	Say(TEXT("blend"), S.Tell().Contains(TEXT("room=0.75")));
+	S.Blend(FString(), 0);
+	S.bNeutral = true;
+	Say(TEXT("neutral"), S.Tell() == TEXT("V 1\n") && !S.IsOpen());
+	S.Set(Lid, .25f);
+	Say(TEXT("control"), !S.bNeutral && FMath::IsNearlyEqual(S.Get(Lid), .25f) && S.Tell().Contains(TEXT("lid=0.25")));
+	Say(TEXT("save"), S.SaveAs(TEXT("Evening lid")) && S.Current().Id == TEXT("mine:Evening lid") && S.Rename(TEXT("mine:Evening lid"), TEXT("Night lid")) && S.Current().Id == TEXT("mine:Night lid"));
+	S.Place(TEXT("a piece"), 0);
+	S.bPieceOnly = true;
+	S.Choose(TEXT("church"));
+	S.Book.bFollowRoom = true;
+	S.Place(TEXT("another piece"), 2);
+	S.bPieceOnly = false;
+	const FString Room = S.Tell();
+	S.Place(TEXT("a piece"), 2);
+	Say(TEXT("order"), !Room.Contains(TEXT("lid=0.25")) && S.Tell().Contains(TEXT("room=1")));
+	S.Place(TEXT("another piece"), 0);
+	Say(TEXT("default"), S.Tell().Contains(TEXT("lid=0.25")));
+	S.SaveAs(TEXT("Doomed"));
+	S.Remove(TEXT("mine:Doomed"));
+	Say(TEXT("delete"), !S.Find(TEXT("mine:Doomed")) && S.Tell().IsEmpty());
+	S.Choose(TEXT("mine:Night lid"));
+	Say(TEXT("file"), S.Save());
+}
+
 // What the game draws, line by line, for comparison with the page it was read from.
 void UMainMenuWidget::ProbeSheet(const FString& Folder)
 {

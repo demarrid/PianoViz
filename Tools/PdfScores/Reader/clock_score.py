@@ -9,7 +9,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from fractions import Fraction
 from pathlib import Path
 import numpy as np
-import clock, clockread, evidence, words
+import clock, clockread, evidence, jumps, words
 import marks as signs
 from read_score import tag
 
@@ -163,9 +163,15 @@ class Writer:
             tag(t, 'octave-shift', type=value, number=str(number), size='8')
         elif kind == 'fermata':
             tag(t, 'symbol', 'fermataAbove' if above else 'fermataBelow', **more)
-        elif kind in ('segno', 'coda'):
+        elif kind == 'segno':
             tag(t, kind, **more)
+        elif kind == 'way':
+            text, slant, heavy, size, shift, _, _ = value
+            tag(t, 'words', text, **more, **{'relative-x': str(round(10*shift, 1)), 'font-style': 'italic' if slant else 'normal',
+                                             'font-weight': 'bold' if heavy else 'normal', 'font-size': str(round(5*size, 1))})
         tag(d, 'staff', staff+1)
+        if kind == 'segno' and value == 'begin':
+            tag(d, 'sound', segno='segno')
 
     def clef(self, at, staff, name):
         self.move(at)
@@ -354,7 +360,8 @@ def document(L, info, out, pngs=None, looks=None):
     where = [(page, sy, j) for page in info['pages'] for sy in page.systems for j in range(len(sy.bars)-1)]
     info = dict(info, events=[[*ev, *silences(*at, ev, l)] for at, ev, l in zip(where, info['events'], L)])
     lines = words.recognize(pngs, info['pages'], lambda p: clockread.WORDS/clockread.cached(p).relative_to(clockread.CACHE).with_suffix('.json'), signs.ink_of) if pngs else None
-    P = signs.collect(info, L, value_of, pngs, lines=lines, looks=looks)
+    short = jumps.recognize(pngs, info['pages'], lambda p: clockread.ENDS/clockread.cached(p).relative_to(clockread.CACHE).with_suffix('.json'), signs.ink_of) if pngs else None
+    P = signs.collect(info, L, value_of, pngs, lines=lines, looks=looks, short=short)
     numbered(P)
     n, meter = 0, None
     sure, kinds = [], []
@@ -368,6 +375,11 @@ def document(L, info, out, pngs=None, looks=None):
         part = tag(root, 'part', id='P1')
         bottom = 0
         start = n
+        ways = {}                                        # of the bar at whose end they stand, wherever their letters begin
+        for B in drawn.bars.values():
+            for d in B.directions:
+                if d[2] == 'way':
+                    ways.setdefault(d[3][6], set()).add(d[3][5])
         for i, sy in enumerate(page.systems):
             sp = sy.staves[0].space
             by = {}
@@ -397,6 +409,8 @@ def document(L, info, out, pngs=None, looks=None):
                 tag(t, 'beat-type', unit)
                 tag(a, 'staves', len(sy.staves))
                 bar(m, by.get(n, []), L[n], marks, ends, B)
+                for way in sorted(ways.get(n, ())):
+                    tag(m, 'sound', **{way: 'segno' if way == 'dalsegno' else 'yes'})
                 edge(m, 'right', B, before)
                 before = B
                 sure.append(dict(bar=n+1, page=number, system=i+1, length=L[n], events=len(info['events'][n]), cost=round(float(info['cost'][n]), 2),

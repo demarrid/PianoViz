@@ -136,8 +136,13 @@ def speed(text):
 
 
 def metronome(text):
-    """The number after an equals sign. Text recognition reads the note as noise and a closing bracket as a 1."""
-    m = re.search(r'[\[\(].{0,6}?[=\-:]?\s*(\d{2,4})(?:\s*[-–]\s*(\d{2,4}))?\s*[\]\)]?\s*$', text) or \
+    """The number after an equals sign. Text recognition reads the note as noise and a closing bracket as a 1.
+
+    Where the sign itself is lost, only a word for a tempo beside it makes a number a speed. Page numbers such as "72 (104)" and
+    fingerings such as "3 [5]" look just the same."""
+    if not re.search(r'=|\b[Jj]\s*-', text) and not speed(text):
+        return None
+    m = re.search(r'[\[\(].{0,6}?[=\-:]?\s*(\d{2,4})(?:\s*[-–]\s*(\d{2,4}))?\s*\.?\s*[\]\)]?\s*$', text) or \
         re.search(r'(?:=|[Jj]\s*[-=])\s*(\d{2,4})(?:\s*[-–]\s*(\d{2,4}))?', text) or \
         re.search(r'[A-Za-z]\s+(\d{2,3})(?:\s*[-–]\s*(\d{2,4}))\s*$', text) or re.search(r'^[A-Z][a-z]+\s+(\d{2,3})\s+1$', text)
     if not m:
@@ -150,6 +155,23 @@ def metronome(text):
             values.append(int(v))
     values = [v for v in values if 30 <= v <= 220]
     return sum(values)/len(values) if values else None
+
+
+def equals(gray, word, scale):
+    """The equals sign standing right before a number, from its ink, as a word of its own. Text recognition often leaves it out."""
+    import cv2
+    x0, y0, h = word[1]/scale, word[2]/scale, word[4]/scale
+    left = max(0, int(x0-1.3*h))
+    crop = gray[max(0, int(y0)):int(y0+h), left:int(x0+.1*h)]
+    if crop.size == 0:
+        return None
+    n, _, st, _ = cv2.connectedComponentsWithStats((crop < 140).astype(np.uint8), connectivity=8)
+    bars = [st[i] for i in range(1, n) if .3*h < st[i][2] < .95*h and st[i][3] < .2*h and st[i][2] > 3*st[i][3]]
+    for a in bars:
+        for b in bars:
+            if .08*h < b[1]-a[1] < .45*h and abs(a[0]-b[0]) < .1*h and abs(a[2]-b[2]) < .12*h:
+                return ('=', (left+a[0])*scale, word[2], a[2]*scale, word[4])
+    return None
 
 
 def unit_of(gray, line, scale):
@@ -488,8 +510,21 @@ def tempos(score, lines, pngs, places):
     import cv2
     out = []
     grays = {}
-    for k, page, s, above, _ in headings(score, lines):
+
+    def ink(page):
+        if page.number not in grays:
+            g = cv2.imread(str(pngs[page.number-1]), 0)
+            grays[page.number] = (g, page.height/g.shape[0])
+        return grays[page.number]
+
+    for k, page, s, above, clear in headings(score, lines):
         space = s['space']
+        # A number alone is a page, a bar or a finger, unless an equals sign stands before it.
+        for l in lines[page.number-1]:
+            if l not in above and re.fullmatch(r'\W{0,3}\d{2,3}', l.text.strip()) and s['top']+(3-min(clear, 16))*space < l.bottom < s['top']+3.5*space and page.height:
+                sign = equals(ink(page)[0], l.words[-1], ink(page)[1])
+                if sign:
+                    above.append(Line([sign, l.words[-1]], l.page, 1))
         inside = [l for l in lines[page.number-1] if s['top']+3*space <= (l.top+l.bottom)/2 <= s['bottom']+2*space]
         for l in above+inside:
             text = l.text.strip()
@@ -512,11 +547,7 @@ def tempos(score, lines, pngs, places):
                 out.append({**row, 'k': 'back', 'first': int(bool(re.search(r'tempo (i|1|l|primo)\b', low)))})
             elif top and (bpm or word) and not ramp:
                 if bpm:
-                    if page.number not in grays:
-                        g = cv2.imread(str(pngs[page.number-1]), 0)
-                        grays[page.number] = (g, page.height/g.shape[0])
-                    unit = unit_of(grays[page.number][0], l, grays[page.number][1])
-                    row['unit'] = unit
+                    row['unit'] = unit_of(ink(page)[0], l, ink(page)[1])
                 if shift and not bpm:
                     out.append({**row, 'k': 'shift', 'v': shift})
                 else:
@@ -557,6 +588,19 @@ def compound(meter):
     return meter[1] >= 8 and meter[0] % 3 == 0 and meter[0] > 3
 
 
+def pace(word, meter, rate, text=''):
+    """What a word alone means, in quarters a minute, with `rate` attacks a quarter in the busier hand.
+
+    Checked against the followed recordings and the printed metronome marks: 15 % off on average."""
+    if word >= 100 and re.search(r'non (tr?oppo|tanto)|ma non|\bq?uasi\b', text.lower()):
+        word *= .75
+    beat = 4/meter[1]*(3 if compound(meter) else 1)
+    q = word*beat
+    if beat > 1 and q*rate/60 > 14:                       # so many notes that the word can only mean the quarter
+        q = word
+    return float(min(q, 17*60/rate) if rate else q)       # no hand plays faster for long
+
+
 def quarters(mark, meter, rate=0.):
     """Quarter notes a minute. The ink, the word beside it and the busiest passage all have a say in the unit."""
     word = mark.get('word') or 0
@@ -568,35 +612,34 @@ def quarters(mark, meter, rate=0.):
             return ((abs(np.log(q/(word*beat))) if word else 0) + (0 if not ink or u == ink or (ink == 1. and u == 1.5) else .45)
                     + max(0, q*rate/60-15)*.2)
         return float(mark['bpm']*min((.5, 1.5, 3.) if compound(meter) else (.5, 1., 2.), key=cost))
-    return float(word*beat) if word else None
+    return pace(word, meter, rate, mark.get('text', '')) if word else None
 
 
 def busy(score, a, b):
-    """Attacks per quarter in a passage, the fastest that lasts."""
+    """Attacks per quarter of the busier hand in a passage, the fastest that lasts."""
     n = score.notes[(score.notes['bar'] >= a) & (score.notes['bar'] < b) & ~score.notes['grace']]
     if not len(n):
         return 1.
     count = Counter()
-    for bar, beat in {(int(r['bar']), round(float(r['beat']), 3)) for r in n}:
-        count[bar] += 1
-    rates = sorted(c/score.bars[k]['length'] for k, c in count.items())
+    for bar, staff, beat in {(int(r['bar']), int(r['staff']) % 2, round(float(r['beat']), 3)) for r in n}:
+        count[bar, staff] += 1
+    rates = sorted(max(count[k, 0], count[k, 1])/score.bars[k]['length'] for k in {k for k, _ in count})
     return rates[int(.8*(len(rates)-1))]
 
 
 def settle(score, a, b, words, meter):
     """The tempo a piece starts in, in quarters a minute, and where it came from."""
-    first = next((m for m in words if m['k'] == 'tempo' and a <= m['bar'] <= a+1), None)
+    opening = [m for m in words if m['k'] == 'tempo' and a <= m['bar'] <= a+1]
+    first = next((m for m in opening if m.get('word')), opening[0] if opening else None)
+    if first and not first.get('bpm'):                    # the number may stand apart from its word
+        number = next((m for m in opening if m.get('bpm') and m['bar'] == first['bar']), None)
+        first = {**first, 'bpm': number['bpm'], 'unit': number.get('unit')} if number else first
     rate = busy(score, a, min(b, a+40))
     q = quarters(first, meter, rate) if first else None
-    if first and first.get('bpm') and q:
-        return q, 'metronome mark'
-    if not q:
-        q = 6.5*60/rate if rate > 5 else 96
-        return float(np.clip(q, 40, 160)), 'guess'
-    # A word alone leaves the unit open. No one plays faster than about 14 attacks a second for long.
-    while q*rate/60 > 14:
-        q /= 2 if q*rate/60 > 24 else 1.25
-    return float(q), 'word'
+    if q:
+        return q, 'metronome mark' if first.get('bpm') else 'word'
+    q = 6.5*60/rate if rate > 5 else 96
+    return float(np.clip(q, 40, 160)), 'guess'
 
 
 def sections(score, a, b, words, signs):
@@ -718,6 +761,14 @@ def make(pdf):
     words = tempos(score, lines, pngs, places)
     tell(.9, 'Finding pieces and sections')
     head, maybe = structure(score, lines, signs, words, places, pdf.stem)
+    for p in head['pieces']:
+        inner = [m for m in words if m['k'] == 'tempo' and p['bar'] <= m['bar'] < p['end']]
+        for m, end in zip(inner, [m['bar'] for m in inner[1:]]+[p['end']]):
+            m['quarters'] = quarters(m, p['meter'], busy(score, m['bar'], min(max(end, m['bar']+4), p['end'], m['bar']+40)))
+        for m in inner:                                   # a number printed beside a word says what the word means
+            number = next((o for o in inner if o.get('bpm') and o['bar'] == m['bar'] and abs(o['beat']-m['beat']) < 2), None)
+            if number and not m.get('bpm'):
+                m['quarters'] = number['quarters']
     keep = [m for m in signs if m['k'] not in ('meter', 'single')]
     data = tidy(dict(version=VERSION, release=sc.release(key), source=pdf.name, bars=len(score.bars), notes=int(len(score.notes)),
                 pages=[dict(first=p.first, systems=[[s['bars'][0], round(s['top']/max(1, p.height), 4), round(s['bottom']/max(1, p.height), 4)] for s in p.systems]) for p in score.pages],
@@ -781,7 +832,7 @@ def write_map(data, path):
                      *p['meter'], p['fifths'], p['title'], p['tempoText'], ' '.join(p['evidence']), 0])
         rows += [['part', q['kind'], q['bar'], q['end'], q['title']] for q in p['sections']]
         for m in data['words']:
-            if m['k'] == 'tempo' and p['bar'] <= m['bar'] < p['end']:
+            if m['k'] == 'tempo' and p['bar'] <= m['bar'] < p['end'] and m.get('quarters') is None:
                 m['quarters'] = quarters(m, p['meter'])
     for m in data['marks']+data['words']:
         v = m.get('quarters') if m['k'] == 'tempo' else m.get('first', 0) if m['k'] == 'back' else m.get('v', 0)

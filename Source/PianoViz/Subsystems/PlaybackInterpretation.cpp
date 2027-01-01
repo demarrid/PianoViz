@@ -218,7 +218,7 @@ void UNoteManagerSubsystem::PlaySourceBars(int32 First, int32 End, bool bRepeat)
 void UNoteManagerSubsystem::SendTone()
 {
 	// The sound of the instrument changes under the hand. It need not wait for the next beat.
-	if (!bUseML || !bIsPlayingBack || bFollowing || Look.Practice || !Study) return;
+	if (!bUseML || !bIsPlayingBack || bFollowing || bMediaSound || Look.Practice || !Study) return;
 	const int32 At = GetSourceBar(), Piece = Interpreter.bMap ? FMath::Max(0, Interpreter.Map.PieceAt(At)) : 0;
 	int32 Section = 0;
 	if (Interpreter.bMap && Piece < int32(Interpreter.Map.Pieces.size()))
@@ -232,13 +232,28 @@ void UNoteManagerSubsystem::SendTone()
 	{
 		const int32 CC = Interpretation::Knobs[k].Controller;
 		if (!CC) continue;
-		const int32 Value = Interpretation::ToneValue(k, Style.V[k]);
+		const int32 Value = Interpretation::ToneValue(k, Sounds.IsOpen() ? Style.V[k] : 0);
 		int32& Last = Tone.FindOrAdd(CC, -1);
 		if (Last == Value) continue;
 		Last = Value;
 		for (int32 Channel : Channels) Lines += FString::Printf(TEXT("E %.4f %d %d %d\n"), Now, 0xB0 | Channel, CC, Value);
 	}
 	if (!Lines.IsEmpty()) SendLine(Lines);
+}
+
+void UNoteManagerSubsystem::TellSound()
+{
+	const int32 At = GetSourceBar(), Piece = Interpreter.bMap ? FMath::Max(0, Interpreter.Map.PieceAt(At)) : 0;
+	Sounds.Place(HasPerformance() ? Interpreter.PlaceKey(FInterpreter::EScope::Piece, Piece, 0) : FString(), InRenderedScene() ? Look.Scene : bCinema ? Look.Room : 0);
+	Sounds.Suggest(Interpreter.Effective(FInterpreter::EScope::Piece, Piece, 0).Style);
+	const FString Line = Sounds.Tell();
+	if (!Line.IsEmpty()) SendLine(Line);
+	if (bToneOpen != Sounds.IsOpen())
+	{
+		bToneOpen = Sounds.IsOpen();
+		Tone.Reset();
+		SendTone();
+	}
 }
 
 void UNoteManagerSubsystem::FollowTo(double Seconds)

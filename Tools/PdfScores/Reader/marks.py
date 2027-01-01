@@ -6,14 +6,14 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 import cv2
 import numpy as np
-import sweep, words
+import jumps, segno, sweep, words
 from clock import Q
 
 FLAGS = {'eighth': 1, '16th': 2, '32nd': 3, '64th': 4, '128th': 5}
 ARTIC = {'artic_stacc': 'staccato', 'artic_acc': 'accent', 'artic_marc': 'strong-accent', 'artic_ten': 'tenuto',
          'artic_stacciss': 'staccatissimo'}
 RULE = dict(artic=.35, artic_x=.95, artic_y=3.6, fermata=.35, arpeg=.35, slur=.3, slur_x=2.6, slur_y=6., dynam=.35,
-            hairpin=.4, pedal=.35, ornament=.35, bar=.35, clef=.35,
+            hairpin=.4, pedal=.35, release=.1, ornament=.35, bar=.35, clef=.35,
             beam_hole=.35, beam_share=.86, beam_gap=.5, sweep=4., waves=1, vees=2.5, turns=1, words_up=9., words_down=6., tuplet=.15, tuplet_cost=2.5, slur_faint=.12, slur_cost=4.5, slur_cross=1.5, slur_dx=.75, slur_dy=.3, arc=.5, arc_faint=.9, blank=.2, blank_tall=.32, stub=1)
 
 
@@ -82,6 +82,8 @@ def shapes_of(mask, page, what):
     sp = float(np.median([s.space for s in staves]))
     if what == 'blank':
         return blanks(mask, page, sp)
+    if what == 'segno':
+        return segno.find(mask, page)
     return sweep.arcs(mask, staves, sp, RULE['sweep']) if what == 'arcs' else getattr(sweep, what)(mask, staves, sp)
 
 
@@ -112,7 +114,7 @@ def look(png, page):
     if not page.systems:
         return None
     mask = ink_of(png, page)
-    return np.packbits(mask > 0), mask.shape, {k: shapes_of(mask, page, k) for k in ('arcs', 'waves', 'vees', 'turns', 'blank')}
+    return np.packbits(mask > 0), mask.shape, {k: shapes_of(mask, page, k) for k in ('arcs', 'waves', 'vees', 'turns', 'blank', 'segno')}
 
 
 def middle(d):
@@ -249,9 +251,81 @@ class Page:
 STYLES = {'barLine_double': 'light-light', 'barLine_final': 'light-heavy', 'barLine_dashed': 'dashed', 'barLine_dotted': 'dotted'}
 
 
+def strokes(mask, sy, x, reach=1.9):
+    """[(left, right, through)] of the upright strokes at a bar line, in staff spaces from it. Every one fills each staff from its
+    top line to its bottom line. through is 1 if it also runs on between the staves, as no stem does, and .5 if it is a solid block
+    with straight edges on every staff, as old plates have them."""
+    sp = sy.staves[0].space
+    a, b = int(max(0, x-reach*sp)), int(min(mask.shape[1], x+reach*sp))
+    if b-a < 4:
+        return []
+    xs = np.arange(a, b)
+    best = None
+    middle_ = (sy.staves[0].y(x, 4)+sy.staves[-1].y(x, -4))/2
+    for lean in (0, -.012, .012, -.024, .024):                   # a scan is seldom quite straight
+        def cover(top, low):
+            n = max(6, int((low-top)*.92))
+            ys = top+(low-top)*np.linspace(.04, .96, n)
+            at = np.clip(np.round(xs+(ys[:, None]-middle_)*lean).astype(int), 0, mask.shape[1]-1)
+            return (mask[np.clip(ys.astype(int), 0, mask.shape[0]-1)[:, None], at] > 0).mean(0)
+        full = np.min([cover(s.y(x, 4), s.y(x, -4)) for s in sy.staves], 0)
+        score = float(np.sort(full)[-3:].mean())
+        if best is None or score > best[0]+.02:
+            gap = np.min([cover(u.y(x, -4), v.y(x, 4)) for u, v in zip(sy.staves, sy.staves[1:])], 0) if len(sy.staves) > 1 else full
+            most = np.max([cover(s.y(x, 4), s.y(x, -4)) for s in sy.staves], 0)
+            best = score, full, gap, most
+    _, full, gap, most = best
+    on = np.r_[False, full > .84, False]
+    starts, ends = np.nonzero(on[1:] & ~on[:-1])[0], np.nonzero(~on[1:] & on[:-1])[0]
+    def block(p, q):
+        inner, k = full[p+1:q-1] if q-p > 4 else full[p:q], max(1, round(.13*sp))
+        beside = [most[v] for v in (p-1-k, q+k) if 0 <= v < len(most)]
+        return float(np.mean(inner)) > BLOCK[0] and len(beside) == 2 and max(beside) < BLOCK[1]
+    return [((xs[p]-x)/sp, (xs[q-1]+1-x)/sp, 1. if np.median(gap[p:q]) > .8 else .5 if block(p, q) else 0.) for p, q in zip(starts, ends)]
+
+
+THICK = .3, 1.75                                                # width of a heavy stroke in staff spaces, and against an ordinary one
+BLOCK = .88, .6                                                 # a solid stroke on one staff: how full inside, how empty beside it
+
+
+def drawn_style(seen, plain):
+    """The style of a bar line from its strokes, or '' where they do not tell. plain is the width of an ordinary one here."""
+    thick = [b-a >= max(THICK[0], THICK[1]*plain) for a, b, _ in seen]
+    keep = [(q, t) for q, t in zip(seen, thick) if t or q[2] == 1]
+    chain = []                                                   # neighbours, at the bar line itself
+    for q, t in keep:
+        if chain and q[0]-chain[-1][0][1] > .95:
+            if chain[-1][0][1] > -.2:
+                break
+            chain = []
+        chain.append((q, t))
+    if len(chain) != 2 or chain[0][0][0] > .9 or chain[1][0][1] < -.9:
+        return ''
+    if chain[0][1] and chain[1][1] and not any(q[2] == 1 for q, _ in chain) and not all(q[2] for q, _ in chain):
+        return ''                                                # figures of a time signature are as thick
+    if chain[0][1] and not chain[1][1]:
+        return ''                                                # only a repeat opens like that, and it has its dots
+    return 'heavy-heavy' if chain[0][1] else 'light-heavy' if chain[1][1] else 'light-light'
+
+
+def not_wavy(seen, sy, x, dets, sure):
+    """The strokes at a bar line without the wavy lines of arpeggios, which run through both staves as well."""
+    sp = sy.staves[0].space
+    waves = [d['xyxy'] for d in dets if d['cls'] == 'arpeg' and d['conf'] >= sure and d['xyxy'][1] < sy.staves[-1].y(x, -4) and d['xyxy'][3] > sy.staves[0].y(x, 4)]
+    return [q for q in seen if not any(l-.1*sp < x+(q[0]+q[1])/2*sp < r+.1*sp for l, _, r, _ in waves)]
+
+
 def bar_lines(P, rule):
     """Repeat dots and styles, weighed over all staves of the line."""
+    inks, plain = {}, .15
+    if P.mask is not None:
+        inks = {(i, k): not_wavy(strokes(P.mask, sy, x), sy, x, P.page.dets, rule['arpeg']) for i, sy in enumerate(P.page.systems) for k, x in enumerate(sy.bars) if k}
+        single = [q[0][1]-q[0][0] for q in inks.values() if len(q) == 1]
+        plain = min(.2, float(np.median(single))) if len(single) > 1 else .15
     for i, sy in enumerate(P.page.systems):
+        for k in range(1, len(sy.bars)):
+            if (i, k) in inks:
+                P.bars[P.number[i, k-1]].style = drawn_style(inks[i, k], plain)
         sp = sy.staves[0].space
         found = defaultdict(list)
         for d in P.page.dets:
@@ -349,7 +423,7 @@ def rule_line(mask, x0, x1, y, sp):
     return ends[0][0], ends[1][0], (ends[0][1]+ends[1][1])/2
 
 
-def endings(P, rule):
+def endings(P, rule, short=None):
     """Volta brackets over the top staff: a hook at a bar line, a number, a level line, now and then a closing hook."""
     dets = P.page.dets
     out = []                                                # (system, first bar, last bar, numbers or None, closed, score, open to the next line)
@@ -383,6 +457,10 @@ def endings(P, rule):
             k = min(range(j+1, len(edges)), key=lambda k: abs(edges[k]-end))
             miss = abs(edges[k]-end)/sp
             numbers = tuple(int(c) for c in word['cls'][7:].split('_') if c.isdigit()) if word else ()
+            if short and (word is None or word['conf'] < .8):       # its printed number, where the detector is not certain
+                for a, b, up, _ in short.get((i, j), ()):
+                    if max(a, b) > .8 and -1.5 < up-(s.y(x, 4)-d['xyxy'][3])/sp < 2.5:
+                        numbers = (1,) if a > b else (2,)
             score = .8*d['conf'] + (1.*word['conf'] if word else 0) + (.7*close['conf'] if close is not None and miss < 2.5 else 0) + (.5 if line else 0) - .25*off
             out.append([i, j, k-1, numbers, close is not None and miss < 2.5, score, end > edges[-1]-1.5*sp and close is None, x])
         # one bracket per place
@@ -407,6 +485,63 @@ def endings(P, rule):
         P.bars[first].ending.append((numbers, 'start'))
         P.bars[last].ending.append((numbers, 'stop' if closed else 'discontinue'))
         before = first, last, numbers
+
+
+def volta_numbers(P, short):
+    """{(line, bar): [(share of a 1, share of a 2, how high it stands, its height)]} of what may be the number of an ending."""
+    out = {}
+    for said, box, i, what, q in short:
+        k = jumps.place(P.page, i, box, what) if what == 'begin' else None
+        if k is not None:
+            s = P.page.systems[i].staves[0]
+            up, tall = (s.y((box[0]+box[2])/2, 4)-box[3])/s.space, (box[3]-box[1])/s.space
+            heard = {jumps.number(t) for t in said}
+            out.setdefault((i, k), []).append((*(max(q[3+n], .6 if n in heard and q[3+n] > .02 else 0) for n in (1, 2)), up, tall))
+    return out
+
+
+def numbered_endings(P, numbers):
+    """First and second endings that old editions mark with their numbers alone. A 1 stands over the bars before a repeat sign, a 2
+    over the bar behind it, both alike and at one height, so that each speaks for the other. A bracket already read is one of the two."""
+    out = []
+    for i, sy in enumerate(P.page.systems):
+        for e in range(1, len(sy.bars)):
+            n = P.number[i, e-1]
+            behind = (i, e) if e < len(sy.bars)-1 else (i+1, 0)
+            if not P.bars[n].repeat_end or behind not in P.number:
+                continue
+            after = P.bars[P.number[behind]].ending
+            for k in range(e-2, max(-1, e-6), -1):               # a first ending lasts until its repeat sign
+                B = P.bars[P.number[i, k]]
+                if B.repeat_end or P.bars[P.number[i, k+1]].ending or P.bars[P.number[i, k+1]].repeat_start:
+                    break
+                if B.ending and B.ending[-1][0] == (1,) and B.ending[-1][1] != 'start':
+                    P.bars[n].ending.append(B.ending.pop())
+                    break
+            closes = [q for k in range(max(0, e-5), e) for q in P.bars[P.number[i, k]].ending]
+            first_read = any(q == ((1,), 'start') for q in closes) and P.bars[n].ending and P.bars[n].ending[-1][1] != 'start'
+            second_read = ((2,), 'start') in after
+            if first_read and second_read or closes and not first_read or after and not second_read:
+                continue
+            best = None                                          # (certainty, first bar)
+            for first in range(e-1, max(-1, e-5), -1):
+                if first < e-1 and (P.bars[P.number[i, first]].repeat_end or P.bars[P.number[i, first+1]].repeat_start):
+                    break
+                ones = [(1., 0, None, None)] if first_read else numbers.get((i, first), ())
+                twos = [(0, 1., None, None)] if second_read else numbers.get(behind, ())
+                for a, _, up, tall in ones:
+                    for _, b, up2, tall2 in twos:
+                        alike = up is None or up2 is None or abs(up-up2) < 1.4 and abs(tall-tall2) < .4 or min(a, b) > .8 and abs(up-up2) < 2.5
+                        if alike and min(a, b) > .01 and a+b > (1.2 if up is None or up2 is None else .9) and (best is None or a+b > best[0]+.2):
+                            best = a+b, first
+            if best is not None:
+                out.append((None if first_read else P.number[i, best[1]], n, None if second_read else P.number[behind]))
+    for a, z, b in out:
+        if a is not None:
+            P.bars[a].ending.append(((1,), 'start'))
+            P.bars[z].ending.append(((1,), 'stop'))
+        if b is not None:
+            P.bars[b].ending += [((2,), 'start'), ((2,), 'discontinue')]
 
 
 def word_doubt(numbers, before):
@@ -1092,6 +1227,17 @@ def directions(P, rule):
         wide = (d['xyxy'][2]-d['xyxy'][0])/s.space
         n, on = P.moment(i, d['xyxy'][0]+.8*s.space if wide > 2.2 else x, 2.2)
         P.bars[n].directions.append((on, row, 'pedal', 'start' if wide > 2.2 else 'stop', False, (s.y(x, 4)-y)/s.space))
+    # In some old editions the pedal is lifted at a ring with a cross, which the detector takes for a coda.
+    pressed = any(d[2] == 'pedal' and d[3] == 'start' for B in P.bars.values() for d in B.directions)
+    for d in unique(P, lambda c: c == 'repeatMark_coda', rule['release'], .3) if pressed else ():
+        x, y = middle(d)
+        at = P.system_of(x, y, 20)
+        if at is None or at[1] == 0 and page.systems[at[0]].staves[0].pos(x, y) > 0:
+            continue
+        i, row = at
+        s = page.systems[i].staves[row]
+        n, on = P.moment(i, x, 2.2)
+        P.bars[n].directions.append((on, row, 'pedal', 'stop', False, (s.y(x, 4)-y)/s.space))
     for q in page.lines:
         i, row, l, r, o = q[:5]
         s = page.systems[i].staves[row]
@@ -1104,7 +1250,86 @@ def directions(P, rule):
         P.bars[z.bar].directions.append((min(end, round(P.L[z.bar]*Q)), row, 'octave-shift', 'stop', o > 0, 0.))
 
 
-def wording(P, lines, rule):
+def lettering(P, box, text, i, s, above, kind, more=()):
+    """Sets printed letters again where they stood, in their size and style."""
+    l, t, r, b = box
+    sp, x = s.space, (l+r)/2
+    n, on = P.moment(i, l+.6*sp, 3.)
+    col = min(P.column(i, n-P.number[i, 0]), key=lambda c: abs(c[1]-on), default=(l, 0))
+    shift = float(np.clip((l-col[0])/sp, -14, 14))
+    letters = ''.join(c for c in text if c.isalpha())
+    tall = any(c.isupper() or c in 'bdfhklt' for c in letters)
+    deep = any(c in 'gjpqy' for c in letters)
+    size = (b-t)/sp/({(True, False): .7, (True, True): .92, (False, True): .72, (False, False): .5}[tall, deep])
+    slant, heavy = words.style(P.mask, (l, t, r, b)) if P.mask is not None else (not above, above)
+    base = (b-t)*(.24 if deep else 0)
+    P.bars[n].directions.append((on, s.row, kind, (text, slant, heavy, float(np.clip(size, 1.5, 4.5)), shift, *more), above, (s.y(x, 4)-(b-base))/sp))
+    return n
+
+
+def unsaid(P, box):
+    """Takes back the dynamics that were read from the ink of a word."""
+    for d in P.page.dets:
+        x, y = middle(d)
+        at = P.system_of(x, y, 20) if d['cls'].startswith('dynam_') and box[0] < x < box[2] and box[1] < y < box[3] else None
+        if at is not None:
+            s = P.page.systems[at[0]].staves[at[1]]
+            n, height = P.moment(at[0], x, 3.)[0], (s.y(x, 4)-y)/s.space
+            P.bars[n].directions[:] = [q for q in P.bars[n].directions if not (q[2] == 'dynamics' and q[1] == at[1] and q[3] == d['cls'][6:] and abs(q[5]-height) < .01)]
+
+
+def ways(P, short, rule):
+    """Fine, D.C. and D.S. at the end of a bar, and the segno over the beginning of one. Returns the places of the words."""
+    page, taken = P.page, []
+    def stops(i, k):
+        B = P.bars[P.number[i, k-1]]
+        return bool(B.repeat_end or B.style)
+    for told, box, i, k in jumps.phrases(short, page, stops):
+        sy, x, y = page.systems[i], (box[0]+box[2])/2, (box[1]+box[3])/2
+        s = min(sy.staves, key=lambda s: min(abs(s.y(float(np.clip(x, s.x0, s.x1)), p)-y) for p in (4, -4)))
+        n = P.number[i, k-1]
+        if any(d[2] == 'way' and d[3][5] == told[0] for d in P.bars[n].directions):
+            taken.append(box)
+            continue
+        above = y < s.y(float(np.clip(x, s.x0, s.x1)), 0)
+        unsaid(P, box)
+        lettering(P, box, jumps.spelled(*told), i, s, above, 'way', (told[0], n))
+        taken.append(box)
+    signs = []
+    for d in page.dets:
+        if d['cls'] == 'repeatMark_segno' and d['conf'] > .2:
+            x, y = middle(d)
+            for i, sy in enumerate(page.systems):
+                s = sy.staves[0]
+                up = (s.y(float(np.clip(x, s.x0, s.x1)), 4)-y)/s.space
+                j = min(range(len(sy.bars)), key=lambda j: abs(sy.bars[j]-x))
+                if 0 < up < 9 and (abs(sy.bars[j]-x) < 3*s.space or j == 0):
+                    signs.append((d['xyxy'], i, j, float(d['conf']), 'seen'))
+    for box, i, j, sure in P.seen('segno') if P.mask is not None else ():
+        s = page.systems[i].staves[0]
+        x, y = (box[0]+box[2])/2, (box[1]+box[3])/2
+        if y < s.y(float(np.clip(box[0], s.x0, s.x1)), 4):
+            signs.append((box, i, j, sure, 'like'))
+        elif sure > .95 and not any(d['cls'].startswith('keyboardPedal') and d['conf'] > .05 and abs(middle(d)[0]-x) < 1.5*s.space and abs(middle(d)[1]-y) < 1.5*s.space for d in page.dets):
+            signs.append((box, i, j, sure, 'below'))             # not the star that lifts the pedal
+    done = set()
+    for box, i, j, sure, how in sorted(signs, key=lambda q: -q[3]):
+        x, y = (box[0]+box[2])/2, (box[1]+box[3])/2
+        sy = page.systems[i]
+        near = lambda s: min(abs(s.y(float(np.clip(x, s.x0, s.x1)), p)-y) for p in (4, -4))
+        s = sy.staves[0] if how != 'below' else min(sy.staves, key=near)
+        above = y < s.y(float(np.clip(x, s.x0, s.x1)), 0)
+        other = any(q[4] != how and q[1:3] == (i, j) for q in signs)
+        if (i, j, s.row, above) in done or not (sure > (.35 if how == 'seen' else .98) or other):
+            continue
+        done.add((i, j, s.row, above))
+        last = j == len(sy.bars)-1
+        n = P.number[i, j-1 if last else j]
+        P.bars[n].directions.append((round(P.L[n]*Q) if last else 0, s.row, 'segno', 'end' if last else 'begin', above, (s.y(x, 4)-y)/s.space))
+    return taken
+
+
+def wording(P, lines, rule, taken=()):
     """Printed words with their place, size and style, and Ped. where the detector passed over it."""
     page = P.page
     sp = float(np.median([s.space for sy in page.systems for s in sy.staves]))
@@ -1134,21 +1359,14 @@ def wording(P, lines, rule):
         if best is None or not .7*sp < b-t < 3.6*sp:
             continue
         _, i, s, above = best
-        n, on = P.moment(i, l+.6*sp, 3.)
-        col = min(P.column(i, n-P.number[i, 0]), key=lambda c: abs(c[1]-on), default=(l, 0))
-        shift = float(np.clip((l-col[0])/sp, -14, 14))
-        letters = ''.join(c for c in text if c.isalpha())
-        tall = any(c.isupper() or c in 'bdfhklt' for c in letters)
-        deep = any(c in 'gjpqy' for c in letters)
-        size = (b-t)/sp/({(True, False): .7, (True, True): .92, (False, True): .72, (False, False): .5}[tall, deep])
-        slant, heavy = words.style(P.mask, (l, t, r, b)) if P.mask is not None else (not above, above)
-        base = (b-t)*(.24 if deep else 0)
-        P.bars[n].directions.append((on, s.row, 'words', (text, slant, heavy, float(np.clip(size, 1.5, 4.5)), shift), above, (s.y(x, 4)-(b-base))/s.space))
+        if any(min(r, q[2]) > max(l, q[0]) and min(b, q[3]) > max(t, q[1]) for q in taken):
+            continue                                             # set as a sign that leads somewhere
+        lettering(P, (l, t, r, b), text, i, s, above, 'words')
 
 
 # --- All of it ----------------------------------------------------------------------------------------------------------
 
-def collect(info, L, value, pngs=None, rule=None, lines=None, looks=None):
+def collect(info, L, value, pngs=None, rule=None, lines=None, looks=None, short=None):
     """[Page] with every sign in place. value(chord) names the printed note value."""
     from pitch import signs
     rule = {**RULE, **(rule or {})}
@@ -1170,7 +1388,9 @@ def collect(info, L, value, pngs=None, rule=None, lines=None, looks=None):
                 for i, j, k in P.seen('blank'):
                     if (i, P.number[i, j], k) not in full:
                         P.bars[P.number[i, j]].blank.append(k)
-            endings(P, rule)
+            counts = volta_numbers(P, short[q]) if short else {}
+            endings(P, rule, counts)
+            numbered_endings(P, counts)
             clefs(P, signs(page.systems, page.dets)[0], held)
             touches(P, rule)
             fermatas(P, rule)
@@ -1183,8 +1403,9 @@ def collect(info, L, value, pngs=None, rule=None, lines=None, looks=None):
             slashes(P, value, rule)
             carried = slurs(P, info['ends'][q], taken[q], rule, number, carried)
             directions(P, rule)
+            leading = ways(P, short[q] if short else (), rule)
             if lines:
-                wording(P, lines[q], rule)
+                wording(P, lines[q], rule, leading)
         out.append(P)
     dropped(carried)
     return out

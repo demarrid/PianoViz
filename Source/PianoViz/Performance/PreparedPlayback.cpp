@@ -29,6 +29,7 @@ FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedP
 			Note.Start = Ev.TimestampSeconds;
 			Note.End = P.Duration;
 			Note.Pitch = Ev.MidiNote;
+			Note.Velocity = Ev.Velocity;
 			Note.Hand = Ev.Hand;
 			Note.Source = Ev.Source;
 			P.Lowest = FMath::Min(P.Lowest, Note.Pitch);
@@ -127,7 +128,7 @@ FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedP
 		if (Ev.Status != 0 || !Heard.IsValidIndex(Ev.Source)) continue;
 		FSheetSpan& Span = Heard[Ev.Source];
 		if (!Ev.bIsNoteOn) { Span.Off = Ev.TimestampSeconds; continue; }
-		if (Span.On < 0.) Span.On = Ev.TimestampSeconds;
+		if (Span.On < 0.) { Span.On = Ev.TimestampSeconds; Span.Velocity = Ev.Velocity; }
 		if (const int32 Visit = Score.Notes[Ev.Source].Visit; P.VisitOn.IsValidIndex(Visit)) P.VisitOn[Visit] = FMath::Min(P.VisitOn[Visit], Ev.TimestampSeconds);
 	}
 	TArray<TArray<int32>> Strokes, Visited;   // of each printed note on every visit, and of each printed bar
@@ -153,7 +154,7 @@ FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedP
 		if (const int32* Stroke = Key != -1 ? P.Strokes.Find(Key) : nullptr)
 		{
 			const FRollNote& Roll = P.Roll[*Stroke];
-			P.SheetSpans.Add({Note.bContinued ? P.Plan.TimeAt(Note.Beat) : Roll.Start, Roll.End});
+			P.SheetSpans.Add({Note.bContinued ? P.Plan.TimeAt(Note.Beat) : Roll.Start, Roll.End, Roll.Velocity});
 			continue;
 		}
 		const int32 Bar = Note.Bar >= 0 ? Note.Bar : [&]
@@ -170,7 +171,7 @@ FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedP
 				for (const int32 k : Strokes[Note.Source])
 				{
 					const Performer::FNote& Head = Score.Notes[k];
-					if (Head.Beat < Start - 1e-3 && Head.Beat + Head.Length > Start + 1e-3) Span.Off = Heard[k].Off;
+					if (Head.Beat < Start - 1e-3 && Head.Beat + Head.Length > Start + 1e-3) { Span.Off = Heard[k].Off; Span.Velocity = Heard[k].Velocity; }
 				}
 			P.SheetSpans.Add(Span);
 		};

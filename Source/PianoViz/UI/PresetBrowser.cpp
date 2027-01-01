@@ -20,12 +20,14 @@ public:
 	}
 	virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(180,84); }
 	virtual int32 OnPaint(const FPaintArgs&,const FGeometry& Geo,const FSlateRect&,FSlateWindowElementList& Out,
-		int32 Layer,const FWidgetStyle&,bool) const override
+		int32 Layer,const FWidgetStyle& Style,bool) const override
 	{
 		const auto Size = Geo.GetLocalSize();
 		static const FSlateRoundedBoxBrush Round(FLinearColor::White,3.f);
+		const float Alpha = Style.GetColorAndOpacityTint().A;
 		auto Box = [&](float X,float Y,float W,float H,FLinearColor Tint,int Level=0)
 		{
+			Tint.A *= Alpha;
 			FSlateDrawElement::MakeBox(Out,Layer+Level,Geo.ToPaintGeometry(FVector2f(W,H),FSlateLayoutTransform(FVector2f(X,Y))),
 				&Round,ESlateDrawEffect::None,Tint);
 		};

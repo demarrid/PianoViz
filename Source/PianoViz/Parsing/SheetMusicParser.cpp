@@ -749,6 +749,7 @@ Performer::FBar::ELine LineOf(const FString& Style)
 {
 	if (Style == TEXT("light-light")) return Performer::FBar::Double;
 	if (Style == TEXT("light-heavy") || Style == TEXT("heavy")) return Performer::FBar::Final;
+	if (Style == TEXT("heavy-heavy")) return Performer::FBar::Heavy;
 	if (Style == TEXT("dashed")) return Performer::FBar::Dashed;
 	if (Style == TEXT("dotted")) return Performer::FBar::Dotted;
 	if (Style == TEXT("none")) return Performer::FBar::None;

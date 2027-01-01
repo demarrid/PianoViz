@@ -2,7 +2,8 @@
 
   python pedal.py -teach         learn it from synthetic performances with a known pedal, in rooms from dead to cathedral
   python pedal.py -check         what a hall added to a real recording changes in the answer (nothing should)
-  python pedal.py                measure every recording that hear.py has followed
+
+`hear.py -foot` then measures every recording that has been followed.
 
 After the keys come up three things can go on sounding: strings without dampers, the last of a damped note, and the room.
 The room answers every note alike, whatever the pianist does. It gives back a fixed share of each note and then falls at its own

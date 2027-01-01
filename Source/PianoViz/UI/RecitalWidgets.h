@@ -13,6 +13,88 @@ namespace Recital
 using FAction = TFunction<void()>;
 using FTest = TFunction<bool()>;
 
+/** Off when the player prefers panels and buttons that stand still. */
+inline bool& Motion() { static bool bOn = true; return bOn; }
+
+/** A value on its way to another one. Ask once per frame or as often as you like. */
+struct FGlide
+{
+	float Value = -1.f;
+	double At = 0.;
+	float To(float Target, float Speed = 14.f)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Value < 0.f || !Motion()) Value = Target;
+		else Value = FMath::Lerp(Target, Value, FMath::Exp(-Speed * FMath::Min(float(Now - At), .05f)));
+		if (FMath::Abs(Value - Target) < .002f) Value = Target;
+		At = Now;
+		return Value;
+	}
+};
+
+/** A button that rises under the mouse and gives way when it is pressed. */
+class SLiveButton : public SButton
+{
+public:
+	SLiveButton() { SetCanTick(true); }
+	void Construct(const FArguments& Args)
+	{
+		SButton::Construct(Args);
+		SetCanTick(true);
+		SetRenderTransformPivot(FVector2D(.5, .5));
+	}
+	virtual void Tick(const FGeometry& Geometry, const double Time, const float DeltaTime) override
+	{
+		SButton::Tick(Geometry, Time, DeltaTime);
+		const float Lift = Hover.To(IsHovered() && IsEnabled() ? 1.f : 0.f), Give = Press.To(IsPressed() ? 1.f : 0.f, 26.f);
+		const float Share = Lift * .75f - Give * 1.5f;
+		if (Share == Last) return;
+		Last = Share;
+		// The same few pixels whatever the size of the button.
+		const FVector2f Size = Geometry.GetLocalSize();
+		const float Scale = 1.f + Share * FMath::Min(.05f, 5.f / FMath::Max(Size.X, 1.f));
+		SetRenderTransform(FSlateRenderTransform(FScale2D(Scale)));
+	}
+private:
+	FGlide Hover, Press;
+	float Last = 0.f;
+};
+
+/** Brings its content in from a short distance when it is first shown. */
+class SArrive : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SArrive) : _Delay(0.f), _From(FVector2D(0, 14)) {}
+		SLATE_ARGUMENT(float, Delay)
+		SLATE_ARGUMENT(FVector2D, From)
+		SLATE_DEFAULT_SLOT(FArguments, Content)
+	SLATE_END_ARGS()
+	void Construct(const FArguments& Args)
+	{
+		From = Args._From;
+		Age = -Args._Delay;
+		ChildSlot[Args._Content.Widget];
+		SetCanTick(Motion());
+		if (Motion()) Show(0.f);
+	}
+	virtual void Tick(const FGeometry&, const double, const float DeltaTime) override
+	{
+		// A slow first frame must not swallow the movement.
+		Age += FMath::Min(DeltaTime, .034f);
+		const float Rest = 1.f - FMath::Clamp(Age / .24f, 0.f, 1.f);
+		Show(1.f - Rest * Rest * Rest);
+		if (Rest <= 0.f) { SetRenderTransform(TOptional<FSlateRenderTransform>()); SetCanTick(false); }
+	}
+private:
+	void Show(float Share)
+	{
+		SetRenderOpacity(Share);
+		SetRenderTransform(FSlateRenderTransform(FVector2f(From * (1.f - Share))));
+	}
+	FVector2D From;
+	float Age = 0.f;
+};
+
 inline TSharedRef<STextBlock> Label(const FString& Value, float Size, FLinearColor Tint, bool Italic = false, int32 Tracking = 0)
 {
 	return SNew(STextBlock).Font(Font(Size, Italic, Tracking)).ColorAndOpacity(Tint).Text(FText::FromString(Value));
@@ -44,17 +126,19 @@ inline TSharedRef<SButton> Button(const FString& Name, FAction Click, FTest Sele
 		S.NormalPadding = S.PressedPadding = FMargin(0.f);
 		return S;
 	}();
-	return SNew(SButton).ButtonStyle(&Style).IsFocusable(false)
+	const auto Chosen = MakeShared<FGlide>(), Written = MakeShared<FGlide>();
+	return SNew(SLiveButton).ButtonStyle(&Style).IsFocusable(false)
 		.ContentPadding(FMargin(13, 9)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-		.ButtonColorAndOpacity_Lambda([Selected, Strong]()
+		.ButtonColorAndOpacity_Lambda([Selected, Strong, Chosen]()
 		{
-			return Strong ? Brass : Selected && Selected() ? Color(TEXT("673948")) : Color(TEXT("473447"));
+			static const FLinearColor On = Color(TEXT("673948")), Off = Color(TEXT("473447"));
+			return Strong ? Brass : FMath::Lerp(Off, On, Chosen->To(Selected && Selected() ? 1.f : 0.f));
 		})
 		.OnClicked_Lambda([Click](){ Click(); return FReply::Handled(); })
 		[
 			SNew(STextBlock).Text(FText::FromString(Name)).Font(UI(12))
-			.ColorAndOpacity_Lambda([Selected, Strong]() -> FSlateColor
-			{ return Strong ? Ink : Selected && Selected() ? Brass : Ivory; })
+			.ColorAndOpacity_Lambda([Selected, Strong, Written]() -> FSlateColor
+			{ return Strong ? Ink : FMath::Lerp(Ivory, Brass, Written->To(Selected && Selected() ? 1.f : 0.f)); })
 		];
 }
 }

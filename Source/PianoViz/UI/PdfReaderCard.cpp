@@ -190,9 +190,12 @@ void UPdfReaderCard::Refresh()
 		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush(bWorking ? "NoBorder" : "WhiteBrush")).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, .55f))
 		.HAlign(HAlign_Center).VAlign(bWorking ? VAlign_Top : VAlign_Center).Padding(bWorking ? FMargin(0, 146, 0, 0) : FMargin(0))
 		[
-			SNew(SBox).WidthOverride(bWorking ? 460.f : 500.f)
+			SNew(SArrive)
 			[
-				SNew(SBorder).BorderImage(CardBrush()).Padding(bWorking ? FMargin(20, 16) : FMargin(28, 24))[Body]
+				SNew(SBox).WidthOverride(bWorking ? 460.f : 500.f)
+				[
+					SNew(SBorder).BorderImage(CardBrush()).Padding(bWorking ? FMargin(20, 16) : FMargin(28, 24))[Body]
+				]
 			]
 		]);
 }

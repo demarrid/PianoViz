@@ -40,6 +40,7 @@ void UNoteManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	ApplyPreferences();
 	bSavePending = false;
 	Interpreter.Load();
+	Sounds.Load();
 	Interpreter.Changed = [this](bool bNewScore)
 	{
 		if (bNewScore && HasPerformance()) InterpretScore(SharedMidi ? *SharedMidi : TArray<FRecordedEvent>(), SourceClock);
@@ -98,6 +99,7 @@ void UNoteManagerSubsystem::Deinitialize()
 	if (bIsRecording) StopRecording();
 	if (bSavePending) SaveStudio();
 	if (Interpreter.SaveAt > 0) Interpreter.Save();
+	if (Sounds.SaveAt > 0) Sounds.Save();
 	Interpreter.Changed = nullptr;
 	Interpreter.Close();
 	if (Preparing.IsValid()) Preparing.Wait();
@@ -121,7 +123,9 @@ void UNoteManagerSubsystem::Tick(float DeltaTime)
 	const double Now = ClockNow();
 	if (bSavePending && Now >= SaveAt) SaveStudio();
 	if (Interpreter.SaveAt > 0 && FPlatformTime::Seconds() >= Interpreter.SaveAt) Interpreter.Save();
+	if (Sounds.SaveAt > 0 && FPlatformTime::Seconds() >= Sounds.SaveAt) Sounds.Save();
 	CheckInterpretation();
+	TellSound();
 	if (bIsRecording && Studio.bSaveTakes && Now >= CheckpointAt)
 	{
 		CheckpointAt = Now + 5.;
@@ -518,7 +522,7 @@ UNoteManagerSubsystem::FSheetPlace UNoteManagerSubsystem::GetSheetPlace(double S
 	int32 Index = GetVisitAt(Beat);
 	if (Index >= (int32)Page.Visits.size()) return {0, Beat};
 	// A page that shows notes as they are struck turns with an attack ahead of the beat.
-	if (RevealNotes() && VisitOn.IsValidIndex(Index + 1) && Seconds > 0. && VisitOn[Index + 1] <= Seconds) ++Index;
+	if (NoteView() != Printed && VisitOn.IsValidIndex(Index + 1) && Seconds > 0. && VisitOn[Index + 1] <= Seconds) ++Index;
 	const Performer::FVisit& Visit = Page.Visits[Index];
 	const bool bLast = Index + 1 == (int32)Page.Visits.size();
 	return {Visit.Bar, Page.Written.Bars[Visit.Bar].Beat + FMath::Clamp(Beat - Visit.Beat, 0., bLast ? 1e9 : Visit.Length)};
@@ -919,7 +923,7 @@ void UNoteManagerSubsystem::StartAudio(double Lead, double PreviousTime)
 			Restore(Key, 0x90);
 		}
 	}
-	SendLine(Lines);
+	SendLine(bMediaSound ? FString(TEXT("X\n")) : Lines);
 	SendAhead();
 }
 
@@ -940,7 +944,52 @@ void UNoteManagerSubsystem::SendAhead()
 			Status | Ev.Channel, Ev.MidiNote, Velocity);
 	}
 	SentUntil = FMath::Max(SentUntil, Until);
-	if (!Lines.IsEmpty()) SendLine(Lines);
+	if (!Lines.IsEmpty() && !bMediaSound) SendLine(Lines);
+}
+
+void UNoteManagerSubsystem::SetMediaSound(bool bMedia)
+{
+	if (bMedia == bMediaSound) return;
+	bMediaSound = bMedia;
+	// StartAudio silences the instrument, or gives it back everything that holds at this place.
+	if (bIsPlayingBack && !bFollowing) StartAudio(ResumeLead);
+}
+
+void UNoteManagerSubsystem::FollowMedia(double Error, double DeltaTime)
+{
+	const double Now = ClockNow();
+	if (!bIsPlayingBack || !bMediaSound || bFollowing || !RequiredKeys.IsEmpty() || Now < HostStart) return;
+	// Nothing was sent ahead, so the clock can bend. It may stand still for a file that starts late, but never runs back.
+	const double Most = DeltaTime * PlaybackRate;
+	const double Step = FMath::Clamp(Error * FMath::Min(1., DeltaTime * 5.), Error < -.05 ? -Most : -.5 * Most, .5 * Most);
+	PlaybackClock.Reset(Now, PlaybackClock.At(Now) + Step, PlaybackRate);
+}
+
+void UNoteManagerSubsystem::CycleNoteView()
+{
+	if (bCinema) Look.ScoreNotes = (Look.ScoreNotes + 1) % 3;
+	else if (!Look.bReveal) { Look.bReveal = true; Look.bFaded = false; }
+	else if (!Look.bFaded) Look.bFaded = true;
+	else Look.bReveal = Look.bFaded = false;
+	QueueSave();
+}
+
+float UNoteManagerSubsystem::GetSurge() const
+{
+	if (!Look.bFullGlow || CurrentMode != EPianoVizMode::Playback || Position <= 0) return 0;
+	// Taken from the performance itself, so a pause holds the light and a jump brings it back.
+	constexpr double Tail = 1.8;
+	float Best = 0;
+	for (int32 i = int32(Algo::UpperBoundBy(ActivePlan.Events, Position, &FRecordedEvent::TimestampSeconds)) - 1; i >= 0; --i)
+	{
+		const FRecordedEvent& Ev = ActivePlan.Events[i];
+		const double Age = Position - Ev.TimestampSeconds;
+		if (Age > Tail) break;
+		if (Ev.Status != 0 || !Ev.bIsNoteOn || Ev.Velocity < Look.FullGlowFrom) continue;
+		const float Force = .6f + .4f * (Ev.Velocity - Look.FullGlowFrom) / (127.f - Look.FullGlowFrom);
+		Best = FMath::Max(Best, Force * FMath::Exp(-2.4f * float(Age)) * (1.f - FMath::SmoothStep(float(Tail) * .6f, float(Tail), float(Age))));
+	}
+	return Best;
 }
 
 void UNoteManagerSubsystem::AdvancePlayback(double Song)
@@ -1211,6 +1260,10 @@ bool UNoteManagerSubsystem::TryMatchScoreNote(int32 MidiNote) const
 
 int32 UNoteManagerSubsystem::PlaybackVelocity(const FRecordedEvent& E) const
 {
+	// The tone that a style asks for is only a suggestion. A sound that was chosen takes its place.
+	if (E.Status == 0xB0 && bUseML && Study && !Sounds.IsOpen())
+		for (int32 k = 0; k < Interpretation::KnobCount; ++k)
+			if (Interpretation::Knobs[k].Controller == E.MidiNote) return Interpretation::ToneValue(k, 0);
 	if (E.Status != 0 || !E.bIsNoteOn || E.Channel == 9 || E.Velocity == 0) return E.Velocity;
 	const bool Left = E.Hand == 1 || (E.Hand < 0 && E.MidiNote < Look.Split);
 	const float Touch = Left ? Look.LeftTouch : Look.RightTouch;

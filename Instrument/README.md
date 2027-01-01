@@ -40,6 +40,18 @@ The bank contains 406 isolated CC0 notes by Versilian Studios and contributors. 
 | CC119 | Zero-based instrument program on the VST3 transport |
 | Pitch bend | Two semitones by default. RPN 0 sets the range up to 24 |
 
+## The sound of the piano
+
+A sound is one line of numbers such as `1 age=0.4 lid=0.2 room=0.5`. The 1 is the version and anything not named stays Neutral, so a line stays valid when controls are added. `Sound.h` lists every control with its range. `Seats.h` holds the lid, the listening position and the strings of a key, `Stage.h` the room and the recording. Neutral takes the earlier code paths and is the same sample for sample.
+
+| Where | How |
+| --- | --- |
+| Live pipe | `V 1 room=1 distance=11`. Everything glides to the new values, and `V 1` is Neutral. Without a `V` the host sounds as it always did |
+| Plugin | Every control is a parameter, and the same line is the saved state |
+| `PianoHost.exe --weigh "1 age=1" "1 room=1"` | How much louder each sound is than Neutral, in LU. The game puts the opposite into `trim` so that sounds compare at equal loudness |
+
+`trim` corrects loudness only. No control changes a note, its strength, its time or the pedal.
+
 ## Windows build and tests
 
 Close PianoViz and keep the editor closed while rebuilding. The local build uses JUCE 8.0.6, CMake 4.5.2, Visual Studio 2026 x64 and an AVX2/FMA CPU. The game loads `Instrument/Bin/PianoHost.exe` and the adjacent `Felt.vst3` bundle. Keep the complete bundle including `Contents/Resources/Felt.bank`. If the bank is absent, the voice models remain available. The host selects the Windows default playback device at startup.
@@ -54,7 +66,13 @@ python .\Instrument\MakeBank.py .\Intermediate\FeltNotes
 
 `PianoHost.exe --capture out.wav` takes the same commands as the game sends, in real time, and writes the sound to a file instead of the sound card.
 
-After building the Unreal module, run `python .\Instrument\Tests\Verify.py --cached` with NumPy installed. Omit `--cached` to check the fixtures and repeated-chord exercise. These tests run the score commandlet and real VST3 without opening a playback device. The fixtures exercise articulation, technique changes, controller order, tempo and MIDI replay.
+After building the Unreal module, run `python .\Instrument\Tests\Verify.py --cached` with NumPy installed. Omit `--cached` to check the fixtures and repeated-chord exercise. These tests run the score commandlet and real VST3 without opening a playback device. Three more cover the sound:
+
+- `Tests\Neutral.py` compares Neutral with the earlier build kept in `Saved/Sound/Reference`, sample for sample.
+- `Tests\Sweep.py` moves every control from end to end while music plays: what it changes, clicks, loudness, the limiter and random extreme combinations.
+- `Tests\Streams.py <score>` lets the game play with several sounds, in Straight and ML, and compares everything it tells the instrument about the playing.
+
+ The fixtures exercise articulation, technique changes, controller order, tempo and MIDI replay.
 
 Add `-ML`, `-Straight` or `-Previous` (the performer before the trained one) to select the offline mode. ML takes `-Preset=romantic`, `-Second=baroque -Mix=0.5`, `-Set=rubato:150,legato:80` and `-Recordings=<file name>:1`. `-Clock=<file>` writes beats and seconds. Without a switch the commandlet uses ML for notation and Straight for MIDI, independent of the game setting. To render your own file, set `$score` to its absolute path. Run the commands in a background shell. The host writes stereo 48 kHz, 24-bit PCM.
 

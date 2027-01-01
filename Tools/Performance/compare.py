@@ -58,15 +58,67 @@ def game(key, mode, *options):
     out = GAME/f"{key}.{mode}.txt"
     source = next(p for p in sorted(sc.SHEETS.glob('*.pdf')) if sc.digest(p) == key)
     exe = sc.ROOT/'Binaries/Win64/UnrealEditor-PianoViz.dll'
-    if out.exists() and out.stat().st_mtime > exe.stat().st_mtime:
+    sheet = out.with_suffix('.sheet')
+    if out.exists() and sheet.exists() and out.stat().st_mtime > max(exe.stat().st_mtime, Path(__file__).stat().st_mtime):
         return out
     pages = [int(f.stem) for f in sorted(sc.folder(key).glob('[0-9]*.musicxml')) if b'<pitch>' in f.read_bytes()]
     GAME.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run([str(ENGINE), str(sc.ROOT/'PianoViz.uproject'), '-run=PianoPerform', f'-Score={source}', f'-Out={out}', f"-Clock={out.with_suffix('.clock')}", f'-Pages={pages[0]}-{pages[-1]}', '-Seed=1', *options,
+    r = subprocess.run([str(ENGINE), str(sc.ROOT/'PianoViz.uproject'), '-run=PianoPerform', f'-Score={source}', f'-Out={out}', f"-Clock={out.with_suffix('.clock')}", f'-Sheet={sheet}', f'-Pages={pages[0]}-{pages[-1]}', '-Seed=1', *options,
                         '-nullrhi', '-unattended', '-nosound', '-nosplash', '-DisablePython', f"-abslog={out.with_suffix('.log')}"], stdout=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
     if r.returncode:
         raise RuntimeError(f'The game could not play {source.name} {mode}')
+    try:
+        once(key, out)
+    except Exception:
+        out.unlink()                                      # half done must not pass for done
+        raise
     return out
+
+
+def once(key, out):
+    """The game plays repeats, a comparison goes through the page once. Keeps the first time every bar is played."""
+    raw = out.with_suffix('.sheet').read_bytes()          # Unreal picks the encoding by what is in the text
+    raw = raw.decode('utf-16' if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig')
+    visits = [(int(b), float(beat), float(n)) for _, b, _, beat, n in (l.split() for l in raw.splitlines() if l.startswith('visit '))]
+    if len({b for b, _, _ in visits}) == len(visits):
+        return
+    bars = sc.load(key).bars
+    e, c = np.loadtxt(out, ndmin=2), np.loadtxt(out.with_suffix('.clock'), ndmin=2)
+    last = visits[-1][1]+visits[-1][2]
+    if last > c[-1, 0]:                                   # the last tempo goes on
+        c = np.vstack([c, [last, c[-1, 1]+(last-c[-1, 0])*(c[-1, 1]-c[-2, 1])/(c[-1, 0]-c[-2, 0])]])
+    at = lambda q: float(np.interp(q, c[:, 0], c[:, 1]))
+    off, waiting = np.full(len(e), np.nan), {}
+    for i, (t, status, pitch, v, *_) in enumerate(e):
+        kind, q = int(status) & 0xf0, (int(status) & 15, int(pitch))
+        if kind in (0x80, 0x90) and q in waiting:
+            off[waiting.pop(q)] = t
+        if kind == 0x90 and v > 0:
+            waiting[q] = i
+    kinds = e[:, 1].astype(int) & 0xf0
+    strikes, others = np.flatnonzero((kinds == 0x90) & (e[:, 3] > 0)), np.flatnonzero((kinds != 0x90) & (kinds != 0x80))
+    rows, clock, seen, now = [], [], set(), 0.
+    for n, (bar, beat, length) in enumerate(visits):
+        if bar in seen:
+            continue
+        seen.add(bar)
+        t0, t1, printed = at(beat), at(beat+length), bars[bar]['start']
+        # Notes belong to the bar they are written in, everything else to the moment it happens.
+        for i in strikes[(e[strikes, 4] >= beat-1e-4) & (e[strikes, 4] < beat+length-1e-4)]:
+            t, status, pitch, v, source = e[i]
+            rows.append((max(0., now+t-t0), 1, status, pitch, v, source-beat+printed))
+            rows.append((max(0., now+(off[i] if np.isfinite(off[i]) else t+.1)-t0), 0, (int(status) & 15) | 0x80, pitch, 0, -1))
+        for t, status, pitch, v, _ in e[others[(e[others, 0] < t1) & ((e[others, 0] >= t0) | (n == 0))]]:
+            rows.append((max(0., now+t-t0), 0, status, pitch, v, -1))
+        k = (c[:, 0] > beat+1e-6) & (c[:, 0] < beat+length-1e-6)
+        clock += [(printed, now)]+[(q-beat+printed, now+t-t0) for q, t in c[k]]
+        now += t1-t0
+        if n+1 < len(visits) and visits[n+1][0] in seen:  # a repeat is left out here, so the foot starts afresh
+            rows.append((now, 0, 0xb0, 64, 0, -1))
+    clock.append((bars[max(seen)]['start']+bars[max(seen)]['length'], now))
+    rows.sort(key=lambda r: r[:2])
+    out.write_text(''.join(f'{t:.8f} {int(s)} {int(p)} {int(v)} {b:.5f}\n' for t, _, s, p, v, b in rows), 'utf8')
+    out.with_suffix('.clock').write_text(''.join(f'{b:.6f} {t:.6f}\n' for b, t in sorted(clock)), 'utf8')
 
 
 class Take:
