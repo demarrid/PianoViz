@@ -101,7 +101,7 @@ Presets, Interpretation styles and Sounds use the same verbs: **Apply** (choose 
 
 ## Settings pages
 
-Playback, Sheet music, Piano roll, Keyboard, Presets, Light & effects, Cinematic, Hands & takes, Shortcuts.
+Playback, Sheet music, Piano roll, Keyboard, Presets, Light & effects, Cinematic, Hands & takes, Shortcuts, Updates & extras.
 "Hands & takes" was "Sound & saving": the piano's sound is in the Sound panel (V).
 
 ## Updates and extras

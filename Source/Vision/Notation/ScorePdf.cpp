@@ -334,9 +334,9 @@ std::string Write(const std::vector<Engraver::FSystem>& Systems, const FFonts& F
 		}
 		const int Part = Object(std::string("<</Type /Font /Subtype /") + (bOutline ? "CIDFontType0" : "CIDFontType2") + " /BaseFont /" + Base +
 			" /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /FontDescriptor " + Ref(Info) + " /W [" + Widths + "]" + (bOutline ? "" : " /CIDToGIDMap /Identity") + ">>");
-		const int Letters = Stream("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n"
+		const int ToText = Stream("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n"
 			"/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n" + Map + "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
-		const int Whole = Object("<</Type /Font /Subtype /Type0 /BaseFont /" + Base + " /Encoding /Identity-H /DescendantFonts [" + Ref(Part) + "] /ToUnicode " + Ref(Letters) + ">>");
+		const int Whole = Object("<</Type /Font /Subtype /Type0 /BaseFont /" + Base + " /Encoding /Identity-H /DescendantFonts [" + Ref(Part) + "] /ToUnicode " + Ref(ToText) + ">>");
 		Resources += "/F" + std::to_string(i) + " " + Ref(Whole) + " ";
 	}
 	// The list of pages comes after them, so its number is known before it is written.

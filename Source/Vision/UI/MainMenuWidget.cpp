@@ -548,7 +548,7 @@ void UMainMenuWidget::NativeConstruct()
 		int32 Tab = 0;
 		if (FParse::Value(FCommandLine::Get(), TEXT("ProbeSettings="), Tab))
 		{
-			Preferences->Page = FMath::Clamp(Tab, 0, 8);
+			Preferences->Page = FMath::Clamp(Tab, 0, 9);
 			ToggleSettings();
 		}
 		// The interpretation panel, with -ProbeAdvanced for every control.
@@ -606,6 +606,7 @@ void UMainMenuWidget::NativeConstruct()
 void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 {
 	Super::NativeTick(MyGeometry, DeltaTime);
+	if (auto* NM = GetNoteManager()) UpdateRelease(*NM);
 
 	// The piano that Vision listens to, in words, as it is plugged in and out.
 	if (TxtDeviceStatus)

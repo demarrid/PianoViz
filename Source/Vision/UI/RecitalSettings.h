@@ -13,7 +13,7 @@ class URecitalSettings : public UWidget
 
 public:
 	TWeakObjectPtr<UMainMenuWidget> Menu;
-	/** 0 piano roll, 1 sheet music, 2 playback, 3 cinematic, 4 presets, 5 keyboard, 6 light, 7 hands and takes, 8 shortcuts. Opens on Playback. */
+	/** 0 piano roll, 1 sheet music, 2 playback, 3 cinematic, 4 presets, 5 keyboard, 6 light, 7 hands and takes, 8 shortcuts, 9 updates and extras. Opens on Playback. */
 	int32 Page = 2;
 	void Refresh();
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
@@ -40,4 +40,8 @@ public:
 private:
 	TSharedRef<SWidget> PresetBrowser(class UNoteManagerSubsystem* NM);
 	void SavePreset(class UNoteManagerSubsystem* NM);
+	/** The page "Updates & extras", in RecitalRelease.cpp. */
+	TSharedRef<SWidget> ReleasePage(class UNoteManagerSubsystem* NM);
+	FString PendingRemoval;
+	FString ImportStatus;
 };

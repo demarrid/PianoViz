@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def notes(text, version):
-    part = re.search(rf'^## {re.escape(version)}\b[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+    part = re.search(rf'^## {re.escape(version)}(?=[,\s])[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
     return part.group(1).strip() if part else ''
 
 

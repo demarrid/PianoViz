@@ -41,6 +41,8 @@ private:
 
 	EState State = EState::Closed;
 	FScoreSection Pending;
+	/** Whether the reader with this number can open the PDF now. */
+	bool HasReader(int32 Reader) const;
 	bool bReady = false;
 	int32 LastReader = 0;
 	FString Step, Reason;

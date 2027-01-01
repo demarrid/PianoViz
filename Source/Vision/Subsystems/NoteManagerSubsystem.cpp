@@ -10,6 +10,7 @@
 #include "Tickable.h"
 #include "Algo/BinarySearch.h"
 #include "Misc/ScopeExit.h"
+#include "Release/VisionRelease.h"
 #include "VisionPaths.h"
 #include <algorithm>
 
@@ -99,6 +100,7 @@ void UNoteManagerSubsystem::SendLine(const FString& Line)
 void UNoteManagerSubsystem::Deinitialize()
 {
 	if (bIsRecording) StopRecording();
+	FVisionRelease::Get().Shutdown();
 	if (bSavePending) SaveStudio();
 	if (Interpreter.SaveAt > 0) Interpreter.Save();
 	if (Sounds.SaveAt > 0) Sounds.Save();
