@@ -143,7 +143,7 @@ void URecitalSettings::Refresh()
 		TEXT("Watch a rendered piano, or the score in front of a room, a video or a recording of your own."),
 		TEXT("Choose a starting point or save your own. Use 1 to 6 while playing."),
 		TEXT("Label the keys and ribbons independently. Fit follows the range of the current piece."),
-		TEXT("Tune the light cast by the notes and the spark at each strike."),
+		TEXT("Tune the light cast by the notes and the spark at each strike, and the size of the interface."),
 		TEXT("How loud each hand plays back, and where your takes are kept."),
 		TEXT("Use these while playing. Press Escape to close a panel or leave cinema.")
 	};
@@ -361,6 +361,9 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Spark brightness"),Slider(Look.SparkLevel,.1f,2,.05f,100,TEXT("%"),Apply));
 		Row(TEXT("Spark fade"),Slider(Look.SparkTail,.1f,2,.05f,1,TEXT(" s"),Apply,2));
 		Toggle(TEXT("Reflected light"), Look.bBounce);
+		Body->AddSlot().AutoHeight().Padding(0,16,0,4)[Enter(Label(TEXT("Interface"),20,Brass))];
+		// Applied by the HUD to every panel and the header at once, and saved with the other settings.
+		Row(TEXT("Text and UI size"), Slider(NM->Studio.UIScale,.8f,1.5f,.05f,100,TEXT("%"),[NM](){ NM->QueueSave(); }));
 		Row(TEXT("Animated controls"), Switch([NM](){return NM->Studio.bMotion;},[NM](){NM->Studio.bMotion=!NM->Studio.bMotion; NM->QueueSave();}));
 		for (TActorIterator<APianoManager> It(GetWorld()); It; ++It)
 		{

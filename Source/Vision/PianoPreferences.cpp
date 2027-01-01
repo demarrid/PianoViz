@@ -131,6 +131,7 @@ void FPianoStudio::Load()
 		Sky = FMath::Clamp(Sky,-1,1);
 		Rate = FMath::Clamp(Rate,.25f,2.f);
 		LiveTempo = FMath::Clamp(LiveTempo,0.f,300.f);
+		UIScale = FMath::IsFinite(UIScale) ? FMath::Clamp(UIScale,.8f,1.5f) : 1.f;
 		return;
 	}
 	if (GConfig && GConfig->GetString(TEXT("Vision"), TEXT("Preferences"), Data, GGameUserSettingsIni))

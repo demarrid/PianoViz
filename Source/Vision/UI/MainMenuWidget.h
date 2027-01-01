@@ -240,6 +240,8 @@ protected:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UTextBlock>> ToolNames;
 	bool bToolNames = true;
+	/** The Text and UI size last given to Slate. */
+	float AppliedScale = 1.f;
 	float FullHeaderWidth = 0.f;
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> HeaderRow;
