@@ -142,6 +142,7 @@ void URecitalSections::ClosePdf()
 	Preview.Reset();
 	PreviewPath.Reset();
 	Pages = 0;
+	bPreviewFailed = false;
 	Small.Reset();
 	Large.Reset();
 	Textures.Reset();
@@ -162,6 +163,7 @@ void URecitalSections::Browse()
 	bBrowsing = true;
 	bPicking = false;
 	Problem.Reset();
+	SavedMessage.Reset();
 	Refresh();
 }
 
@@ -181,6 +183,8 @@ void URecitalSections::Edit(const FScoreSection& Section)
 	FScoreSection::LoadScoreLibrary(Sheets, Folders);
 	bBrowsing = false;
 	Draft = Section;
+	SavedMessage.Reset();
+	bInvalidFirstBar = bInvalidLastBar = false;
 	bPicking = false;
 	bReveal = Draft.FirstPage > 0;
 	Doomed = INDEX_NONE;
@@ -193,51 +197,28 @@ void URecitalSections::Edit(const FScoreSection& Section)
 	else if (Draft.Folder.IsEmpty()) Draft.Folder = TargetLibraryFolder();
 	if (Draft.IsPdf())
 	{
-		if (PreviewPath != Draft.Source) OpenPdf(false);
+		if (PreviewPath != Draft.Source) OpenPdf();
 		else if (Pages > 0) EnlargeEnds();
 		if (Preview) Preview->DrawAll();
 	}
 	Refresh();
 }
 
-void URecitalSections::Offer(const FString& Path)
-{
-	FScoreSection::LoadScoreLibrary(Sheets, Folders);
-	bBrowsing = false;
-	Draft = FScoreSection();
-	Draft.Source = Path;
-	Draft.Folder = TargetLibraryFolder();
-	bReveal = false;
-	Editing = Doomed = INDEX_NONE;
-	bPicking = false;
-	Problem.Reset();
-	OpenPdf(true);
-}
-
-void URecitalSections::OpenPdf(bool bOffer)
+void URecitalSections::OpenPdf()
 {
 	ClosePdf();
 	PreviewPath = Draft.Source;
-	Preview = FPdfPreview::Open(PreviewPath, [Weak = TWeakObjectPtr<URecitalSections>(this), bOffer](int32 Count)
+	Preview = FPdfPreview::Open(PreviewPath, [Weak = TWeakObjectPtr<URecitalSections>(this)](int32 Count)
 	{
 		URecitalSections* Self = Weak.Get();
 		if (!Self || !Self->Preview) return;
 		Self->Pages = Count;
-		const bool bHasSheets = Self->Sheets.ContainsByPredicate([Self](const FScoreSection& Sheet) { return Sheet.Source == Self->PreviewPath; });
-		if (bOffer && Count <= BookPages && !bHasSheets)
-		{
-			FScoreSection Whole;
-			Whole.Source = Self->PreviewPath;
-			Self->ClosePdf();
-			if (Self->Menu.IsValid()) Self->Menu->ImportSection(Whole);
-			return;
-		}
+		Self->bPreviewFailed = Count == 0;
 		if (Count == 0) Self->Problem = FPaths::FileExists(Self->PreviewPath)
-			? TEXT("Windows could not open this PDF.") : TEXT("This file has been moved or renamed. Import it again to make new sheets.");
+			? TEXT("This PDF could not be previewed. Choose another file, or try opening the whole score without saving.") : TEXT("This file has been moved or renamed. Import it again to make new sheets.");
 		for (int32 i = 0; i < Count; ++i) Self->Small.Add(nullptr);
 		Self->Preview->DrawAll();
 		Self->EnlargeEnds();
-		if (bOffer && Self->Menu.IsValid()) Self->Menu->ShowSections(true, false);
 		Self->Refresh();
 	},
 	[Weak = TWeakObjectPtr<URecitalSections>(this)](int32 Page, bool bLarge, const FImage& Image)
@@ -274,6 +255,7 @@ void URecitalSections::EnlargeEnds()
 void URecitalSections::PickPage(int32 Page)
 {
 	Problem.Reset();
+	SavedMessage.Reset();
 	if (bPicking && Page >= Draft.FirstPage)
 	{
 		Draft.LastPage = Page;
@@ -298,33 +280,64 @@ FScoreSection URecitalSections::Named() const
 	return Section;
 }
 
+bool URecitalSections::ValidateDraft()
+{
+	Problem.Reset();
+	if (bInvalidFirstBar || bInvalidLastBar)
+	{
+		Problem = TEXT("Bar numbers must be valid whole numbers, or choose Whole score.");
+		return false;
+	}
+	TArray<FScoreSection> Empty, Prepared;
+	int32 Index = INDEX_NONE;
+	return FScoreSection::PrepareSave(Draft, INDEX_NONE, Pages, Empty, Prepared, Index, Problem);
+}
+
+void URecitalSections::WholeScore()
+{
+	Draft.MakeWhole();
+	bInvalidFirstBar = bInvalidLastBar = bPicking = false;
+	SavedMessage.Reset();
+	Problem.Reset();
+	Refresh();
+}
+
+void URecitalSections::NewEntry()
+{
+	FScoreSection Next;
+	Next.Source = Draft.Source;
+	Next.Folder = Draft.Folder;
+	Next.Reader = Draft.Reader;
+	Edit(Next);
+}
+
 bool URecitalSections::Save()
 {
-	const bool bPdf = Draft.IsPdf();
-	if (Draft.Source.IsEmpty() || !FPaths::FileExists(Draft.Source))
-		Problem = TEXT("Choose a score file that is available on this computer.");
-	else if (bPdf && (Draft.FirstPage > 0 || Draft.LastPage > 0) && (Draft.FirstPage <= 0 || Draft.LastPage < Draft.FirstPage))
-		Problem = TEXT("Choose a valid first and last page, or clear the range for the whole score.");
-	else if (!bPdf && Draft.LastBar > 0 && Draft.LastBar < Draft.FirstBar)
-		Problem = TEXT("The last bar comes before the first.");
-	else
+	SavedMessage.Reset();
+	if (!ValidateDraft()) return false;
+	if (Draft.IsPdf() && bPreviewFailed)
 	{
-		const FScoreSection Section = Named();
-		const int32 Same = Sheets.IndexOfByPredicate([&Section](const FScoreSection& Sheet) { return Sheet.Source == Section.Source && Sheet.Title == Section.Title; });
-		TArray<FScoreSection> Next = Sheets;
-		if (Next.IsValidIndex(Editing) && (Same == INDEX_NONE || Same == Editing)) Next[Editing] = Section;
-		else if (Same != INDEX_NONE) Next[Same] = Section;
-		else Next.Add(Section);
-		if (SaveLibrary(Next, Folders)) return true;
+		Problem = TEXT("Could not preview this PDF. To avoid saving an unusable score, choose another file or try Open only.");
+		return false;
 	}
+	TArray<FScoreSection> Next;
+	int32 SavedIndex = INDEX_NONE;
+	if (!FScoreSection::PrepareSave(Draft, Editing, Pages, Sheets, Next, SavedIndex, Problem)) return false;
+	if (!SaveLibrary(Next, Folders)) return false;
+	Editing = SavedIndex;
+	Draft = Sheets[Editing];
+	SavedMessage = FString::Printf(TEXT("Saved '%s' to %s. You can open it now or select it in the library later."), *Draft.GetName(), *FolderLabel(Draft.Folder));
 	Refresh();
-	return false;
+	return true;
 }
 
 void URecitalSections::SaveAndOpen()
 {
-	const FScoreSection Section = Named();
-	if (Save()) Play(Section);
+	if (Save())
+	{
+		if (UMainMenuWidget* HUD = Menu.Get()) HUD->Toast(FString::Printf(TEXT("Saved '%s' to your library."), *Draft.GetName()), EVisionToast::Success);
+		Play(Draft);
+	}
 }
 
 void URecitalSections::Play(const FScoreSection& Section)
@@ -880,6 +893,7 @@ TSharedRef<SWidget> URecitalSections::PageEnd(bool bStart)
 			{
 				// The edge of the page means all of it.
 				const bool bSame = Draft.FirstPage == Draft.LastPage;
+				SavedMessage.Reset();
 				if (bStart) Draft.StartAt = Y < .03f ? 0.f : FMath::Min(Y, bSame ? Draft.EndAt - .05f : .97f);
 				else Draft.EndAt = Y > .97f ? 1.f : FMath::Max(Y, bSame ? Draft.StartAt + .05f : .03f);
 			})
@@ -896,10 +910,15 @@ TSharedRef<SWidget> URecitalSections::BarRange()
 	const auto Row = [this, HUD, bLoaded, Shift](const TCHAR* Caption, int32 FScoreSection::* Bar, const TCHAR* Hint)
 	{
 		const int32 Value = Draft.*Bar;
+		const bool bFirst = Bar == &FScoreSection::FirstBar;
+		const FString Input = (bFirst ? bInvalidFirstBar : bInvalidLastBar) ? (bFirst ? InvalidFirstBarText : InvalidLastBarText)
+			: Value > 0 ? FString::FromInt(Value + Shift) : FString();
 		auto Here = Button(TEXT("Use playback position"), [this, HUD, Bar]()
 		{
 			if (auto* NM = HUD->GetGameInstance()->GetSubsystem<UNoteManagerSubsystem>())
 				Draft.*Bar = HUD->LoadedCut + NM->GetBarAt(NM->TimeToBeat(FMath::Max(0., NM->GetPosition()))) + 1;
+			(Bar == &FScoreSection::FirstBar ? bInvalidFirstBar : bInvalidLastBar) = false;
+			SavedMessage.Reset();
 			Refresh();
 		});
 		Here->SetEnabled(bLoaded);
@@ -908,11 +927,17 @@ TSharedRef<SWidget> URecitalSections::BarRange()
 			+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(130)
 			[
 				SNew(SEditableTextBox).Style(&TextBoxStyle()).Font(Font(15)).HintText(FText::FromString(Hint))
-				.Text(Value > 0 ? FText::FromString(FString::FromInt(Value + Shift)) : FText())
+				.Text(FText::FromString(Input))
 				.OnTextChanged_Lambda([this, Bar, Shift](const FText& Text)
 				{
 					const FString Typed = Text.ToString().TrimStartAndEnd();
-					Draft.*Bar = Typed.IsEmpty() || !Typed.IsNumeric() ? 0 : FMath::Clamp(FCString::Atoi(*Typed) - Shift, 1, 99999);
+					bool bDigits = !Typed.IsEmpty() && Typed.Len() <= 6;
+					for (const TCHAR Digit : Typed) if (Digit < '0' || Digit > '9') bDigits = false;
+					const int32 Number = bDigits ? FCString::Atoi(*Typed) - Shift : 0;
+					(Bar == &FScoreSection::FirstBar ? bInvalidFirstBar : bInvalidLastBar) = !Typed.IsEmpty() && (!bDigits || Number < 1 || Number > 99999);
+					(Bar == &FScoreSection::FirstBar ? InvalidFirstBarText : InvalidLastBarText) = Typed;
+					Draft.*Bar = bDigits ? FMath::Clamp(Number, 1, 99999) : 0;
+					Problem.Reset(); SavedMessage.Reset();
 				})
 			]]
 			+SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Here];
@@ -951,7 +976,7 @@ void URecitalSections::Refresh()
 	const bool bSource = !Draft.Source.IsEmpty(), bPdf = Draft.IsPdf();
 
 	const TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
-	auto Another = Button(TEXT("Open file"), [HUD]() { HUD->ChooseScore(true); });
+	auto Another = Button(TEXT("Choose another file"), [HUD]() { HUD->ChooseScore(true); });
 	Another->SetToolTip(Recital::Tip(FText::FromString(TEXT("Make sheets from another PDF, MIDI or MusicXML file"))));
 	Body->AddSlot().AutoHeight()
 	[
@@ -960,14 +985,14 @@ void URecitalSections::Refresh()
 		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Another]
 		+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0).VAlign(VAlign_Center)[Button(TEXT("Close"), [HUD]() { HUD->ShowSections(false); })]
 	];
-	const FString Help = !bSource ? TEXT("Open a score to mark off a piece or a passage.")
-		: !bPdf ? TEXT("Enter the bars to keep, or leave both blank to save the whole score.")
-		: Pages == 0 ? TEXT("Opening the PDF...")
-		: Draft.FirstPage <= 0 ? TEXT("Save the whole score, or click the first page of a section, then the last.")
-		: bPicking ? TEXT("Now click the last page, or save this page alone.")
-		: TEXT("Drag the line on either page if the piece shares it with another. Click a page to start over.");
-	Body->AddSlot().AutoHeight().Padding(0, 6, 0, 14)[SNew(STextBlock).Font(Font(13, !Problem.IsEmpty() ? false : true))
-		.ColorAndOpacity(Problem.IsEmpty() ? Mist : Color(TEXT("FFB9AA"))).AutoWrapText(true).Text(FText::FromString(Problem.IsEmpty() ? Help : Problem))];
+	const FString Help = !bSource ? TEXT("Choose a score to open or save.")
+		: !bPdf ? TEXT("Optional: enter the bars to keep, or choose Whole score.")
+		: Pages == 0 ? (bPreviewFailed ? TEXT("PDF preview unavailable.") : TEXT("Loading page previews..."))
+		: Draft.FirstPage <= 0 ? TEXT("Whole score selected. To save a section instead, click its first page, then its last.")
+		: bPicking ? TEXT("Now click the last page, or keep this page alone.")
+		: TEXT("Drag the line on either page to trim its edges. Click a page to start over.");
+	Body->AddSlot().AutoHeight().Padding(0, 6, 0, 14)[SNew(STextBlock).Font(Font(13, true))
+		.ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(Help))];
 	Body->AddSlot().AutoHeight()[Rule()];
 
 	if (bPdf)
@@ -991,50 +1016,50 @@ void URecitalSections::Refresh()
 	if (bSource)
 	{
 		Body->AddSlot().AutoHeight()[Rule()];
-		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[TextLabel(TEXT("Saving in: ") + FolderLabel(Draft.Folder), 13, Brass)];
-		auto Whole = Button(TEXT("Open entire file"), [this]()
-		{
-			FScoreSection All;
-			All.Source = Draft.Source;
-			Play(All);
-		});
-		Whole->SetToolTip(Tip(FText::FromString(TEXT("Open every page or bar without saving a library entry."))));
-		Body->AddSlot().AutoHeight().Padding(0, 14, 0, 0)
-		[
-			SNew(SHorizontalBox)
+		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 0)
+		[SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-			[
-				SNew(SEditableTextBox).Style(&TextBoxStyle()).Font(Font(15)).HintText(FText::FromString(TEXT("Name, such as Feux follets")))
-				.Text(FText::FromString(Draft.Title))
-				.OnTextChanged_Lambda([this](const FText& Text) { Draft.Title = Text.ToString(); })
-				.ClearKeyboardFocusOnCommit(true)
-			]
-			+SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[Whole]
-			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[Button(TEXT("Clear range"), [this]()
+			[SNew(STextBlock).Font(Recital::UI(13, true)).ColorAndOpacity(Brass).Text_Lambda([this]()
 			{
-				Draft.FirstPage = Draft.LastPage = Draft.FirstBar = Draft.LastBar = 0;
-				Draft.StartAt = 0.f; Draft.EndAt = 1.f; bPicking = false;
-				Refresh();
+				return FText::FromString(ScoreRange(Draft) + TEXT("  |  Library folder: ") + FolderLabel(Draft.Folder));
 			})]
-			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[Button(TEXT("Save"), [this]()
+			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Whole score"), [this]() { WholeScore(); }, [this]()
 			{
-				if (!Save()) return;
-				// Ready for the next piece in the same book.
-				FScoreSection Next;
-				Next.Source = Draft.Source;
-				Next.Folder = Draft.Folder;
-				Edit(Next);
-			})]
-			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[Button(TEXT("Save and open"), [this]()
-			{
-				SaveAndOpen();
-			}, {}, true)]
-		];
+				return !bInvalidFirstBar && !bInvalidLastBar && Draft.FirstPage == 0 && Draft.LastPage == 0 && Draft.FirstBar == 0 && Draft.LastBar == 0;
+			})]];
+		Body->AddSlot().AutoHeight().Padding(0, 10, 0, 4)[TextLabel(TEXT("Score title (optional)"), 13, Ivory, true)];
+		Body->AddSlot().AutoHeight()
+		[SNew(SEditableTextBox).Style(&TextBoxStyle()).Font(Font(15))
+			.HintText_Lambda([this]() { return FText::FromString(Draft.Describe()); })
+			.Text(FText::FromString(Draft.Title))
+			.OnTextChanged_Lambda([this](const FText& Text) { Draft.Title = Text.ToString(); SavedMessage.Reset(); Problem.Reset(); })
+			.ClearKeyboardFocusOnCommit(true)];
+		Body->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+		[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Mist).AutoWrapText(true)
+			.Text(FText::FromString(TEXT("Titles are saved in your library, without renaming or copying the original file. Whole score changes only the range, not the title.")))];
+		Body->AddSlot().AutoHeight().Padding(0, 6, 0, 0)
+		[SNew(STextBlock).Font(Recital::UI(13)).AutoWrapText(true)
+			.Visibility_Lambda([this]() { return Problem.IsEmpty() && SavedMessage.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+			.ColorAndOpacity_Lambda([this]() -> FSlateColor { return Problem.IsEmpty() ? Brass : Color(TEXT("FFB9AA")); })
+			.Text_Lambda([this]() { return FText::FromString(Problem.IsEmpty() ? SavedMessage : Problem); })];
+		auto Open = Button(TEXT("Open only"), [this]() { if (ValidateDraft()) Play(Named()); });
+		Open->SetToolTip(Tip(FText::FromString(TEXT("Open the shown range using this title, without saving or changing a library entry."))));
+		auto SaveOnly = Button(TEXT("Save to library"), [this]() { Save(); });
+		SaveOnly->SetToolTip(Tip(FText::FromString(TEXT("Save the shown title and range without opening the score. It will appear in the library immediately."))));
+		auto SaveOpen = Button(TEXT("Save & open"), [this]() { SaveAndOpen(); }, {}, true);
+		SaveOpen->SetToolTip(Tip(FText::FromString(TEXT("Save the title and range to the library first, then open the score. The saved reference remains if reading is cancelled or fails."))));
+		Body->AddSlot().AutoHeight().Padding(0, 11, 0, 0)
+		[SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("New entry from this file"), [this]() { NewEntry(); })]
+			+SHorizontalBox::Slot().FillWidth(1)[SNew(SBox)]
+			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0)[Open]
+			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0)[SaveOnly]
+			+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0)[SaveOpen]];
 	}
 
 	const TSharedRef<SWidget> Side = SNew(SVerticalBox)
 		+SVerticalBox::Slot().AutoHeight()[Label(TEXT("V I S I O N"), 12, Brass, false, 110)]
-		+SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 18)[Label(TEXT("Section editor"), 26, Ivory)]
+		+SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 18)[Label(Editing == INDEX_NONE ? TEXT("Import score") : TEXT("Edit saved score"), 26, Ivory)]
 		+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 16)[Rule()]
 		+SVerticalBox::Slot().FillHeight(1)[Library()];
 	Frame->SetContent(SNew(SBorder).BorderImage(&Scrim).Padding(24.f)

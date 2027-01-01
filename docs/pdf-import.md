@@ -6,7 +6,7 @@ Vision reads printed sheet music from a PDF and plays it. Mistakes are normal, m
 
 To open PDFs, get a reader first: **Settings, Updates & extras**. The **Basic PDF reader** works on any PC. The **Accurate PDF reader** is a download of several gigabytes and needs an NVIDIA graphics card.
 
-Press **F2**, open a PDF of printed sheet music, then press **Play** when the note count appears. MIDI and uncompressed MusicXML work too. Import sets the Play button to the imported piece. Finishing a new recording switches it back to that recording.
+Press **F2**, choose a PDF of printed sheet music, then choose **Open only** or **Save & open** in the import form. Press **Play** when the note count appears. MIDI and uncompressed MusicXML work too. Import sets the Play button to the imported piece. Finishing a new recording switches it back to that recording.
 
 When you open a PDF, Vision asks which reader to use. A progress bar then shows the current step. Everything runs on this computer.
 
@@ -33,10 +33,10 @@ Dense passages, octave signs and scanned markings can still be misread. Playback
 
 Mark off one piece or passage of a score and open it like a score of its own. Audiveris reads only the pages of that section. Clock reads the whole file once, and then every section opens quickly.
 
-1. Click **Import score** and pick the PDF. A PDF with more than 12 pages, or one that already has sheets, opens in the section editor. Use **Library → Add score file** for anything else.
+1. Click **Import score** and pick the PDF. Every score opens in the import form, including short PDFs, MIDI and MusicXML. Use **Library → Add score file** for anything else.
 2. Click the first page of the piece, then the last. *Feux follets* is pages 29 to 39 of a 116-page S.139, for example.
 3. If a piece shares its first or last page with another, drag the line on the large page. The cut falls between systems.
-4. Type a name and click **Save and open**. **Save** keeps the panel open to mark the next piece. **Whole score** imports everything.
+4. Type a title (or use the filename by leaving it blank). **Save & open** saves the title and chosen range to the library before opening it. **Save to library** keeps the form open and shows confirmation. **Open only** opens the shown range without changing the library. **Whole score** resets the range without resetting the title. Choose **New entry from this file** to add another piece without changing the saved one.
 
 For MIDI and MusicXML files, enter the first and last bar, or move playback to the place and click **Use playback position**. The tempo, dynamics, key and pedal in force at the cut carry over.
 
@@ -44,4 +44,4 @@ Open **Library** (F3) to browse saved scores directly. Search by title, filename
 
 Create folders from the left column (use a slash for nested folders); when a folder is selected, new folders are created inside it. Rename the selected folder from the same field, or remove it when it and its subfolders are empty. Folder selection includes subfolders; choose **All sheets** to search across the whole library. Older saved sheets appear under **Unfiled**.
 
-To save a whole file in the library, open **Add score file** and leave the section range empty, or clear the range, then choose **Save** or **Save and open**. Each saved item refers to the original file, so keep that file where it is. Folders organize library references only and do not move source files. The list is in `Saved/VirtualSheets.json`. Whole imports and sheets share the pages already read.
+To save a whole file in the library, open **Add score file** and leave the section range empty, or choose **Whole score**, then select **Save to library** or **Save & open**. A saved reference remains in the library even if reading is cancelled or fails. Each saved item refers to the original file, so keep that file where it is. Folders organize library references only and do not move source files. The list is in `Saved/VirtualSheets.json`. Whole imports and sheets share the pages already read.

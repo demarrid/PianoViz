@@ -25,28 +25,25 @@ public:
 	void Browse();
 	/** Mark sections of this file, starting from the given one. */
 	void Edit(const FScoreSection& Section);
-	/**
-	 * Choose what to do with a PDF that was just picked. A book, or a file that already has
-	 * sheets, opens here. Anything shorter is imported whole.
-	 */
-	void Offer(const FString& Path);
 	void Refresh();
 	void PickPage(int32 Page);
 	void SaveAndOpen();
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
-	static constexpr int32 BookPages = 12;
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 
 private:
-	void OpenPdf(bool bOffer);
+	void OpenPdf();
 	void ClosePdf();
 	void EnlargeEnds();
 	/** Bring the first marked page into view the next time the grid is built. */
 	bool bReveal = false;
 	bool Save();
+	bool ValidateDraft();
+	void WholeScore();
+	void NewEntry();
 	void Play(const FScoreSection& Section);
 	FScoreSection Named() const;
 	/** Full-size library browser; the section editor has its own smaller sibling list. */
@@ -80,11 +77,13 @@ private:
 	TSharedPtr<class SBox> LibrarySelection;
 	FScoreSection Draft;
 	/** The first page is picked and the last is not. */
-	bool bPicking = false;
+	bool bPicking = false, bPreviewFailed = false;
+	bool bInvalidFirstBar = false, bInvalidLastBar = false;
+	FString InvalidFirstBarText, InvalidLastBarText;
 	int32 Pages = 0;
 	/** The sheet that Save replaces, or none for a new one, and one waiting for a second click on Delete. */
 	int32 Editing = INDEX_NONE, Doomed = INDEX_NONE;
-	FString Problem;
+	FString Problem, SavedMessage;
 
 	TSharedPtr<FPdfPreview, ESPMode::ThreadSafe> Preview;
 	FString PreviewPath;
