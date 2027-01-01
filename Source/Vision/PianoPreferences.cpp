@@ -16,7 +16,6 @@ void FPianoPreferences::Validate()
 	FadedInk = FMath::Clamp(FadedInk,.08f,.7f);
 	NoteGlow = FMath::Clamp(NoteGlow,0.f,2.f);
 	FullGlow = FMath::Clamp(FullGlow,.2f,2.f);
-	FullGlowFrom = FMath::Clamp(FullGlowFrom,40.f,126.f);
 	VideoLight = FMath::Clamp(VideoLight, .05f, .9f);
 	Expression = FMath::Clamp(Expression, 0.f, 2.f);
 	Humanize = FMath::Clamp(Humanize, 0.f, 1.f);
@@ -24,6 +23,7 @@ void FPianoPreferences::Validate()
 	RollLabels = FMath::Clamp(RollLabels, 0, 5);
 	Zoom = FMath::Clamp(Zoom, 0, 2);
 	Practice = FMath::Clamp(Practice,0,3);
+	Analysis = FMath::Clamp(Analysis,0,3);
 	LeftHue = FMath::Clamp(LeftHue, 0.f, 360.f);
 	RightHue = FMath::Clamp(RightHue, 0.f, 360.f);
 	Split = FMath::Clamp(Split, 21.f, 108.f);

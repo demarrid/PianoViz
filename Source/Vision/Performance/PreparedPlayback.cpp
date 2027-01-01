@@ -4,6 +4,48 @@
 #include "Notation/Engraver.h"
 #include "Algo/Sort.h"
 
+namespace
+{
+/** Staccato lights the page least, then sforzando, then tremolo, and an accent most. Plain notes do not light it. */
+float BurstWeight(const Performer::FNote& Note, const Performer::FNote* Written)
+{
+	using namespace Performer;
+	if (Note.Marks & (Accent | Marcato)) return 1.f;
+	// Chords that alternate are played out as plain strokes, so the printed note tells.
+	if (Note.Tremolo > 0 || (Written && (Written->Tremolo > 0 || Written->Shake > 0))) return .75f;
+	if (Note.Marks & Sforzando) return .55f;
+	return Note.Marks & (Staccato | Staccatissimo) ? .35f : 0.f;
+}
+
+TArray<FPageBurst> FindBursts(const TArray<FRecordedEvent>& Events, const FPlayedPage& Page)
+{
+	constexpr double Together = .045;
+	constexpr int32 Full = 8;                // notes that reach the full light
+	TArray<FPageBurst> Out;
+	float Weight = 0.f;
+	int32 Count = 0, Loudest = 0;
+	for (const FRecordedEvent& Ev : Events)
+	{
+		if (Ev.Status != 0 || Ev.Channel == 9 || !Ev.bIsNoteOn || Ev.Velocity <= 0 || Ev.Source < 0 || Ev.Source >= int32(Page.Played.Notes.size())) continue;
+		const Performer::FNote& Note = Page.Played.Notes[Ev.Source];
+		const int32 From = Note.Written >= 0 ? Note.Written : Ev.Source;
+		const float Own = BurstWeight(Note, From < int32(Page.Written.Notes.size()) ? &Page.Written.Notes[From] : nullptr);
+		if (Own <= 0.f) continue;
+		if (Out.IsEmpty() || Ev.TimestampSeconds - Out.Last().Time > Together)
+		{
+			Out.Add({Ev.TimestampSeconds, 0.f});
+			Weight = 0.f;
+			Count = Loudest = 0;
+		}
+		Weight = FMath::Max(Weight, Own);
+		Loudest = FMath::Max(Loudest, Ev.Velocity);
+		++Count;
+		Out.Last().Force = Weight * Loudest / 127.f * FMath::Lerp(.5f, 1.f, float(FMath::Min(Count, Full) - 1) / (Full - 1));
+	}
+	return Out;
+}
+}
+
 FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedPage& Page, bool bPerformedSheet, TSharedPtr<const FPerformedSheet> Like)
 {
 	const Performer::FScore& Score = Page.Played;
@@ -12,6 +54,7 @@ FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedP
 	P.bReady = true;
 	const auto& Events = P.Plan.Events;
 	P.Duration = Events.IsEmpty() ? 0 : Events.Last().TimestampSeconds;
+	P.Bursts = FindBursts(Events, Page);
 
 	const int32 Sources = int32(Score.Notes.size());
 	TArray<int32> Counts;
@@ -131,6 +174,10 @@ FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedP
 		if (Span.On < 0.) { Span.On = Ev.TimestampSeconds; Span.Velocity = Ev.Velocity; }
 		if (const int32 Visit = Score.Notes[Ev.Source].Visit; P.VisitOn.IsValidIndex(Visit)) P.VisitOn[Visit] = FMath::Min(P.VisitOn[Visit], Ev.TimestampSeconds);
 	}
+	// The last time playback went back before each visit. Everything it is about to play again waits from there.
+	TArray<double> TurnedBack;
+	for (int32 v = 0; v < int32(Visits.size()); ++v)
+		TurnedBack.Add(v == 0 || Visits[v].Bar <= Visits[v - 1].Bar ? P.VisitOn[v] : double(TurnedBack[v - 1]));
 	TArray<TArray<int32>> Strokes, Visited;   // of each printed note on every visit, and of each printed bar
 	Strokes.SetNum(int32(Page.Written.Notes.size()));
 	for (int32 i = 0; i < Heard.Num(); ++i)
@@ -178,6 +225,7 @@ FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedP
 		if (!Visited.IsValidIndex(Bar) || Visited[Bar].IsEmpty()) { AddSpan(0.); continue; }
 		for (const int32 v : Visited[Bar])
 		{
+			const int32 New = P.SheetSpans.Num();
 			bool bStruck = false;
 			const double Shift = Visits[v].Beat - Bars[Bar].Beat;
 			if (Strokes.IsValidIndex(Note.Source))
@@ -190,6 +238,7 @@ FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedP
 					bStruck = true;
 				}
 			if (!bStruck) AddSpan(Shift);
+			for (int32 s = New; s < P.SheetSpans.Num(); ++s) P.SheetSpans[s].From = FMath::Min(TurnedBack[v], P.SheetSpans[s].On);
 		}
 		Algo::Sort(MakeArrayView(P.SheetSpans).RightChop(First), [](const FSheetSpan& A, const FSheetSpan& B) { return A.On < B.On; });
 	}

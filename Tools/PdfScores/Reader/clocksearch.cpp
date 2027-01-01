@@ -1,7 +1,13 @@
 // C interface for the experiments. The app includes ClockSearch.h directly.
 #include "ClockSearch.h"
 
-extern "C" __declspec(dllexport) double clock_decode(int n, const double* x, const int* staff, const int* stem,
+#ifdef _WIN32
+#define CLOCK_EXPORT __declspec(dllexport)
+#else
+#define CLOCK_EXPORT __attribute__((visibility("default")))
+#endif
+
+extern "C" CLOCK_EXPORT double clock_decode(int n, const double* x, const int* staff, const int* stem,
 	const int* slot, const int* group, const double* skip, const int* first, const int64_t* ticks, const int* ratio,
 	const double* value, const double* tuplet, const float* onset, const int* known, const int64_t* likely,
 	int64_t length, double space, const double* cost, int beam, int64_t* on, int* choice)

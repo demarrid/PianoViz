@@ -39,7 +39,6 @@ struct FPianoPreferences
 	UPROPERTY() float NoteGlow = 1.f;
 	UPROPERTY() bool bFullGlow = false;
 	UPROPERTY() float FullGlow = 1.f;
-	UPROPERTY() float FullGlowFrom = 100.f;
 	UPROPERTY() float VideoLight = .35f;
 	UPROPERTY() bool bLead = true;
 	UPROPERTY() float Expression = 1.f;
@@ -49,6 +48,8 @@ struct FPianoPreferences
 	UPROPERTY() int32 RollLabels = 0;
 	UPROPERTY() int32 Zoom = 0;
 	UPROPERTY() int32 Practice = 0;
+	// Music theory under the sheet: 0 off, 1 Roman numerals and cadences, 2 with chord symbols, 3 with the rhythmic habits and hemiolas.
+	UPROPERTY() int32 Analysis = 0;
 	UPROPERTY() float LeftHue = 203.f;
 	UPROPERTY() float RightHue = 339.f;
 	UPROPERTY() float Split = 60.f;

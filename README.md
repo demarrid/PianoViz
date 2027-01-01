@@ -142,6 +142,7 @@ Set **Default GameMode** to **VisionGameMode** in **Project Settings** under **M
 | Backspace | Return to live playing |
 | [ and ] | Mark the start and end of a loop. Setting the end enables repeat |
 | P | Turn guided practice on or off |
+| H | Music theory with the sheet: off, Roman numerals, with chord symbols, with rhythm |
 | R, backslash | Toggle repeat, clear both marks |
 | Z, X | Move the computer piano down or up an octave |
 | F1 | Show the shortcut reference |
@@ -170,6 +171,10 @@ The music font is [Bravura](https://github.com/steinbergmedia/bravura), under th
 
 
 ---
+
+## Music theory
+
+Press **H**, or choose **Music theory** under Settings, Score, to read what the music does with the sheet. **Numerals** writes the key at every change and Roman numerals under the bass staff, with inversion figures, secondary dominants such as V7/V, leading-tone chords, the Neapolitan, borrowed chords and augmented sixths, and the cadence where a phrase closes. **With chords** adds chord symbols such as G7/B above the treble staff. **With rhythm** adds the habit of each section, such as "right hand: triplet eighths", and marks hemiolas. It works for any score, MIDI file or PDF. The PDF reader uses the same analysis to catch notes that contradict the piece. See [Tools/PdfScores/Reader/THEORY.md](Tools/PdfScores/Reader/THEORY.md).
 
 ## Sound
 
@@ -226,7 +231,7 @@ The camera defaults to **Fixed**. **Slow pan and zoom** follows a 48-second spli
 
 The file is what you hear, and Felt stays silent for the piece while the notes follow the file's clock. Your own playing still sounds. **Sound with a file** can mix both or keep the piano only. Felt takes over again if a file has no sound, cannot be played at the chosen speed or stops. Only a matched file lines up with the notes.
 
-The score view has its own look under **Cinematic** and **Sheet music**. **Notes** (M) appear on their attack, wait faintly and light up when played, or are always printed. **Moving position line** (N) sweeps through the bar. **Attack glow** sets the light around struck notes, which grows with velocity. **Full glow** lights every staff line, clef, beam and title on attacks from a velocity you choose. Turn off **Animated controls** under **Light & effects** for a still interface.
+The score view has its own look under **Cinematic** and **Sheet music**. **Notes** (M) appear on their attack, wait faintly and light up when played, or are always printed. Faded notes stay lit once played. When a repeat goes back, the notes it plays again fade and wait for their next attack. **Moving position line** (N) sweeps through the bar. **Attack glow** sets the light around struck notes, which grows with velocity. **Full glow** lights every staff line, clef, beam and title on marked attacks only. Staccato is weakest, then sforzando, tremolo and accents. The light grows with velocity and the number of marked notes struck together. Scores without these marks, such as plain MIDI files, have no full glow. Turn off **Animated controls** under **Light & effects** for a still interface.
 
 The matcher uses the recording's pitches and attacks to retime the selected take, including note releases and pedals. It keeps the take's dynamics. A matched sound file can accompany a separate background video. **Media offset** shifts the file in milliseconds, with positive values playing a later moment. Local media and matches last for the session. A new piece clears its predecessor's match.
 

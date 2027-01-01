@@ -46,29 +46,38 @@ def recentre(ink, box, sp, taken):
             if v > best[0]: best = (v, x, y)
     return best[1], best[2]
 
+THICK, ONE_SIDED, INNER = .5, .3, 5.5                          # ledger lines: staff spaces, staff spaces, half spaces
+
 def ledgers(ink, staff, head, pos):
     """How many of the ledger lines this reading needs are really there, and where the last one is."""
     if abs(pos) < 6: return 1., None
     sp = staff.at(head.x)[1]; sign = 1 if pos > 0 else -1; need = range(6, abs(pos) + 1, 2); found = 0; y = staff.y(head.x, 4 * sign); last = None
-    hw = max(head.w, sp) / 2; reach = int(.34 * sp)
+    hw = max(head.w, sp) / 2; reach = int(.34 * sp); wide = reach + int(.3 * sp); inner = abs(staff.pos(head.x, head.y) + .09) < INNER
     for k in need:
-        guess = y - sign * sp; v = []
-        for d in range(-reach, reach + 1):
-            q = guess + d; c = max(ink.across(q, head.x - hw - .3 * sp, head.x - hw - .06 * sp), ink.across(q, head.x + hw + .06 * sp, head.x + hw + .3 * sp),
-                    .95 * min(ink.across(q, head.x - hw - .15 * sp, head.x - hw - .03 * sp), ink.across(q, head.x + hw + .03 * sp, head.x + hw + .15 * sp)))
-            if abs(q - head.y) > .75 * sp: c = max(c, ink.across(q, head.x - .45 * sp, head.x + .45 * sp))
-            v.append(c)
-        # the middle of the thin black run nearest to where the line should be
-        runs, d = [], 0
-        while d < len(v):
-            if v[d] > .6:
-                e = d
-                while e + 1 < len(v) and v[e + 1] > .6: e += 1
-                if e - d + 1 <= .36 * sp: runs.append((abs((d + e) / 2 - reach), (d + e) / 2 - reach, max(v[d:e + 1])))
-                d = e
-            d += 1
-        if runs: _, d, c = min(runs); y = guess + d; found += min(1., c / .8); last = (k * sign, y)
-        else: y = guess; found += .5 if max(v) > .6 else 0       # a blob: another head of the chord hides the line
+        guess = y - sign * sp; v, both = [], []
+        for d in range(-wide, wide + 1):
+            q = guess + d; l, r = ink.across(q, head.x - hw - .3 * sp, head.x - hw - .06 * sp), ink.across(q, head.x + hw + .06 * sp, head.x + hw + .3 * sp)
+            near = min(ink.across(q, head.x - hw - .15 * sp, head.x - hw - .03 * sp), ink.across(q, head.x + hw + .03 * sp, head.x + hw + .15 * sp))
+            c, two = max(l, r, .95 * near), near > .6
+            if abs(q - head.y) > .75 * sp: under = ink.across(q, head.x - .45 * sp, head.x + .45 * sp); c = max(c, under); two = two or under > .9
+            v.append(c); both.append(two)
+        def runs(lo, hi, most, clear):
+            """The middle of every black run near to where the line should be. Ink on one side only may be an accidental or the next head, so a line through both sides goes first."""
+            out, d = [], lo
+            while d < hi:
+                if v[d] > .6:
+                    e = d
+                    while e + 1 < hi and v[e + 1] > .6: e += 1
+                    mid = (d + e) / 2 - wide; two = any(both[d:e + 1])
+                    if e - d + 1 <= most * sp and abs(mid) <= reach and (not clear or d > lo and e < hi - 1) and (two or k > 6 or not inner):
+                        out.append((abs(mid) + (0 if two else ONE_SIDED * sp), mid, max(v[d:e + 1])))
+                    d = e
+                d += 1
+            return out
+        # Some plates have ledger lines as thick as a third of a space or more. They need two clear edges.
+        seen = runs(wide - reach, wide + reach + 1, .36, False) or runs(0, len(v), THICK, True)
+        if seen: _, d, c = min(seen); y = guess + d; found += min(1., c / .8); last = (k * sign, y)
+        else: y = guess; found += .5 if max(v[wide - reach:wide + reach + 1]) > .6 else 0       # a blob: another head of the chord hides the line
     return found / len(need), last
 
 def place(ink, system, h):
@@ -105,7 +114,9 @@ def heads(ink, systems, dets, floor=.3):
     # sizes, and a second look at boxes that are far too large
     for h in H:
         sp = systems[h.system].staves[0].space
-        if h.h > 1.5 * sp or h.w > 2.2 * sp:
+        # Most ink is no guide to the middle of a hollow head: it leads onto the nearest staff line.
+        inside = min(abs(s.pos(h.x, h.y)) for s in systems[h.system].staves) < 5
+        if h.h > (2. if inside and h.kind in ('half', 'whole') else 1.5) * sp or h.w > 2.2 * sp:
             h.x, h.y = recentre(ink, h.box, sp, [(o.x, o.y) for o in H if o is not h and o.system == h.system]); h.w, h.h = 1.25 * sp, sp
     out = []
     for h in sorted(H, key=lambda h: -h.conf):
@@ -211,12 +222,17 @@ def gathered(dets, sp):
         else: out.append(dict(d))
     return out
 
+def digit(d, sp):
+    """A fingering beside a head, mistaken for a sharp. A sharp is at least half as high again as it is wide, a double sharp about square."""
+    x0, y0, x1, y1 = d['xyxy']; w, h = x1 - x0, y1 - y0
+    return d['cls'] == 'accid_sharp' and h < 1.5 * w and h < 1.8 * sp or d['cls'] == 'accid_dsharp' and h > 1.25 * w and d['conf'] < .75
+
 def accidentals(dets, sp, floor=.35, squiggle=0., gather=False):
     """[(alteration, x0, y, x1, conf)], with two flats side by side read as one double flat.
     A sign lying on a rolled chord's wavy line can be asked for more confidence."""
     if gather: dets = [d for d in dets if not d['cls'].startswith('accid_')] + gathered(dets, sp)
     waves = [d['xyxy'] for d in dets if d['cls'] == 'arpeg' and d['conf'] > .3] if squiggle else []
-    A = [dict(d) for d in unique([d for d in dets if d['cls'].startswith('accid_') and d['conf'] > min(.2, floor)], .5) if d['cls'][6:] in ALTER]
+    A = [dict(d) for d in unique([d for d in dets if d['cls'].startswith('accid_') and d['conf'] > min(.2, floor)], .5) if d['cls'][6:] in ALTER and not digit(d, sp)]
     F = sorted((d for d in A if d['cls'] == 'accid_flat'), key=lambda d: d['xyxy'][0]); gone = set()
     for i, a in enumerate(F):
         p = a['xyxy']
@@ -244,6 +260,24 @@ def read_page(gray, dets, supported=False):
     ink, Y = layout(gray, dets, supported); H = heads(ink, Y, dets)
     return Page(Y, H, octave_lines(ink, Y, dets, H), dets, ink.w, ink.h)
 
+def paired_natural(hs, weak, flats, sp):
+    """Two staggered adjacent heads, a flat and a faint natural beside it.
+    Require distinct sign columns in the same order as the pitches.
+    """
+    for x0, y0, x1, y1 in weak:
+        y = (y0+y1)/2
+        if not 2*sp < y1-y0 < 4*sp or not .4*sp < x1-x0 < 1.25*sp:
+            continue
+        for h in hs:
+            if h.printed is not None or abs(h.y-y) > .25*sp or not sp < h.x-x1 < 2.5*sp:
+                continue
+            if any(o.bar == h.bar and o.printed == -1 and o.pos == h.pos-1
+                   and .7*sp < o.x-h.x < 1.6*sp and abs(o.y-h.y-.5*sp) < .25*sp
+                   and x1-.2*sp < left < x1+.5*sp and abs(cy-o.y) < .25*sp
+                   for o, left, cy in flats):
+                h.printed = 0
+
+
 def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3)):
     """Fill in clef, step, alteration, octave and MIDI pitch of every head, with what carries over from page to page."""
     pages = [p for p in pages if p.systems]; G = [signs(p.systems, p.dets) for p in pages]
@@ -253,6 +287,7 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
     for p, (clefs, _, meters) in zip(pages, G):
         Y, H, D = p.systems, p.heads, p.dets; p.lines, carry = settle(p.lines, Y, carry, *dashed); lines = p.lines; keys = p.keys = T[k:k + len(Y)]; k += len(Y); p.meters = meters
         accs = accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), floor, squiggle, gather) if Y else []; by = defaultdict(list)
+        weak = [d['xyxy'] for d in D if d['cls'] == 'accid_natural' and .2 < d['conf'] < floor]
         for h in H: by[h.system, h.staff].append(h)
         for i, sy in enumerate(Y):
             for s in sy.staves:
@@ -268,6 +303,10 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
                     if c: mine.append((*min(c), -conf, a, x0, y))
                 for c, j, _, a, *_ in sorted(mine):
                     if hs[j].printed is None: hs[j].printed = a
+                if weak:
+                    flats = [(hs[j], x0, y) for _, j, _, a, x0, y in mine if a == -1]
+                    if flats:
+                        paired_natural(hs, weak, flats, sp)
                 held, bar = {}, -1
                 for h in sorted(hs, key=lambda h: (h.bar, h.x)):
                     if h.bar != bar: held, bar = {}, h.bar

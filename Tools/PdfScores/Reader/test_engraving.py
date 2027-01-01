@@ -1,0 +1,398 @@
+"""Rules of engraving the reader leans on, each on a small hand-made case. No model, no piece, no edition.
+python test_engraving.py"""
+from types import SimpleNamespace as NS
+import unittest
+import beam_sums, clock, clockread, curves, heights, pitch
+import theory as T
+from clock import Q, Event
+
+SP = 20.
+
+
+def head(x, pos, kind='16th', stem='down', y=None, line=None):
+    return NS(x=x, y=200-pos*SP/2 if y is None else y, w=24., h=20., pos=pos, kind=kind, stem=stem, system=0, staff=0, bar=0,
+              grace=False, conf=1., line=line, midi=60, step=35, alter=0, shift=0)
+
+
+def staff(drift=0.):
+    """Ten pixels a step around a middle line at y = 200. The reader's measure sits .09 low, as on real pages."""
+    return NS(space=SP, at=lambda x: (200., SP), pos=lambda x, y: (200-y)/(SP/2)-.09+drift)
+
+
+def page(drift=0.):
+    return NS(systems=[NS(staves=[staff(drift), staff(drift)])])
+
+
+def ev(x, value, pitch=60, staff=0, stem=1, group=(), **more):
+    h = head(x, 0)
+    h.midi, h.staff = pitch, staff
+    values = value if isinstance(value, dict) else {value: 1.}
+    return Event(x, staff, [h], {round(v*Q): p for v, p in values.items()}, {'none': 1.}, stem=stem, beams=frozenset(group), **more)
+
+
+class SharedPulse(unittest.TestCase):
+    def test_crossing_run_needs_final_beam_and_quarter_columns(self):
+        line = [ev(30*j, .5, staff=int(j<5), group=(j//3,)) for j in range(6)]
+        anchors = [ev(5, 1), ev(95, 1)]
+        anchors[1].on = Q
+        notes = line+anchors
+        self.assertEqual([t for _, t, _ in beam_sums.crossing_run(notes, 2*Q)], [j*Q//3 for j in range(6)])
+        anchors[1].x = 130
+        self.assertFalse(beam_sums.crossing_run(notes, 2*Q))
+        anchors[1].x = 95
+        line[-1].beams = frozenset()
+        self.assertFalse(beam_sums.crossing_run(notes, 2*Q))
+
+    def test_rest_on_preceding_quarter_needs_a_matching_figure(self):
+        line = [ev(10, 1)]+[ev(20*j, .25, group=(j//4,)) for j in range(8)]
+        line[0].duration = Q
+        line[1].heads = line[5].heads = []
+        for e, k in zip(line, (0,0,4,6,7,8,9,10,11)):
+            e.on = k*Q//4
+        self.assertEqual([t for _, t, _ in beam_sums.displaced_rest(line, Q)], [0,Q,5*Q//4])
+        line[-1].on -= Q//4
+        self.assertFalse(beam_sums.displaced_rest(line, Q))
+
+
+    def test_repeat_requires_a_curve_and_both_stubs(self):
+        held, rows = [], []
+        arcs = [(0, 0, (100, 170, 140, 190), 1., (180, 180, 1)),
+                (0, 1, (0, 170, 40, 190), 1., (180, 180, 1)),
+                (0, 2, (100, 170, 150, 190), 1., (180, 180, 1))]
+        for j in (0, 1):
+            for t, midi in enumerate((65, 64, 62, 62, 60, 59)):
+                h = head(40 if t == 3 else 100, 0)
+                h.midi = midi
+                held.append(NS(bar=2*j+int(t>=3), event=NS(staff=0), head=h,
+                               at=t, end=t+1, system=2 if j else int(t>=3)))
+            f = [0.]*25
+            f[0], f[1], f[7] = 1., 2., 1.
+            rows.append((f, 2*j, held[-4], held[-3]))
+        def found():
+            return curves.repeated_curves(held, rows, arcs, {0:20, 1:20}, {0:140})
+        self.assertEqual(found(), {0, 1})
+        arcs[1] = (*arcs[1][:3], .1, arcs[1][4])
+        self.assertFalse(found())
+
+
+    def test_staggered_natural_needs_two_distinct_signs(self):
+        a, b = head(100, 1), head(124, 0)
+        a.printed, b.printed = None, -1
+        weak = [(45, 160, 60, 220)]
+        pitch.paired_natural([a, b], weak, [(b, 46, 200)], SP)
+        self.assertIsNone(a.printed)
+        pitch.paired_natural([a, b], weak, [(b, 65, 200)], SP)
+        self.assertEqual((a.printed, b.printed), (0, -1))
+
+
+    def test_grace_tail_needs_a_small_detected_head_on_the_step(self):
+        p = page()
+        a, b, main = head(10, 2), head(30, 1), head(75, 1)
+        a.grace = b.grace = True
+        p.heads = [a, b, main]
+        p.dets = [dict(cls='note_32nd', conf=.2, attrs={'grace': 'acc'}, xyxy=(38, 180, 62, 200))]
+        clockread.grace_tail(p)
+        self.assertEqual(len(p.heads), 3)
+        p.dets[0]['xyxy'] = (38, 190, 62, 210)
+        clockread.grace_tail(p)
+        self.assertTrue(p.heads[-1].grace)
+        self.assertEqual(p.heads[-1].pos, 0)
+        clockread.grace_tail(p)
+        self.assertEqual(len(p.heads), 4)
+
+
+    def test_split_chord_retains_every_note_in_pattern(self):
+        a, b = ev(10, .5, 60), ev(10, .5, 64)
+        chord = ev(10, .5, 60)
+        chord.heads += b.heads
+        self.assertEqual(beam_sums.pattern([a, b]), beam_sums.pattern([chord]))
+        self.assertNotEqual(beam_sums.pattern([a]), beam_sums.pattern([chord]))
+
+    def test_repeated_pair_needs_independent_full_bar(self):
+        from collections import Counter
+        a, b = ev(10, .5, group=(1,)), ev(40, .25, group=(1,))
+        a.duration, b.on, b.duration = Q//2, Q//2, Q//4
+        line = [a, b, ev(10, 1, staff=1), ev(70, 1)]
+        line[2].duration = line[3].duration = line[3].on = Q
+        index = Counter()
+        self.assertFalse(beam_sums.repeated_dot(line, 2*Q, Q, index))
+        index[2*Q, beam_sums.pattern(line, [(a, 0, 3*Q//4), (b, 3*Q//4, Q//4)])] = 1
+        line[2].heads[0].midi += 1
+        self.assertFalse(beam_sums.repeated_dot(line, 2*Q, Q, index))
+        line[2].heads[0].midi -= 1
+        self.assertTrue(beam_sums.repeated_dot(line, 2*Q, Q, index))
+        self.assertEqual((a.duration, b.on), (3*Q//4, 3*Q//4))
+        import clock_score
+        self.assertEqual(clock_score.printed(a), ('eighth', 1))
+        self.assertEqual(clock_score.printed(b), ('16th', 0))
+
+    def test_dotted_pair_needs_both_written_values(self):
+        a = ev(20, {.25: .9, .375: .1})
+        b = ev(50, {.125: .8, .25: .2})
+        a.on, b.on = 0, Q//4
+        a.duration = b.duration = Q//4
+        def pairs():
+            return list(beam_sums.uneven_pairs([a, b], Q))
+        self.assertEqual(pairs(), [[(a, 0, 3*Q//8), (b, 3*Q//8, Q//8)]])
+        a.values = {Q//4: 1.}
+        self.assertFalse(pairs())
+        a.values[3*Q//8] = .1
+        b.values = {Q//4: 1.}
+        self.assertFalse(pairs())
+
+    def test_split_chord_cannot_supply_a_third_attack(self):
+        notes = [ev(x, .5, group=(1,)) for x in (10, 50, 52)]
+        for e, tick in zip(notes, (0, Q//3, Q//3)):
+            e.on, e.duration, e.group = tick, Q//3, 1
+        self.assertFalse(beam_sums.proposals(notes, Q, Q, (0,)))
+        notes[-1].x = 90
+        self.assertTrue(beam_sums.proposals(notes, Q, Q, (0,)))
+
+    def test_aligned_second_beat_survives_a_false_dot(self):
+        bass, later, top = ev(10, 1, staff=1), ev(110, 3, staff=1), ev(112, 1)
+        later.on = top.on = Q
+        self.assertFalse(beam_sums.proposals([bass, later, top], 3*Q, Q))
+        self.assertTrue(beam_sums.proposals([later, top], 3*Q, Q))
+
+    def test_handoff_in_either_direction(self):
+        for side in (0, 1):
+            line = [ev(x*30, .5, staff=s ^ side) for x, s in enumerate((1, 1, 1, 0, 0, 1))]
+            outer = [ev(1, 1, staff=side), ev(165, .25, staff=side)]
+            places = beam_sums.interlocked(outer+line, 2*Q)
+            self.assertEqual([t for _, t, tri in places if tri], [k*Q//3 for k in range(6)])
+            self.assertEqual(places[-1][1], 7*Q//4)
+            doubled = ev(32, .5, staff=1 ^ side)
+            full = beam_sums.interlocked(outer+line+[doubled], 2*Q)
+            self.assertEqual([tick for e, tick, _ in full if e is doubled], [Q//3])
+            self.assertFalse(beam_sums.interlocked(outer+line[:-1], 2*Q))
+            line[2].staff = side
+            self.assertFalse(beam_sums.interlocked(outer+line, 2*Q))
+
+
+class Heights(unittest.TestCase):
+    def test_column_is_at_least_a_third(self):
+        low, high = head(100, 7), head(101, 8, y=200-9*SP/2)
+        high.y += 1.                                              # a little off its line, so it is the one to move
+        heights.stacked(high, [low, high], page())
+        self.assertEqual(high.pos, 9)
+
+    def second(self, xs, kinds=('16th', '16th'), stems=('down', 'down')):
+        """A head two steps up by its reading, one step up by its ink."""
+        a, b = head(xs[0], 6, kinds[0], stems[0]), head(xs[1], 8, kinds[1], stems[1], y=200-7*SP/2)
+        heights.stacked(b, [a, b], page())
+        return b.pos
+
+    def test_second_has_its_lower_head_on_the_left(self):
+        self.assertEqual(self.second((100, 124)), 7)
+        self.assertEqual(self.second((124, 100)), 8)              # two notes one after the other
+
+    def test_two_voices_may_cross(self):
+        self.assertEqual(self.second((124, 100), stems=('down', 'up')), 7)
+        self.assertEqual(self.second((124, 100), kinds=('quarter', 'half')), 7)
+
+    def test_neighbours_settle_a_ledger_head(self):
+        row = [head(100+30*k, 7) for k in range(5)]
+        row[2].pos = 8
+        heights.level(row, page())
+        self.assertEqual([h.pos for h in row], [7]*5)
+
+    def test_common_drift_moves_nothing(self):
+        row = [head(100+30*k, 7) for k in range(5)]
+        heights.level(row, page(.7))
+        self.assertEqual([h.pos for h in row], [7]*5)
+
+
+class Signs(unittest.TestCase):
+    def test_fingering_is_no_sharp(self):
+        d = lambda cls, w, h, conf=.9: dict(cls='accid_'+cls, xyxy=(0, 0, w, h), conf=conf)
+        self.assertTrue(pitch.digit(d('sharp', 20, 26), SP))
+        self.assertFalse(pitch.digit(d('sharp', 19, 53), SP))
+        self.assertTrue(pitch.digit(d('dsharp', 18, 28, .5), SP))
+        self.assertFalse(pitch.digit(d('dsharp', 20, 20, .5), SP))
+
+
+class Stems(unittest.TestCase):
+    def groups(self, *notes):
+        line = NS(way=-1, beam=3, x=112.)
+        hs = [head(x, pos, line=line) for x, pos in notes]
+        return sorted(sorted(h.x for h in g) for g in clock.stems(hs, SP))
+
+    def test_quick_notes_side_by_side(self):
+        self.assertEqual(self.groups((100, 5), (124, 4)), [[100], [124]])
+
+    def test_real_second_stays_together(self):
+        self.assertEqual(self.groups((100, 4), (124, 5)), [[100, 124]])
+
+
+class Curves(unittest.TestCase):
+    def test_slur_to_a_note_between(self):
+        def n(x, at, end):
+            return NS(head=NS(x=x), event=NS(staff=0, stem=1), bar=0, at=at, end=end)
+        a, mid, z = n(100, 0., .5), n(200, .5, 1.), n(300, 1., 1.5)
+        self.assertTrue(curves.skips(a, z, [a, mid, z], 210))
+        self.assertFalse(curves.skips(a, z, [a, mid, z], 290))
+
+
+class Beams(unittest.TestCase):
+    def correct(self, events, beats=2, **k):
+        C = dict(clock.COST, blank=.8)
+        cost = clockread.settle(events, beats*Q, SP, C)
+        import theory_repair as R
+        return beam_sums.correct(events, beats*Q, SP, C, cost, Q, clockread.settle, R.snapshot, R.restore, **k)[1]
+
+    def decoded(self, *notes, group=1):
+        out = []
+        for x, value, on, length in notes:
+            e = ev(x, value, group=(group,))
+            e.on, e.duration, e.group, e.ratio, e.skipped = round(on*Q), round(length*Q), group, 'none', False
+            out.append(e)
+        return out
+
+    def test_missing_dot(self):
+        g = self.decoded((100, .5, 0, .5), (190, .125, .5, .125), (225, .125, .75, .125))
+        (what, places), = beam_sums.proposals(g, 2*Q, Q)
+        self.assertEqual(what, 'dot missed under the beam')
+        self.assertEqual([t/Q for _, t, _ in places], [0, .75, .875])
+
+    def test_plausible_values_that_fill_the_beat(self):
+        g = self.decoded((100, {.75: .74, .375: .25}, 0, .375), (160, {.25: .42, .125: .58}, .375, .125))
+        self.assertEqual(beam_sums.filled(g, Q), ([0, round(.75*Q)], [round(.75*Q), round(.25*Q)]))
+
+    def test_rest_in_the_beat_needs_no_filling(self):
+        g = self.decoded((130, .25, .25, .25), (160, {.5: .6, .75: .4}, .75, .5))
+        pause = Event(100, 0, [], {round(.25*Q): 1.}, {'none': 1.})
+        pause.on, pause.duration, pause.group, pause.ratio, pause.skipped = 0, round(.25*Q), -1, 'none', False
+        self.assertTrue(beam_sums.proposals(g, 2*Q, Q))
+        self.assertEqual(beam_sums.proposals([pause, *g], 2*Q, Q), [])
+
+    def test_beat_already_taken(self):
+        a = self.decoded((100, .75, 0, .75), (160, .25, .75, .25))
+        b = self.decoded((200, .75, .5, .75), (260, .25, 1.5, .25), group=2)
+        places = [p for w, p in beam_sums.proposals(a+b, 2*Q, Q) if w == 'dot missed under the beam']
+        self.assertEqual([[t/Q for _, t, _ in p] for p in places], [[1, 1.75]])
+
+    def test_beams_of_two_staves(self):
+        up = self.decoded((100, .5, 0, .5), (200, .5, .5, .5))
+        low = self.decoded((100, .25, 0, .25), (200, .25, .5, .25))
+        for e in low:
+            e.staff, e.stem = 1, -1
+        self.assertEqual([len(g) for g in beam_sums.runs(up+low)], [2, 2])
+
+    def test_sound_bar_is_left_alone(self):
+        bar = [ev(100+50*k, .5, group=(k//2,)) for k in range(4)]
+        self.assertEqual(self.correct(bar), [])
+
+    def rest(self, x, value, on):
+        r = Event(x, 0, [], {round(value*Q): 1.}, {'none': 1.})
+        r.on, r.duration, r.group, r.ratio, r.skipped = round(on*Q), round(value*Q), -1, 'none', False
+        return r
+
+    def places(self, events, kind, beats=2):
+        return [[(t/Q, v/Q) for _, t, v in p] for w, p in beam_sums.proposals(events, beats*Q, Q) if w == kind]
+
+    def test_dot_needs_a_trace(self):
+        short = [(190, {.062: .9, .125: .1}, .5, .062), (225, {.062: .9, .125: .1}, .6, .062)]
+        lines = [NS(left=0, right=1), NS(left=1, right=3), NS(left=3, right=0)]
+        for trace, want in ((.1, [0, .75, .875]), (0., None)):
+            g = self.decoded((100, {.5: 1-trace, .75: trace}, 0, .5), *short)
+            for e, line in zip(g, lines):
+                e.heads[0].line = line
+            found = beam_sums.inferred(g, Q)
+            self.assertEqual(found and [t/Q for t in found[0]], want)
+
+    def test_values_that_fill_the_bar(self):
+        low = self.decoded((140, 1., .25, 1.), (200, 1., 1, 1.), group=-1)
+        self.assertEqual(self.places(low, 'values that fill the bar'), [[(0, 1), (1, 1)]])
+
+    def test_notes_struck_together_do_not_fill_the_bar(self):
+        low = self.decoded((100, 1., 0, 1.), (118, 1., 0, 1.), group=-1)
+        self.assertEqual(self.places(low, 'values that fill the bar'), [])
+
+    def test_triplets_without_a_number_do_not_fill_the_bar(self):
+        low = self.decoded(*((100+30*k, .5, k/3, 1/3) for k in range(4)), group=-1)
+        self.assertEqual(self.places(low, 'values that fill the bar'), [])
+
+    def test_rest_read_too_long(self):
+        g = self.decoded((130, .25, .5, .25), (160, .25, .75, .25), (190, .25, 1, .25))
+        want = [[(0, .25), (.25, .25), (.5, .25), (.75, .25)]]
+        self.assertEqual(self.places([self.rest(100, .5, 0), *g], 'a rest read too long'), want)
+        self.assertEqual(self.places([self.rest(100, .5, .5), *g], 'a rest read too long'), [])
+
+    def test_two_dotted_pairs_fill_the_bar(self):
+        a = self.decoded((100, .75, 0, .5), (160, .25, .5, .25))
+        b = self.decoded((200, .75, .75, .75), (260, .25, 1.5, .25), group=2)
+        self.assertEqual(self.places(a+b, 'dots missed under the beams'), [[(0, .75), (.75, .25), (1, .75), (1.75, .25)]])
+
+
+class Plates(unittest.TestCase):
+    """Signs of old plates, drawn in ink."""
+    def sheet(self, natural, signs=3, extra=0):
+        import numpy as np
+        g = np.full((400, 400), 230, np.uint8)
+        g[160:241:20] = 60
+        for k in range(signs):
+            x, y = 100+18*k, 150+(k % 2)*20
+            g[y:y+50, x:x+2] = 40
+            if natural:
+                g[y+18:y+68, x+10:x+12] = 40
+            else:
+                g[y+28:y+48, x+10:x+12] = 40
+        box = [98, 150, 98+18*signs+extra, 240]
+        return g, box
+
+    def key(self, natural, conf=.5, **k):
+        g, box = self.sheet(natural, **k)
+        p = NS(systems=[NS(staves=[staff()])], dets=[dict(cls='keySig_3f', conf=conf, xyxy=box)], zoom=1)
+        near, clockread.pitch.nearest = clockread.pitch.nearest, lambda *a: (0, 0, 0.)
+        try:
+            clockread.cancelled(p, lambda: g)
+        finally:
+            clockread.pitch.nearest = near
+        return p.dets[0]['cls']
+
+    def test_naturals_cancel_a_key(self):
+        self.assertEqual(self.key(True), 'keySig_0')
+
+    def test_flats_stay(self):
+        self.assertEqual(self.key(False), 'keySig_3f')
+
+    def test_certain_or_wide_signatures_stay(self):
+        self.assertEqual(self.key(True, conf=.95), 'keySig_3f')
+        self.assertEqual(self.key(True, extra=20), 'keySig_3f')
+
+    def test_old_quarter_rest(self):
+        flat, real = head(100, 2, 'quarter'), head(200, 2, 'quarter')
+        flat.h, flat.conf = 13., .35
+        p = NS(systems=[NS(staves=[staff()])], heads=[flat, real], reserve=[], dets=[])
+        clockread.old_rests(p)
+        self.assertEqual([h.x for h in p.heads], [200])
+        self.assertEqual([d['cls'] for d in p.dets], ['rest_quarter'])
+
+
+
+class Passages(unittest.TestCase):
+    def score(self, *parts):
+        """Bars of 2/4, each part (bars, notes a beat)."""
+        tones, measures = [], []
+        for n, division in parts:
+            for _ in range(n):
+                k = len(measures)
+                measures.append(T.Measure(2.*k, 2., 0, (2, 4), 'plain'))
+                tones += [T.Tone(2.*k+j/division, 1/division, 60+j % 5, 0, k) for j in range(2*division)]
+        return tones, measures
+
+    def test_change_of_figuration(self):
+        tones, measures = self.score((16, 4), (16, 3))
+        self.assertEqual(T.passages(tones, measures, [(0, 32)]), [(0, 16), (16, 32)])
+
+    def test_one_figuration_is_one_passage(self):
+        tones, measures = self.score((32, 4))
+        self.assertEqual(T.passages(tones, measures, [(0, 32)]), [(0, 32)])
+
+    def test_sections_keep_their_bounds(self):
+        tones, measures = self.score((16, 4), (16, 3))
+        self.assertEqual(T.passages(tones, measures, [(0, 15), (15, 32)])[0][1], 15)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -5,13 +5,15 @@ for k in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):   # one
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
+from functools import lru_cache
 import numpy as np
 import bench, clock, curves, evidence
+import pitch
 from pitch import name_all, signs as page_signs
-import second_look
+import second_look, twins
 from evidence import CACHE, ROOT, OLIMPIC
 
-GEOMETRY = ROOT/'Saved/Omr/clock/pages20'
+GEOMETRY = ROOT/'Saved/Omr/clock/pages22'
 WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
 
 
@@ -46,6 +48,172 @@ def enlarged(gray, data):
     return gray, {**data, 'dets': dets, 'tokens': tokens, 'shape': gray.shape}, k
 
 
+STEMMED = .12                                       # a faint head on a proven stem
+CLOSE, SHARED = .7, 4.                              # how nearly as good the other staff must be: alone, and with a chord there
+
+
+def across(ink, page):
+    """Put heads between two staves on the staff their stem belongs to.
+
+    Between two staves a slur can pass for a ledger line. A head goes with the rest of the chord on its stem, and the
+    stem of a chord far outside a staff points back to that staff."""
+    from heights import refine
+    from pitch import Page
+    held = [h for h in page.heads if h.line and not h.grace]
+    space = lambda h: page.systems[h.system].staves[h.staff].space
+
+    def move(hs, r, limit):
+        """Move these heads to staff r if each has a place there and the ledger lines bear it out."""
+        if not all(any(q == r and diff < limit for q, _, diff in h.others) for h in hs):
+            return False
+        before = [(h.staff, h.pos) for h in hs]
+        for h in hs:
+            h.staff, h.pos = r, next(pos for q, pos, _ in h.others if q == r)
+        if len(refine(ink, Page(page.systems, list(hs), [], page.dets)).heads) == len(hs):
+            return True
+        for h, old in zip(hs, before):
+            h.staff, h.pos = old
+        return False
+
+    def one_stem(h, o):
+        sp = space(h)
+        return (h.system == o.system and h.line.way == o.line.way and abs(h.line.x-o.line.x) < .25*sp
+                and abs(h.line.tip-o.line.tip) < .3*sp and abs(h.x-o.x) < 1.5*sp)
+
+    for h in held:
+        mates = [o for o in held if o is not h and one_stem(h, o)]
+        rows = {o.staff for o in mates}
+        if len(rows) == 1 and h.staff not in rows and abs(h.pos) > 6:
+            move([h], rows.pop(), SHARED)
+    groups = defaultdict(list)
+    for h in held:
+        groups[id(h.line), h.system, h.staff].append(h)
+    for (_, i, row), hs in groups.items():
+        s, side, sp = hs[0].line, 1 if hs[0].pos > 0 else -1, space(hs[0])
+        if s.way != side or any(h.pos*side < 7 for h in hs):
+            continue
+        # A beam from here to heads that stay would hold this chord on their staff.
+        if any(o.system == i and o.staff == row and o.pos*side < 7 and o.line.way == s.way
+               and abs(o.line.x-s.x) < 4*sp and abs(o.line.tip-s.tip) < sp for o in held):
+            continue
+        for r in {r for h in hs for r, pos, diff in h.others if diff < CLOSE and pos*side < 0}:
+            if abs(page.systems[i].staves[r].pos(s.x, s.tip)) <= 5.5 and move(hs, r, CLOSE):
+                break
+
+
+def same_stem(page):
+    """Bring back a faint head on a beamed stem that other heads already prove.
+
+    A solid one joins them. Where the only head there is hollow, which no beamed stem can carry, it takes its place."""
+    on = defaultdict(list)
+    for h in page.heads:
+        if h.line and h.line.beam >= 0 and not h.grace:
+            on[id(h.line)].append(h)
+    solid = [h.core for h in page.heads if not h.grace and h.line and not clock.hollow(h)]
+    if not solid:
+        return
+    dark = .9*float(np.median(solid))
+    back = []
+    for h in page.reserve:
+        mates = on.get(id(h.line), ()) if h.line else ()
+        if not mates or h.conf < STEMMED or clock.hollow(h) or h.core < dark or any(h is g for g in page.heads):
+            continue
+        sp = page.systems[h.system].staves[h.staff].space
+        if any((g.system, g.staff) != (h.system, h.staff) or abs(g.y-h.y) < .8*sp or abs(g.x-h.x) > .4*sp for g in mates):
+            continue
+        white = [g for g in mates if clock.hollow(g)]
+        beamed = [g for g in page.heads if g.line and g.line.beam == h.line.beam and g.line is not h.line]
+        if white and (len(white) < len(mates) or any(clock.hollow(g) for g in beamed)):
+            continue
+        if white:
+            page.heads = [g for g in page.heads if not any(g is w for w in white)]
+        back.append(h)
+        on[id(h.line)].append(h)
+    page.heads = sorted(page.heads+back, key=lambda h: (h.system, h.bar, h.x))
+    page.reserve = [h for h in page.reserve if not any(h is b for b in back)]
+
+
+def strokes(gray, box, sp):
+    """Vertical strokes in a box as (x, top, length), in staff spaces.
+
+    Two close together with the same top are the edges of one thick stroke."""
+    x0, y0, x1, y1 = box
+    k = gray[max(0, int(y0-.5*sp)):int(y1+.5*sp), max(0, int(x0-.3*sp)):int(x1+.3*sp)].astype(float)
+    if not k.size:
+        return []
+    paper, dark = np.percentile(k, (80, 3))
+    ink = k < paper-.38*(paper-dark)
+    longest, top = np.zeros(ink.shape[1]), np.zeros(ink.shape[1])
+    for x in range(ink.shape[1]):
+        run = 0
+        for y, v in enumerate(ink[:, max(0, x-1):x+2].any(1)):
+            run = run+1 if v else 0
+            if run > longest[x]:
+                longest[x], top[x] = run, y+1-run
+    out = []
+    near = int(.28*sp)
+    while len(longest) and longest.max() > 1.1*sp:
+        x = int(longest.argmax())
+        if not any(abs(x/sp-a) < .5 and abs(top[x]/sp-b) < .5 for a, b, _ in out):
+            out.append((x/sp, top[x]/sp, longest[x]/sp))
+        longest[max(0, x-near):x+near+1] = 0
+    return out
+
+
+STALK = 2.1                                       # spaces: the stem of a flat, or either stem of a natural
+
+
+def cancelled(page, gray):
+    """Naturals that cancel a key, taken for its flats. They stand in the same places, but each has two long strokes.
+
+    The detector must be in doubt, the last sign must be a natural too, and the box must hold no new key after them."""
+    zoom = getattr(page, 'zoom', 1) or 1
+    for k, d in enumerate(page.dets):
+        if not (d['cls'].startswith('keySig_') and d['cls'].endswith('f') and .05 < d['conf'] < .9):
+            continue
+        n = int(d['cls'][7:-1])
+        where = pitch.nearest(page.systems, (d['xyxy'][0]+d['xyxy'][2])/2, (d['xyxy'][1]+d['xyxy'][3])/2, 7) if n > 1 else None
+        if where is None:
+            continue
+        sp = page.systems[where[0]].staves[where[1]].space/zoom
+        if d['xyxy'][2]-d['xyxy'][0] > 1.05*n*sp*zoom:             # too wide for the naturals alone: a new key follows them
+            continue
+        found = strokes(gray(), [v/zoom for v in d['xyxy']], sp)
+        if found and max(found)[2] >= STALK and sum(s[2] >= STALK for s in found) >= max(2*n-1, n+2):
+            page.dets[k] = {**d, 'cls': 'keySig_0', 'conf': 1., 'votes': {'keySig_0': 1.}}
+
+
+def crosses(page, gray):
+    """A fingering 2 taken for a double sharp. Only an unsure sign that is not its own mirror image goes."""
+    zoom = getattr(page, 'zoom', 1) or 1
+    for d in page.dets:
+        if (d['cls'] == 'accid_dsharp' and .2 < d['conf'] < .75
+                and not twins.crossed(gray(), [v/zoom for v in d['xyxy']])):
+            d['conf'] = 0.                                # kept in its place: curves are known by their number
+
+
+def old_rests(page):
+    """Old plates print the quarter rest as a short bar on a thin stroke. The detector takes the bar for a note.
+
+    It is flatter than a head, hardly believed, inside the staff, and has no stem to speak of."""
+    company = defaultdict(int)
+    for h in [*page.heads, *page.reserve]:
+        if h.line:
+            company[id(h.line)] += 1
+    out = []
+    for h in [*page.heads, *page.reserve]:
+        sp = page.systems[h.system].staves[h.staff].space
+        stub = not h.line or (h.line.beam < 0 and h.line.way < 0 and company[id(h.line)] == 1 and abs(h.line.tip-h.y) < 2.3*sp)
+        if h.kind == 'quarter' and not h.grace and h.conf < .7 and h.h < .83*sp and abs(h.pos) < 4 and stub:
+            out.append(h)
+    for h in out:
+        sp = page.systems[h.system].staves[h.staff].space
+        page.dets.append(dict(cls='rest_quarter', conf=.9, votes={'rest_quarter': .9},
+                              xyxy=[h.x-h.w/2, h.y-h.h/2, h.x+h.w/2, h.y+1.9*sp]))
+    page.heads = [h for h in page.heads if not any(h is o for o in out)]
+    page.reserve = [h for h in page.reserve if not any(h is o for o in out)]
+
+
 def page_of(png, cache):
     """(page geometry with heads, evidence tokens, curve ends), computed once."""
     import cv2
@@ -61,13 +229,16 @@ def page_of(png, cache):
     data = evidence.load(cache)
     gray, data, zoom = enlarged(gray, data)
     ink, systems = layout(gray, data['dets'], True)
+    data = {**data, 'dets': data['dets']+twins.missed_heads(gray, ink.m, systems, data['dets'])}
     page = Page(systems, heads(ink, systems, data['dets'], floor=FAINT), [], data['dets'], ink.w, ink.h)
     # Measure reserves separately so their boxes cannot displace a stronger head or turn its stem.
     faint = [h for h in heads(ink, systems, data['dets'], floor=.08) if h.conf < FAINT and not h.grace]
     reserve = refine(ink, Page(systems, faint, [], page.dets)).heads
     attach(ink.m, refine(ink, page), gray, reserve)
+    across(ink, page)
     page.reserve = reserve + [h for h in page.heads if not h.grace and not standing(h, page.dets)]
     page.heads = [h for h in page.heads if standing(h, page.dets)]
+    page.dets = page.dets+twins.missed_signs(gray, page)
     page.chains = []
     page.lines = octave_lines(ink, systems, page.dets, page.heads, page.chains)
     page.zoom = zoom
@@ -204,6 +375,54 @@ def assemble(pages, ends, L, evs, numbers, tie_rule=curves.RULE, taken=None):
     return out, ties
 
 
+def pulsing_stroke(strip, space):
+    """A worn arpeggio may have a solid core. Its width still pulses once per wave."""
+    if len(strip) < 3.5*space or strip.shape[1] < .7*space:
+        return False
+    width = (strip > 0).sum(1)/space
+    low, mid, high = np.percentile(width, [10, 50, 90])
+    if not (.08 < low and .24 < mid < .55 and high-low > .16 and high < .76):
+        return False
+    delta = width-width.mean()
+    power = np.abs(np.fft.rfft(delta))**2
+    freq = np.fft.rfftfreq(len(width), 1/space)
+    return power[(freq > .75) & (freq < 1.8)].sum() > .38*power.sum()
+
+
+def rolled_edges(page, png):
+    """Before assigning time, distinguish repeated grand-staff rolls from bar lines."""
+    import marks
+    mask = None
+    for i, sy in enumerate(page.systems):
+        if len(sy.staves) != 2:
+            continue
+        upper, lower = sy.staves
+        sp = upper.space
+        candidates = []
+        heads = [h for h in page.heads if h.system == i and not h.grace]
+        for j, x in enumerate(sy.bars[1:-1], 1):
+            if sy.marks[j] != 'barLine_single' or sy.bars[j+1]-x > 12.5*sp:
+                continue
+            near = [h for h in heads if .6*sp < h.x-x < 5*sp]
+            if len(near) < 5 or len({h.staff for h in near}) < 2:
+                continue
+            if mask is None:
+                mask = marks.ink_of(png, page)
+            strip = mask[int(upper.y(x, -5)):int(lower.y(x, 5)), int(x-.46*sp):int(x+.46*sp)]
+            if pulsing_stroke(strip, sp):
+                candidates.append((j, x))
+        # A run of short apparent bars has two consecutive wave edges.
+        # Isolated strokes on long measures can be broken or uneven bar lines.
+        if not any(k == j+1 for (j, _), (k, _) in zip(candidates, candidates[1:])):
+            continue
+        sy.rolls = [x for j, x in candidates]
+        for j, x in reversed(candidates):
+            del sy.bars[j], sy.marks[j]
+        for h in page.heads + getattr(page, 'reserve', []):
+            if h.system == i:
+                h.bar = int(np.clip(np.searchsorted(sy.bars, h.x)-1, 0, len(sy.bars)-2))
+
+
 def tidy(page, ev):
     """Take out edges that only fence off a clef, a signature or a stroke. A bar left truly empty is wide."""
     changed = False
@@ -331,6 +550,45 @@ def styled(pages):
                             max([SURE, c[5], *[o[5] for o in mine]])))
 
 
+def grace_tail(page):
+    """Reconsider a small detected head that continues two grace notes by step.
+    Use its measured staff position. The neighbours only test its plausibility.
+    """
+    weak = [d for d in page.dets if d['cls'].startswith('note_') and .08 < d['conf'] < .3
+            and d.get('attrs', {}).get('grace', '<na>') != '<na>']
+    if not weak:
+        return
+    by = defaultdict(list)
+    for h in page.heads:
+        by[h.system, h.staff, h.bar].append(h)
+    for (system, staff, bar), group in by.items():
+        if sum(h.grace for h in group) < 2:
+            continue
+        row = page.systems[system].staves[staff]
+        line = sorted(group, key=lambda h: h.x)
+        for a, b, main in zip(line, line[1:], line[2:]):
+            if not (a.grace and b.grace and not main.grace and abs(b.pos-a.pos) == 1):
+                continue
+            gap = b.x-a.x
+            if not .5*row.space < gap < 1.5*row.space:
+                continue
+            for d in sorted(weak, key=lambda d: -d['conf']):
+                l, t, r, u = d['xyxy']
+                x, y = (l+r)/2, (t+u)/2
+                if not (.65*gap < x-b.x < 1.35*gap and .5*row.space < main.x-x < 2*row.space
+                        and .7*b.w < r-l < 1.3*b.w and .7*b.h < u-t < 1.3*b.h):
+                    continue
+                pos = row.pos(x, y)
+                if abs(pos-round(pos)) > .35 or round(pos)-b.pos != b.pos-a.pos:
+                    continue
+                h = pitch.Head(x, y, r-l, u-t, d['conf'], d['cls'][5:], tuple(d['xyxy']),
+                               stem=d['attrs'].get('stem_dir', b.stem), grace=True,
+                               system=system, staff=staff, bar=bar, pos=round(pos))
+                h.line = None
+                page.heads.append(h)
+                break
+
+
 def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=None):
     global MOVE, SHORT, SIGN, STRAY, DOUBT, SUMS
     C = {**clock.COST, **(cost or {})}
@@ -344,9 +602,20 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     pages = [d[0] for d in data]
     for p in pages if piano else ():
         accompaniment(p)
+    if C.pop('rolled_edges', True):
+        for page, png in zip(pages, pngs):
+            rolled_edges(page, png)
     second = C.pop('second', True)
+    habit = C.pop('theory', True)
     found, spare = [], []
+    import cv2
+    for p, png in zip(pages, pngs):
+        gray = lru_cache(1)(lambda png=png: cv2.imread(str(png), 0))
+        cancelled(p, gray)
+        crosses(p, gray)
     for p, tokens, _ in data:
+        same_stem(p)
+        old_rests(p)
         rests = defaultdict(list) if second else None
         ev = clock.events(p, tokens, rests)
         if tidy(p, ev):
@@ -397,15 +666,42 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     if second:
         edits = second_look.revisit(pages, spare, items, L, cost, signs, fit, LENGTHS, C, settle, known, tell)
     # Only the winning heads can consume an accidental, carry it, or become a tie endpoint.
+    grouping = {}
+    if habit and C.pop('grouping', True):
+        import beam_groups, theory_repair
+        grouping = beam_groups.revise(pages, pngs, items, L, cost, C, settle,
+                                      theory_repair.snapshot, theory_repair.restore)
     placed_signs = [p.meters for p in pages]
-    name_all(pages, C['blank'], C.pop('floor', FLOOR), C.pop('squiggle', SQUIGGLE), C.pop('gather', True), (C.pop('dashed', DASHED), C.pop('carry', CARRY)))
+    naming = (C['blank'], C.pop('floor', FLOOR), C.pop('squiggle', SQUIGGLE), C.pop('gather', True), (C.pop('dashed', DASHED), C.pop('carry', CARRY)))
+    for p in pages:
+        grace_tail(p)
+    name_all(pages, *naming)
     for p, kept in zip(pages, placed_signs):
         p.meters = kept
+    # The piece's own habits: a section in continuous triplets, a staff that plays one line (theory_repair.py).
+    habits = {}
+    if habit:
+        import theory_repair
+        habits = theory_repair.revisit(pages, items, L, cost, signs, C, settle, pngs=pngs)
+        if any(edit['kind'] in ('recover head', 'shared stem') for edit in habits.values()):
+            for p in pages:
+                p.heads.sort(key=lambda h: (h.system, h.bar, h.x))
+            name_all(pages, *naming)
+            for p, kept in zip(pages, placed_signs):
+                p.meters = kept
+            for n, edit in habits.items():
+                if edit['kind'] == 'recover head':
+                    edit['pitch'] = next(int(h.midi) for e in items[n][0] for h in e.heads if getattr(h, 'recovered', False))
+    for n, edit in grouping.items():
+        if n in habits:
+            habits[n]['why'] = edit['why'] + habits[n]['why']
+        else:
+            habits[n] = edit
     evs = [[e for e in ev if not e.skipped] for ev, _ in items]
     taken = []
     ends = [d[2] for d in data]
     bars, ties = assemble(pages, ends, L, evs, None, tie_rule, taken)
-    return bars, L, dict(cost=cost, events=evs, pages=pages, ties=ties, signs=signs, edits=edits, ends=ends, tie_arcs=taken)
+    return bars, L, dict(cost=cost, events=evs, pages=pages, ties=ties, signs=signs, edits=edits, habits=habits, ends=ends, tie_arcs=taken)
 
 
 def song_truth(song):

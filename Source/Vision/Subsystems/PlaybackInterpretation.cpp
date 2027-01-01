@@ -46,6 +46,7 @@ void UNoteManagerSubsystem::Exchange(FPreparedPlayback& Next)
 	Swap(SheetSpans, Next.SheetSpans);
 	Swap(SheetFirst, Next.SheetFirst);
 	Swap(VisitOn, Next.VisitOn);
+	Swap(Bursts, Next.Bursts);
 	Swap(Duration, Next.Duration);
 	Swap(Lowest, Next.Lowest);
 	Swap(Highest, Next.Highest);

@@ -725,6 +725,14 @@ const FSheetSpan& UNoteManagerSubsystem::SheetSpan(int32 Index) const
 	return SheetSpans[Found];
 }
 
+float UNoteManagerSubsystem::GetSheetKept(int32 Index) const
+{
+	const FSheetSpan& Span = SheetSpan(Index);
+	if (Span.On > Position) return 0.f;
+	const int32 Next = int32(&Span - SheetSpans.GetData()) + 1;
+	return Next < SheetFirst[Index + 1] ? 1.f - FMath::SmoothStep(0.f, .35f, float(Position - SheetSpans[Next].From)) : 1.f;
+}
+
 void UNoteManagerSubsystem::StartPlayback()
 {
 	if (bIsPlayingBack) return;
@@ -980,14 +988,11 @@ float UNoteManagerSubsystem::GetSurge() const
 	// Taken from the performance itself, so a pause holds the light and a jump brings it back.
 	constexpr double Tail = 1.8;
 	float Best = 0;
-	for (int32 i = int32(Algo::UpperBoundBy(ActivePlan.Events, Position, &FRecordedEvent::TimestampSeconds)) - 1; i >= 0; --i)
+	for (int32 i = int32(Algo::UpperBoundBy(Bursts, Position, &FPageBurst::Time)) - 1; i >= 0; --i)
 	{
-		const FRecordedEvent& Ev = ActivePlan.Events[i];
-		const double Age = Position - Ev.TimestampSeconds;
+		const float Age = float(Position - Bursts[i].Time);
 		if (Age > Tail) break;
-		if (Ev.Status != 0 || !Ev.bIsNoteOn || Ev.Velocity < Look.FullGlowFrom) continue;
-		const float Force = .6f + .4f * (Ev.Velocity - Look.FullGlowFrom) / (127.f - Look.FullGlowFrom);
-		Best = FMath::Max(Best, Force * FMath::Exp(-2.4f * float(Age)) * (1.f - FMath::SmoothStep(float(Tail) * .6f, float(Tail), float(Age))));
+		Best = FMath::Max(Best, Bursts[i].Force * FMath::Exp(-2.4f * Age) * (1.f - FMath::SmoothStep(float(Tail) * .6f, float(Tail), Age)));
 	}
 	return Best;
 }

@@ -20,9 +20,9 @@ inline std::string Write(const Performer::FScore& Score)
 		Add("bar %.5f %.5f %d %d %.4f %d %d %d %u %d %d %d %d %d %d %.2f %d %d", B.Beat, B.Length, B.BeatType, B.Fifths, B.Meter, int(B.bRepeatStart), int(B.bRepeatEnd),
 			B.Times, B.Ending, int(B.bEndingStart), int(B.bEndingStop), int(B.bEndingOpen), int(B.Jump), int(B.Line), int(B.bSystem), double(B.Width), int(B.Sign), int(B.Blank));
 	for (const auto& N : Score.Sheet)
-		Add("note %.5f %.5f %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %u %d %d %d %d %d %d %d %d %.1f", N.Beat, N.Length, N.Pitch, N.Step, N.Octave, N.Alter,
+		Add("note %.5f %.5f %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %u %d %d %d %d %d %d %d %d %.1f %d", N.Beat, N.Length, N.Pitch, N.Step, N.Octave, N.Alter,
 			N.Staff, N.Voice, N.Hand, N.Type, N.Dots, N.Actual, N.Normal, int(N.bRest), int(N.bGrace), int(N.bWholeBar), int(N.bTie), int(N.bContinued), N.Source,
-			N.Bar, N.Stem, N.Beam, N.BeamLeft, N.BeamRight, N.Marks, N.MarksAbove, N.Tremolo, N.Shake, int(N.bPrinted), int(N.bSlash), N.Shift, N.Order, int(N.Tuplet), double(N.Place));
+			N.Bar, N.Stem, N.Beam, N.BeamLeft, N.BeamRight, N.Marks, N.MarksAbove, N.Tremolo, N.Shake, int(N.bPrinted), int(N.bSlash), N.Shift, N.Order, int(N.Tuplet), double(N.Place), N.RollNumber);
 	for (const auto& S : Score.SheetSlurs) Add("slur %d %d %d", S.First, S.Last, S.Above);
 	for (const auto& C : Score.SheetClefs) Add("clef %.5f %d %d %d", C.Beat, C.Bar, C.Staff, C.Clef);
 	for (const auto& S : Score.SheetSigns)
@@ -66,6 +66,7 @@ inline Performer::FScore Read(std::istream& In)
 			Flag(N.bPrinted); Flag(N.bSlash);
 			Line >> N.Shift >> N.Order >> Tuplet >> N.Place;
 			N.Tuplet = uint8_t(Tuplet);
+			Line >> N.RollNumber;
 		}
 		else if (Kind == "slur") { auto& S = Score.SheetSlurs.emplace_back(); Line >> S.First >> S.Last >> S.Above; }
 		else if (Kind == "clef") { auto& C = Score.SheetClefs.emplace_back(); Line >> C.Beat >> C.Bar >> C.Staff >> C.Clef; }

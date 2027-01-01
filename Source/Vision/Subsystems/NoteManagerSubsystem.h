@@ -256,7 +256,7 @@ public:
 	bool ShowLine() const { return bCinema ? Look.bScoreLine : !Look.bReveal; }
 	/** The next way to show the notes, in the view that is open. */
 	void CycleNoteView();
-	/** How strongly a very loud attack still lights the whole page, 0 to 1. */
+	/** How strongly the last marked attacks still light the whole page, 0 to 1. */
 	float GetSurge() const;
 	int32 GetSheetVelocity(int32 Index) const { return SheetSpan(Index).Velocity; }
 
@@ -267,6 +267,8 @@ public:
 	/** When a printed note sounds. Under a repeat, this is the latest time it was struck, or the first if it is still to come. */
 	double GetSheetOn(int32 Index) const { return SheetSpan(Index).On; }
 	double GetSheetOff(int32 Index) const { return SheetSpan(Index).Off; }
+	/** 1 from the attack of a printed note on. It falls to 0 when a repeat goes back to play the note again. */
+	float GetSheetKept(int32 Index) const;
 	/** Changes on load and whenever the active performance changes. */
 	int32 GetSheetRevision() const { return SheetRevision; }
 	double BeatToTime(double Beat) const;
@@ -438,6 +440,7 @@ private:
 	/** The page, and what is heard when its repeats and tremolos are played out. */
 	FPlayedPage Page;
 	TArray<double> VisitOn;                   // first attack of each visit
+	TArray<FPageBurst> Bursts;                // marked attacks, by time
 	TSharedPtr<const FPerformedSheet> PerformedSheet;
 	TMap<int32, int32> RollStrokes;
 	/** Several parts may be holding the same physical key. */
