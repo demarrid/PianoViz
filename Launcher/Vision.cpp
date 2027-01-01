@@ -30,6 +30,10 @@ fs::path Game()
 {
 #ifdef _WIN32
 	return Here() / "Vision/Binaries/Win64/Vision-Win64-Shipping.exe";
+#elif defined(__APPLE__)
+	// Both lie in Vision.app/Contents/MacOS. Tools/Release/package.sh makes this program the one that macOS opens.
+	for (const char* Name : {"Vision-Mac-Shipping", "Vision"}) if (fs::exists(Here() / Name)) return Here() / Name;
+	return {};
 #else
 	return Here() / "Vision/Binaries/Linux/Vision-Linux-Shipping";
 #endif
@@ -44,7 +48,11 @@ fs::path PlayerFolder()
 	return Size && Size < std::size(Folder) ? fs::path(Folder) / "Vision" : fs::path();
 #else
 	const char* Home = std::getenv("HOME");
+#ifdef __APPLE__
+	return Home ? fs::path(Home) / "Library/Application Support/Epic/Vision" : fs::path();
+#else
 	return Home ? fs::path(Home) / ".config/Epic/Vision" : fs::path();
+#endif
 #endif
 }
 

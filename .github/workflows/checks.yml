@@ -54,3 +54,31 @@ jobs:
           sudo apt-get install -y -q squashfs-tools zstd
           dotnet tool install vpk --version "$version" --tool-path /tmp/vpk
           python3 Launcher/Tests/test_launcher.py /tmp/launcher/VisionStart /tmp/feed /tmp/vpk/vpk
+  # The sound program and the launcher on a real Mac with Apple Silicon, and on Linux. The sample bank is not in Git, so the
+  # check plays the modelled voices. macOS and Linux are not supported yet (docs/mac-linux.md).
+  sound:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Fetch JUCE 8.0.6
+        run: |
+          git clone --quiet --depth 1 --branch 8.0.6 https://github.com/juce-framework/JUCE ../JUCE
+          test "$(git -C ../JUCE rev-parse HEAD)" = 51a8a6d7aeae7326956d747737ccf1575e61e209
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libasound2-dev libfreetype-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libfontconfig1-dev
+      - run: Instrument/build.sh ../JUCE
+      - run: Launcher/build.sh
+      - if: runner.os == 'macOS'
+        name: Test the downloads of the launcher
+        run: |
+          cmake -S Launcher -B /tmp/launcher "-DVELOPACK_ROOT=$(echo $PWD/Launcher/Velopack/*/)" -DVISION_TEST=ON -DVISION_RELEASES=/tmp/feed
+          cmake --build /tmp/launcher --parallel 4
+          python3 Launcher/Tests/test_launcher.py /tmp/launcher/VisionStart /tmp/feed

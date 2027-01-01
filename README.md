@@ -69,7 +69,7 @@ Nothing in Vision was learned from recordings of pianists. Its expressive playin
 
 ## For developers
 
-[Build from source](docs/building.md) · [Checks](docs/testing.md) · [Release](docs/releasing.md) · [Rendering](Rendering.md) · [The sound program](Instrument/README.md) · [The PDF reader](Tools/PdfScores/Reader/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [What is new](CHANGELOG.md)
+[Build from source](docs/building.md) · [Checks](docs/testing.md) · [Release](docs/releasing.md) · [Mac and Linux](docs/mac-linux.md) · [Rendering](Rendering.md) · [The sound program](Instrument/README.md) · [The PDF reader](Tools/PdfScores/Reader/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [What is new](CHANGELOG.md)
 
 ## Credits and licences
 
