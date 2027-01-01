@@ -125,40 +125,46 @@ Set **Default GameMode** to **VisionGameMode** in **Project Settings** under **M
 ## Controls
 
 
-| Key   | Action                           |
-| ----- | -------------------------------- |
-| Space | Play or pause                    |
-| Left, Right | Move five seconds back or forward |
-| Home  | Back to the beginning            |
-| Up, Down | Change the tempo              |
-| N     | Show or hide the sheet music. In score view, show or hide the moving line |
-| M     | Notes appear as they are played, wait faintly and light up, or are always printed |
-| B     | Switch between Straight and ML playback |
-| I     | Open or close Interpretation |
-| V     | Open or close Sound |
-| Q     | Compare this sound, Neutral and the matched recording |
-| C     | Compare: switch between interpretation A and B |
-| Page Up, Page Down | Previous or next piece of a collection |
-| Backspace | Return to live playing |
-| [ and ] | Mark the start and end of a loop. Setting the end enables repeat |
-| P | Turn guided practice on or off |
-| R, backslash | Toggle repeat, clear both marks |
-| Z, X | Move the computer piano down or up an octave |
-| F1 | Show the shortcut reference |
-| F2 or Ctrl+O | Open a file |
-| F3 | Open Sheets |
-| F4 | Start or finish a recording |
-| Ctrl+S | Save settings and write the performance to MIDI |
-| F5 | Open the preset library |
-| 1 through 6 | Apply a built-in preset while playing |
-| F6, F7 | Cycle lighting, toggle perspective sky |
-| F8    | Open or close Settings |
-| F9    | Enter or leave cinematic mode |
-| Esc   | Close Settings, then leave cinematic mode |
+Every key lives in one table, `Source/Vision/UI/VisionActions.cpp`. The Shortcuts page (F1) and every tooltip are written from it, and a check at startup reports two commands on one key or a command on a letter of the computer piano. With a panel open, only Esc, Space, F1, the panel keys, Ctrl+S and that panel's own keys act, and the computer piano is silent.
 
-Click the play icon to start and the pause icon to hold the current position. Hover over an icon for its shortcut. Drag the timeline to any point, or click a place in the sheet music to play from there. In playback the tempo changes in steps of 5% from 25% to 200%, and clicking the tempo resets it. In live mode the same buttons set the speed of the measure lines.
+| Key | Action | Where |
+| --- | --- | --- |
+| Space | Play or pause | Also with a panel open, not while recording |
+| Left arrow, Right arrow | Back or forward 5 seconds | During playback |
+| Home | Go to the beginning | During playback |
+| Down arrow, Up arrow | Slower or faster (speed in playback, grid tempo live) | |
+| B | Switch between As written and Expressive | |
+| P | Change guided practice: Off, Both hands, Left, Right | |
+| Backspace | Return to live playing | |
+| [ and ] | Mark where the loop starts and ends. Setting the end turns the loop on | |
+| R, \ | Turn the loop on or off, clear the loop | |
+| N | Show or hide the sheet music | Outside cinematic mode |
+| N | Show or hide the moving line | In cinematic mode |
+| M | Change how notes are shown: Always shown, Appear when played, Faded, then lit | |
+| Z, X | Computer piano: octave down or up | |
+| 1 to 6 | Apply a built-in preset, with Undo | With no panel open |
+| Ctrl+Z | Undo the last preset or reset | Also in Settings |
+| Shift+H | Change the harmony analysis (music theory layer) | While the sheet music is shown |
+| F1 | Keyboard shortcuts | Also with a panel open |
+| F2 or Ctrl+O | Open a file | |
+| F3 | Sheets: saved passages | Also with a panel open |
+| F4 | Record a take, or finish it | |
+| Ctrl+S | Save the take as MIDI and save settings | Also with a panel open |
+| F5 | Presets | Also with a panel open |
+| F6, F7 | Change the lighting, perspective sky view | |
+| F8 | Settings | Also with a panel open |
+| F9 | Cinematic mode | |
+| I, V | Interpretation panel, Sound panel | Also with a panel open |
+| Q | Compare the sound: yours, Neutral, the recording | Also in the Sound panel |
+| C | Swap the two interpretations being compared | Also in the Interpretation panel |
+| Page Up, Page Down | Previous or next piece of a collection | Also in the Interpretation panel |
+| Esc | Close the panel, or leave cinematic mode, or dismiss a message | |
 
-Choose **Straight** or **ML** in the top bar. The first time you use Vision, scores open in ML and MIDI files and recordings open in Straight. Clicking either option saves your preference for future imports and sessions. You can switch while paused or playing. The transport stays on the same musical beat at the same speed. Recording and matching to a video lock the choice until you finish recording or clear the match.
+The computer piano plays A S D F G H J K L (white keys) and W E T Y U O (black keys) while **Play with computer keys** is on and no panel is open. A letter held with Ctrl, Alt or Shift is a command, never a note.
+
+Click the play icon to start and the pause icon to hold the current position. Hover over a control for its shortcut. Drag the timeline to any point, or click a place in the sheet music to play from there: the cursor turns into a hand and a faint line shows where you would land. In playback the transport shows the speed as a share of the written tempo, in steps of 5% from 25% to 200%, with the resulting tempo under it; the round arrow beside it goes back to 100%. In live mode the same buttons set the grid tempo of the measure lines. Every key and button says what it did in a short message under the transport.
+
+Choose **As written** (Straight) or **Expressive** (ML) in the top bar. The first time you use Vision, scores open in ML and MIDI files and recordings open in Straight. Clicking either option saves your preference for future imports and sessions. You can switch while paused or playing. The transport stays on the same musical beat at the same speed. Recording and matching to a video lock the choice until you finish recording or clear the match.
 
 * **Straight** sends original MIDI or recorded timings, velocities and pedals to Felt. A printed score follows its written rhythm and explicit tempo changes, plays its repeats, and sounds trills, turns, mordents and tremolos in even note values.
 * **ML** plays the way you choose under **Interpretation**, with a model trained on recordings of pianists. The falling notes and sheet highlights follow that performance, including individual attacks in trills and tremolos. The staff rounds rhythms for readability.
@@ -203,13 +209,13 @@ Your own presets, settings and corrections are in `Saved/Vision/Interpretation`.
 
 Use **Settings** (F8) to customise the piano roll, keyboard, sheet music, effects, playback, audio and cinema. Choose **Rise on strike** to hide upcoming ribbons. How ML plays is set under **Interpretation**. The hand and monitor sliders scale MIDI velocity for listening. The recording keeps your original attacks.
 
-To practise at your own pace, press **P** or choose **Playback** and select both hands, left or right under **Wait for notes**. The roll stops on the selected notes. Play the pitches shown above the keyboard to advance. Only your live notes sound in this mode. For normal playback with one part muted instead, use the hand controls in **Sound & saving**.
+To practise at your own pace, press **P** or choose **Playback** and select both hands, left or right under **Wait for notes**. The roll stops on the selected notes. Play the pitches shown above the keyboard to advance. Only your live notes sound in this mode. For normal playback with one part muted instead, use **Hands that play back** on the same page.
 
 ### Presets and autosave
 
 Press **F5** to choose a preset or enter a name and click **Save preset**. Use **Update** to select an existing name, then **Update preset** to replace its settings. The six built-in presets stay available after resetting settings. Presets store appearance, keyboard, timing and velocity settings. They leave the current score, loop, playback speed, lighting engine and devices in place.
 
-Changes autosave locally after a short pause. The active setup and named presets live in `Saved/Vision/Studio.json`. The previous valid setup is retained in a backup file. Use **Sound & saving** to manage MIDI recording autosave. It writes one file per take under `Saved/Vision/Takes`, updating it every five seconds when new events arrive and once more on finish. **Ctrl+S** saves the current take while recording, or exports the loaded performance as a new MIDI file. MIDI export captures performance timing, dynamics and pedal events. The practice speed and monitoring adjustments stay separate. Choose **Open a take** under **Sound & saving** to browse the folder, or use **F2**.
+Changes autosave locally after a short pause. The active setup and named presets live in `Saved/Vision/Studio.json`. The previous valid setup is retained in a backup file. Use **Hands & takes** to manage MIDI recording autosave. It writes one file per take under `Saved/Vision/Takes`, updating it every five seconds when new events arrive and once more on finish. **Ctrl+S** saves the current take while recording, or exports the loaded performance as a new MIDI file. MIDI export captures performance timing, dynamics and pedal events. The practice speed and monitoring adjustments stay separate. Choose **Open a take** under **Hands & takes** to browse the folder, or use **F2**.
 
 ### Rendered pianos
 
@@ -340,6 +346,8 @@ Use the output directory printed by `verify.py`. It checks for failed pages, inv
 
 In a silent offscreen game run with the editor closed, use `-game -RenderOffscreen -PreviewFrame -nosound -NoMIDI` and one of the following combinations. The game captures the frame at five seconds and exits at nine. Studio writes go to `Saved/Tests/VisionStudio`.
 
+- `-ProbeActions` runs the check of the table of actions and quits. Look for `Action table check passed`. The check also runs at the start of every non-shipping game.
+- `-ProbeToasts` shows one message of each kind under the transport, and `-ProbeEmpty` shows the card that offers three ways to start in live mode, for screenshots.
 - `-ProbeControls` exercises F4, the computer keyboard, Ctrl+S, the preset panel, guided practice and MIDI reimport. Look for the Studio check results in the log.
 - `-ProbeSaveStudio -ProbePreset=4 -ProbeSettings=4` saves a test workspace and opens the preset browser. In a second run use `-ProbeLoadStudio` and check the restart result.
 - Add `-ProbeReader` with a PDF as `-ProbeScore` to show the reader card, or `-ProbeReaderOpen` to answer it and show the progress bar. `-PreviewAt=<seconds>` moves the capture.

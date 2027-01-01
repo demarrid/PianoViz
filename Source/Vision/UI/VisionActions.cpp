@@ -19,10 +19,10 @@ FChord KeyOf(const FKey& Key, bool bCtrl = false, bool bShift = false)
 TArray<FActionInfo> BuildActions()
 {
 	// Letters are words while a text field has the keys, and nothing acts behind the reader card.
-	constexpr uint16 Letter = EWhen::Typing | EWhen::Reader;
-	constexpr uint16 Recording = EWhen::Recording;
+	constexpr uint32 Letter = EWhen::Typing | EWhen::Reader;
+	constexpr uint32 Recording = EWhen::Recording;
 	TArray<FActionInfo> List;
-	const auto Add = [&List](EAction Id, const FString& Name, const TCHAR* Group, FChord First, FChord Second, uint16 Need, uint16 Forbid, uint8 Panels)
+	const auto Add = [&List](EAction Id, const FString& Name, const TCHAR* Group, FChord First, FChord Second, uint32 Need, uint32 Forbid, uint32 Panels)
 	{
 		FActionInfo& Info = List.AddDefaulted_GetRef();
 		Info.Id = Id;
@@ -175,7 +175,7 @@ FString Where(const FActionInfo& Info)
 	return Out;
 }
 
-bool Allowed(const FActionInfo& Info, uint16 State, uint8 OpenPanels)
+bool Allowed(const FActionInfo& Info, uint32 State, uint32 OpenPanels)
 {
 	if ((State & Info.Need) != Info.Need || (State & Info.Forbid) != 0) return false;
 	return OpenPanels == EPanel::None || (OpenPanels & Info.Panels) != 0;

@@ -148,17 +148,18 @@ void UMainMenuWidget::BuildUI()
 		AddBtn(Box, 14.f);
 	};
 	// A control that is a choice of one: the chosen segment is filled, so it reads without colour.
-	auto Segments = [&](std::initializer_list<TPair<TObjectPtr<UButton>*, const TCHAR*>> Parts, float Gap)
+	auto Segments = [&](std::initializer_list<TObjectPtr<UButton>*> Targets, std::initializer_list<const TCHAR*> Names, float Gap)
 	{
 		auto* Frame = WidgetTree->ConstructWidget<UBorder>();
 		Frame->SetBrush(FSlateRoundedBoxBrush(Recital::Panel, FVector4(2,19,2,19)));
 		Frame->SetPadding(FMargin(3.f));
 		auto* Choices = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Frame->AddChild(Choices);
-		for (const auto& Part : Parts)
+		const TCHAR* const* Name = Names.begin();
+		for (TObjectPtr<UButton>* Target : Targets)
 		{
-			*Part.Key = MakeButton(Part.Value);
-			Choices->AddChildToHorizontalBox(*Part.Key);
+			*Target = MakeButton(*Name++);
+			Choices->AddChildToHorizontalBox(*Target);
 		}
 		AddBtn(Frame, Gap);
 	};
@@ -189,7 +190,7 @@ void UMainMenuWidget::BuildUI()
 	};
 
 	// Mode: one at a time, and a click switches it.
-	Segments({{&BtnLiveMode, TEXT("Live")}, {&BtnPlaybackMode, TEXT("Playback")}, {&BtnStartRecord, TEXT("Record")}}, 14.f);
+	Segments({&BtnLiveMode, &BtnPlaybackMode, &BtnStartRecord}, {TEXT("Live"), TEXT("Playback"), TEXT("Record")}, 14.f);
 	BtnLiveMode->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Live: play your piano or the computer keys"), Vision::EAction::Live)));
 	BtnPlaybackMode->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Playback: play the open score or take"), Vision::EAction::PlayPause)));
 	BtnStartRecord->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Record a take, and click again to finish"), Vision::EAction::Record)));
@@ -200,7 +201,7 @@ void UMainMenuWidget::BuildUI()
 	BtnSave = Tool(TEXT("\uE74E"), TEXT("Save"), Vision::Hint(Vision::EAction::Save), 14.f);
 	Divider();
 	// Playback style.
-	Segments({{&BtnStraight, TEXT("As written")}, {&BtnML, TEXT("Expressive")}}, 14.f);
+	Segments({&BtnStraight, &BtnML}, {TEXT("As written"), TEXT("Expressive")}, 14.f);
 	BtnStraight->SetToolTipText(FText::FromString(Vision::Hint(TEXT("As written (Straight): the timing and touch in the file, or the written rhythm"), Vision::EAction::Style)));
 	BtnML->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Expressive (ML): played the way pianists play it, learned from recordings. Shape it in Interpretation"), Vision::EAction::Style)));
 	Divider();

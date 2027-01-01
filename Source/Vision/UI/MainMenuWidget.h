@@ -379,8 +379,8 @@ private:
 	void UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& Geometry);
 	/** Reads every key through the table of actions, so one rule decides whether a key is live. */
 	void PollActions(UNoteManagerSubsystem& NM, const APlayerController& Player);
-	uint16 ActionState(const UNoteManagerSubsystem& NM) const;
-	uint8 OpenPanels() const;
+	uint32 ActionState(const UNoteManagerSubsystem& NM) const;
+	uint32 OpenPanels() const;
 	class APianoManager* GetStage();
 	TWeakObjectPtr<class APianoManager> Stage;
 
