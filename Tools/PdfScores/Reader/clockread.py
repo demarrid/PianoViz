@@ -353,6 +353,56 @@ def lengths(costs, signs):
     return out[::-1]
 
 
+PLAIN, TROUBLE, AGREES = 3., 4., 6.                 # price of triplets without a number, when a bar may ask for them, and when they will do
+
+
+def triplets(notes):
+    """Reads notes as triplets. What the model thought of their onsets rested on the other reading and no longer counts."""
+    for x in notes:
+        x.tuplet, x.onset = {'3/2': 1.}, np.ones(768, np.float32)
+
+
+def clusters(xs, reach):
+    """One place for every column of notes."""
+    out = []
+    for x in sorted(xs):
+        if not out or x-out[-1] > reach:
+            out.append(x)
+    return out
+
+
+def unnumbered(e, length, sp, C, cost):
+    """(cost, events) of a bar of this length if its beams of three or six equal notes are triplets whose number is left out.
+
+    A plate prints the 3 over the first triplets of a passage and then no more. Such bars must not look like a new meter."""
+    runs = defaultdict(list)
+    for x in e:
+        if x.heads and x.group >= 0:
+            runs[x.group].append(x)
+    chosen = []
+    for g in runs.values():
+        likely = {max(x.values, key=x.values.get) for x in g}
+        columns = clusters([x.x for x in g], .6*sp)
+        # three notes and a rest of their own value are four, and need no number
+        if (len(likely) == 1 and likely <= {clock.Q//2, clock.Q//4}
+                and (len(columns) != 3 or not clock.missing(e, g, max(g[0].values, key=g[0].values.get)))):
+            # a chord whose stem was not seen on the beam still stands in its place
+            staves = {x.staff for x in g}
+            g = g+[x for x in e if x.heads and x.group < 0 and x.staff in staves and max(x.values, key=x.values.get) in likely
+                   and columns[0]+.6*sp < x.x < columns[-1]-.6*sp]
+            columns = clusters([x.x for x in g], .6*sp)
+            if len(columns) in (3, 6) and all(x.tuplet.get('3/2', 0) < .5 for x in g):
+                chosen += g
+    if not chosen:
+        return cost, []
+    old = [(x.tuplet, x.onset) for x in chosen]
+    triplets(chosen)
+    c = clock.decode(e, length, sp, C, 24)+PLAIN
+    for x, kept in zip(chosen, old):
+        x.tuplet, x.onset = kept
+    return (c, chosen) if c < cost-TROUBLE else (cost, [])
+
+
 def assemble(pages, ends, L, evs, numbers, tie_rule=curves.RULE, taken=None):
     """Notes of the document with ties joined, as bench bars."""
     held, arcs, spaces, edges = curves.gather(pages, ends, L, evs)
@@ -654,12 +704,25 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
             sp = sy.staves[0].space
             items += [(ev.get((i, j), []), sp) for j in range(len(sy.bars)-1)]
     q = [round(l*clock.Q) for l in LENGTHS]
-    fit = []
-    for n, ((e, sp), (l, _)) in enumerate(zip(items, signs)):
+    fit, hidden = [], {}
+    for n, ((e, sp), (l, sign)) in enumerate(zip(items, signs)):
         tell(.45*n/len(items))
         row = [clock.decode(e, v, sp, C, 24) if e else 0. for v in q]
+        if e and l in LENGTHS and row[LENGTHS.index(l)] > min(row)+TROUBLE:
+            k = LENGTHS.index(l)
+            c, hidden[n] = unnumbered(e, q[k], sp, C, row[k])
+            # A bar that reads well as triplets is no sign of a new meter, however many of them follow one another.
+            row[k] = min(row) if c < min(row)+AGREES else c
         fit.append(row)
     L = known or lengths(fit, signs)
+    for n, chosen in hidden.items():
+        if chosen and L[n] == signs[n][0]:
+            e, sp = items[n]
+            plain, old = settle(e, round(L[n]*clock.Q), sp, C), [(x, x.tuplet, x.onset) for x in chosen]
+            triplets(chosen)
+            if settle(e, round(L[n]*clock.Q), sp, C)+PLAIN > plain:
+                for x, *kept in old:
+                    x.tuplet, x.onset = kept
     def solve(n):
         e, sp = items[n]
         return settle(e, round(L[n]*clock.Q), sp, C) if e else 0.

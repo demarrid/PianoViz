@@ -1,5 +1,6 @@
 """Small drawn and hand-made cases for the clock reader. No model, no reference."""
 import unittest
+from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -606,6 +607,74 @@ class Faint(unittest.TestCase):
         m = stemlines.thin(g, np.where(g < 100, 1, 0).astype(np.uint8), 20)
         self.assertGreater(m[90:148, 98:102].any(1).mean(), .95)
         self.assertEqual(m[74, 30:170].sum(), 0)
+
+
+class SharedStems(unittest.TestCase):
+    """A stem that reaches the beam of the other staff on its way to its own."""
+    def groups(self, top, low):
+        """The sizes of the beamed groups of notes given as (x, beams) on two staves."""
+        ev = [note(x, .5, staff=s, group=b) for s, row in enumerate((top, low)) for x, b in row]
+        clock.beamed(ev)
+        out = defaultdict(list)
+        for e in ev:
+            out[e.group].append(e.staff)
+        return sorted(out.values())
+
+    def test_one_touching_stem_joins_nothing(self):
+        top = [(0, (1,)), (50, (1, 2)), (100, (1,))]
+        low = [(10, (2,)), (60, (2,)), (110, (2,))]
+        self.assertEqual(self.groups(top, low), [[0]*3, [1]*3])
+
+    def test_a_beam_between_the_staves_stays_whole(self):
+        self.assertEqual(self.groups([(0, (1,)), (50, (1,))], [(25, (1,)), (75, (1,))]), [[0, 0, 1, 1]])
+
+    def test_a_beam_with_a_second_level_stays_whole(self):
+        """One staff, two pieces of beam and the note that has both."""
+        self.assertEqual(self.groups([(0, (1,)), (50, (1,)), (100, (1, 2)), (150, (2,)), (200, (2,))], []), [[0]*5])
+
+
+class LeftOutNumbers(unittest.TestCase):
+    """A plate prints the 3 over the first triplets of a passage only."""
+    def bar(self, sizes, printed=.02, value=.5):
+        ev, x = [], 0
+        for k, n in enumerate(sizes):
+            for _ in range(n):
+                ev.append(note(x, value, group=(k,)))
+                ev[-1].tuplet = {'none': 1-printed, '3/2': printed}
+                ev[-1].onset = np.full(768, .001, np.float32)
+                ev[-1].onset[round(48*value*(len(ev)-1))] = .95       # the model read them as plain
+                x += 40
+        clock.beamed(ev)
+        return ev
+
+    def lengths(self, bars, signs):
+        fit, kept = [], []
+        for ev, (l, _) in zip(bars, signs):
+            row = [clock.decode(ev, round(v*Q), SP, clock.COST, 24) for v in clockread.LENGTHS]
+            k = clockread.LENGTHS.index(l)
+            c, chosen = clockread.unnumbered(ev, round(l*Q), SP, clock.COST, row[k])
+            row[k] = min(row) if c < min(row)+clockread.AGREES else c
+            fit.append(row)
+            kept.append(len(chosen))
+        return clockread.lengths(fit, signs), kept
+
+    def test_six_eighths_in_two_threes_keep_the_printed_meter(self):
+        bars = [self.bar((3, 3)) for _ in range(20)]
+        self.assertEqual(self.lengths(bars, [(2., True)]+[(2., False)]*19), ([2.]*20, [6]*20))
+
+    def test_a_printed_change_is_obeyed(self):
+        bars = [self.bar((2, 2)) for _ in range(10)]+[self.bar((3, 3)) for _ in range(10)]
+        got, _ = self.lengths(bars, [(2., k == 0) for k in range(10)]+[(3., k == 0) for k in range(10)])
+        self.assertEqual(got, [2.]*10+[3.]*10)
+
+    def test_beams_of_two_are_no_triplets(self):
+        ev = self.bar((2, 2, 2))
+        self.assertEqual(clockread.unnumbered(ev, 2*Q, SP, clock.COST, 50.), (50., []))
+
+    def test_a_bar_that_adds_up_is_left_alone(self):
+        ev = self.bar((3,))
+        cost = clock.decode(ev, round(1.5*Q), SP, clock.COST, 24)
+        self.assertEqual(clockread.unnumbered(ev, round(1.5*Q), SP, clock.COST, cost)[1], [])
 
 
 class Ties(unittest.TestCase):
