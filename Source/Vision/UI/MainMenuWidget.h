@@ -110,6 +110,8 @@ public:
 	void CancelImport();
 	void StartImport(const FScoreSection& Section);
 	bool IsImporting() const { return bImporting; }
+	/** Confirm invalidating the current piece's cached accurate reader result. */
+	void AskClockReset();
 	/** What is open now, the bars its file has, and how many of them come before it. */
 	FScoreSection Loaded;
 	int32 LoadedBars = 0, LoadedCut = 0, LoadedNumber = 1;
