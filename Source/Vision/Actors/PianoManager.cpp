@@ -1,4 +1,5 @@
 #include "Actors/PianoManager.h"
+#include "UI/VisionActions.h"
 #include "PianoProfile.h"
 
 #include "Actors/FallingNoteActor.h"
@@ -567,15 +568,7 @@ void APianoManager::ToggleSky()
 
 void APianoManager::UpdateRendering()
 {
-	if (auto* PC = GetWorld()->GetFirstPlayerController())
-	{
-		if (PC->WasInputKeyJustPressed(EKeys::F6))
-		{
-			ChangeLighting((RenderMode+1)%NumModes);
-		}
-		if (PC->WasInputKeyJustPressed(EKeys::F7)) ToggleSky();
-		PollTransportKeys(PC);
-	}
+	// F6, F7 and the transport keys are read by the HUD through its table of actions (UI/VisionActions).
 #if !UE_BUILD_SHIPPING
 	if (TourFrame >= 0) UpdateTour();
 	// Offscreen regression run only. Exercise both overlapping bars and releases
@@ -738,48 +731,10 @@ void APianoManager::UpdateTempoGrid()
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Transport keys
-// ---------------------------------------------------------------------------
-
-void APianoManager::PollTransportKeys(APlayerController* PC)
+const TCHAR* APianoManager::LightingName(int32 Mode)
 {
-	UNoteManagerSubsystem* NM = GetNoteManager();
-	if (!NM || NM->IsRecording() || NM->bTyping) return;
-	const auto Pressed = [PC](const FKey& Key) { return PC->WasInputKeyJustPressed(Key); };
-	if (Pressed(EKeys::SpaceBar)) NM->TogglePlayback();
-	if (Pressed(EKeys::Up)) NM->StepTempo(1);
-	if (Pressed(EKeys::Down)) NM->StepTempo(-1);
-	if (Pressed(EKeys::N) && !NM->InRenderedScene())
-	{
-		bool& Shown = NM->bCinema ? NM->Look.bScoreLine : NM->Look.bSheet;
-		Shown = !Shown;
-		NM->QueueSave();
-	}
-	if (Pressed(EKeys::LeftBracket)) NM->SetLoopPoint(false);
-	if (Pressed(EKeys::RightBracket)) NM->SetLoopPoint(true);
-	if (Pressed(EKeys::R)) NM->ToggleLoop();
-	if (Pressed(EKeys::P)) { NM->Look.Practice = NM->Look.Practice ? 0 : 1; NM->ApplyPreferences(); }
-	if (Pressed(EKeys::H) && (NM->bCinema ? NM->Look.bScoreLine : NM->Look.bSheet)) { NM->Look.Analysis = (NM->Look.Analysis + 1) % 4; NM->QueueSave(); }
-	if (Pressed(EKeys::Backslash)) NM->ClearLoop();
-	if (Pressed(EKeys::Z) || Pressed(EKeys::X))
-	{
-		NM->Look.Octave = FMath::Clamp(NM->Look.Octave + (Pressed(EKeys::X) ? 1.f : -1.f),1.f,6.f);
-		NM->QueueSave();
-	}
-	const FKey Presets[] = {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six};
-	for (int32 I=0; I<UE_ARRAY_COUNT(Presets); ++I) if (Pressed(Presets[I]))
-	{
-		NM->Look = FPianoPreferences::Factory(I);
-		NM->ApplyPreferences();
-	}
-	if (Pressed(EKeys::B)) NM->SetMLPlayback(!NM->UsesML());
-	if (Pressed(EKeys::M) && !NM->InRenderedScene()) NM->CycleNoteView();
-	// Only playback has a timeline to move along.
-	if (NM->GetMode() != EVisionMode::Playback) return;
-	if (Pressed(EKeys::Left)) NM->Seek(NM->GetPosition() - 5.);
-	if (Pressed(EKeys::Right)) NM->Seek(NM->GetPosition() + 5.);
-	if (Pressed(EKeys::Home)) NM->Seek(0.);
+	static const TCHAR* Names[] = {TEXT("Lumen"), TEXT("ReSTIR"), TEXT("SSGI"), TEXT("SSAO")};
+	return Names[FMath::Clamp(Mode, 0, int32(UE_ARRAY_COUNT(Names)) - 1)];
 }
 
 #if !UE_BUILD_SHIPPING
@@ -883,24 +838,18 @@ void APianoManager::PollKeyboardInput()
 	UNoteManagerSubsystem* NM = GetNoteManager();
 	if (!PC || !NM) return;
 
-	// One octave laid out like a virtual piano, starting at middle C (60).
-	struct FKeyNote { FKey Key; int32 Offset; };
-	static const FKeyNote Map[] = {
-		{ EKeys::A, 0 },  { EKeys::W, 1 },  { EKeys::S, 2 },  { EKeys::E, 3 },
-		{ EKeys::D, 4 },  { EKeys::F, 5 },  { EKeys::T, 6 },  { EKeys::G, 7 },
-		{ EKeys::Y, 8 },  { EKeys::H, 9 },  { EKeys::U, 10 }, { EKeys::J, 11 },
-		{ EKeys::K, 12 }, { EKeys::O, 13 }, { EKeys::L, 14 },
-	};
+	// One octave and a little more, laid out like a piano. The HUD's table of actions keeps its commands off these letters.
 	const int32 BaseNote = 12*(1+FMath::RoundToInt(NM->Look.Octave));
-	const bool Blocked = NM->bTyping || !NM->Look.bKeys || PC->IsInputKeyDown(EKeys::LeftControl) ||
+	// Nothing plays behind a panel, and a letter held with Ctrl, Alt or Shift is a command, not a note.
+	const bool Blocked = NM->bTyping || NM->bPanelOpen || !NM->Look.bKeys || PC->IsInputKeyDown(EKeys::LeftControl) ||
 		PC->IsInputKeyDown(EKeys::RightControl) || PC->IsInputKeyDown(EKeys::LeftAlt) || PC->IsInputKeyDown(EKeys::RightAlt);
+	// Shift only holds back new notes, so that a chord already down is not cut off.
+	const bool Shifted = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
 
-	for (const FKeyNote& KN : Map)
+	for (const Vision::FPianoKey& KN : Vision::ComputerPianoKeys())
 	{
 		const int32 Note = BaseNote + KN.Offset;
-		// H belongs to the visible score except during recording.
-		const bool bAnalysisKey = KN.Key == EKeys::H && !NM->IsRecording() && (NM->bCinema ? NM->Look.bScoreLine : NM->Look.bSheet);
-		if (!Blocked && !bAnalysisKey && PC->WasInputKeyJustPressed(KN.Key) && !KeyboardHeldNotes.Contains(KN.Offset))
+		if (!Blocked && !Shifted && PC->WasInputKeyJustPressed(KN.Key) && !KeyboardHeldNotes.Contains(KN.Offset))
 		{
 			KeyboardHeldNotes.Add(KN.Offset,Note);
 			UE_LOG(LogTemp, Log, TEXT("[Vision] Keyboard on %d"),Note);

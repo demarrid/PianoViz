@@ -13,7 +13,8 @@ class URecitalSettings : public UWidget
 
 public:
 	TWeakObjectPtr<UMainMenuWidget> Menu;
-	int32 Page = 0;
+	/** 0 piano roll, 1 sheet music, 2 playback, 3 cinematic, 4 presets, 5 keyboard, 6 light, 7 hands and takes, 8 shortcuts. Opens on Playback. */
+	int32 Page = 2;
 	void Refresh();
 	virtual void ReleaseSlateResources(bool bReleaseChildren) override;
 
@@ -28,6 +29,9 @@ private:
 	bool bExporting = false, bLetter = false, bPdfNumbers = true;
 	void ExportSheetPDF(class UNoteManagerSubsystem* NM, bool bAnnotated);
 	int32 PendingDelete = -1;
+	/** The preset whose name is being edited, and the name as typed. */
+	int32 Renaming = -1;
+	FString NewName;
 	bool bRestore = false;
 	/** The page last built, so that only a new one moves in. */
 	int32 ShownPage = -1;

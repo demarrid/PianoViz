@@ -117,6 +117,8 @@ public:
 	bool bMatching = false;
 	/** A panel with text fields is open, so the computer keyboard is not a piano. */
 	bool bTyping = false;
+	/** A panel or the PDF reader card is open. The computer piano stays quiet behind it. Set by the HUD every frame. */
+	bool bPanelOpen = false;
 	bool IsMatched() const { return !OriginalEvents.IsEmpty(); }
 	FString MatchInput() const;
 	void ApplyMatch(const FPerformanceMatch& Match);
