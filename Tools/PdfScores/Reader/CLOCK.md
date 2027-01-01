@@ -236,9 +236,11 @@ Exact bars against the archived references, before and after all changes of this
 
 With only these rules switched off, the working reader has 5,662 exact bars of 7,508. With them it has 5,687: 25 won, none lost. The rest of the change from 5,648 comes from `beam_groups.py` and the work around it, not from this pass.
 
-### Copies on the same page, not measured yet
+### Copies on the same page
 
-A plate repeats its own punches. `twins.py` compares the page with its certain heads and accidentals and adds what the detector passed over: a solid head that hangs on a stem, and a sign directly beside its head. It needs 20 certain heads, or five certain signs of a kind, and never looks at another bar. A doubtful double sharp that is not its own mirror image is a fingering and is dropped. The rules were written after the last recorded run over the references. They are tested on drawn pages only, see `K265-ledger.md`.
+A plate repeats its own punches. `twins.py` compares the page with its certain heads and accidentals and adds what the detector passed over: a solid head that hangs on a stem, and a sign directly beside its head. It needs 20 certain heads, or five certain signs of a kind, and never looks at another bar. The foot of a thick repeat line is not a head, and only a natural may stand before another sign. A doubtful double sharp is compared with a double sharp and with the digits 1 to 5, and goes if it is nearer to a digit.
+
+On the 112 reference scores, run on the PC on 1 January 2027, the branch with these rules reads 5,732 of 7,508 bars exactly. `main`, which held the first untested version of them, reads 5,720. 13 bars were won and one lost (S. 141 no. 6, 139).
 
     python exact_bars.py new.json                          exact bars of the 112 scores, by name and bar
     python exact_bars.py plain.json --no-copies            the same without the copies

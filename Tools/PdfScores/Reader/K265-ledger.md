@@ -127,16 +127,42 @@ Found on the scans and not corrected: Breitkopf 69 and 253, Peters 69, 254 and 2
 170, 183, 207, 226, 227 and 232. Still to check on the scan: Muzyka 278, Porro 43 to 48, 90, 94, 130, 199, 215 and 216,
 Siloti 10 to 12, 39, 40, 42 to 44, 50, 51, 67 and 68.
 
-## After r47, not measured
+## After r47, read on the scans
 
-These rules came last. They have unit tests on drawn pages (`test_twins.py`, `test_engraving.py`). **No run over the
-references with them is on record**, and the counts above do not include them.
+Run on 1 January 2027 in a cloud workspace without Windows, on the same five scans. Every bar that differs from r47 was
+compared with the printed page. **All 29 are nearer to the print, and none is further from it.** That is a count of changes
+looked at, not an accuracy figure: bars both versions read alike were only checked where this ledger lists them.
 
-- `twins.py` adds a solid head on a stem, or a sign directly beside its head, when the ink there matches the certain
-  ones of the same page. It is meant for errors like Breitkopf 253, Peters 69 and 254 and Muzyka 106.
-- `clockread.crosses` drops a doubtful double sharp that is not its own mirror image, a fingering 2.
-- `heights.level` moves a ledger head if only two neighbours disagree with it, one on either side and agreeing closely.
-- `clock.stems` and the second look part two quick notes that were taken for a second on one stem.
+| Edition | Bars changed |
+|---|---|
+| Breitkopf 24784 | 69, 203, 246, 247, 253 |
+| Peters 40557 | 69, 254, 295, 306 |
+| Muzyka 86720 | 106, 295, 306, 311 |
+| Porro 104399 | 36, 47 |
+| Siloti 697626 | 9 to 12, 40 to 44, 49, 66 to 68, 155 |
 
-Page geometry is stored in a new folder, `pages25`, so the first run after this measures every page again. Run
-`exact_bars.py` with and without `--no-copies` before promoting any of it.
+Every bar of every edition passes `soundness.py` before and after, which shows how little that check sees of such errors.
+
+What the edits written after r47 did, and what the scans showed to be wrong with them:
+
+- `twins.py` copies certain heads and signs. It took the foot of a thick repeat line for a head, which cost Breitkopf 74
+  and 82, and a stem on a staff line for a flat in Porro 222. Both are excluded now.
+- `clockread.crosses` took every doubtful double sharp that was not its own mirror image for a fingering. In Chopin
+  op. 25 no. 6 that dropped real ones. `twins.crossed` now compares the ink with a double sharp and with the digits. On
+  148 double sharps and 41 fingerings it keeps all of the first and removes 37 of the second.
+- `heights.level` moves a ledger head if only two neighbours disagree with it. They may now differ by .3 of a step,
+  which settles Breitkopf 69.
+
+Added in this pass:
+
+- `curves.whole`: one curve over a two-note chord no longer holds the note that is already held into it. In Siloti's
+  theme the two voices take turns, and C4 is struck on the second beat.
+- `stemlines.attach`: a head whose box was drawn around several heads looks for its stem at its own edges (Siloti 49).
+- `dashes.lettered`: the dots of i and j in a printed line are no octave line (Siloti 40, over the word "repetition").
+
+Still wrong: Breitkopf 271 (beams of the first pair). Peters 280 (tie at .5). Muzyka 293 (G5 of the trill ending struck
+with F#5). Porro 39 (F5 read G5), 53 (D#4 and E4 a step off), 77, 143, 170, 207, 226, 227 and 232 (rhythm), 183, 215 and
+216 (the 8 under the bass is not read), 266 (D#4 read C#4). Siloti 50 and 51 (one tie missing in each). Checked and right: Porro 28, 29, 32, 43 to 46, 48, 89, 90, 94,
+130 and 199, Muzyka 278 and Siloti 39.
+
+Page geometry is stored in a new folder, `pages25`, so the first run after this measures every page again.
