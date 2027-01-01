@@ -246,7 +246,7 @@ A plate repeats its own punches. `twins.py` compares the page with its certain h
 
 ## Meter-guided second look
 
-The default Clock path now revisits strained bars before naming pitches or linking ties. It never consults an edition, reference notes, a piece identifier or a bar number. The page cache is `Saved/Omr/clock/pages22` (`pages20` before 1 January 2027, `pages21` for the readings measured that day). The original geometry in `pages19` and the frozen reader in `frozen-b` are still available.
+The default Clock path now revisits strained bars before naming pitches or linking ties. It never consults an edition, reference notes, a piece identifier or a bar number. The page cache is `Saved/Omr/clock/pages24` (`pages20` before 1 January 2027, `pages21` to `pages23` for the readings measured that day). The original geometry in `pages19` and the frozen reader in `frozen-b` are still available.
 
 ### How the decision works
 

@@ -13,7 +13,7 @@ from pitch import name_all, signs as page_signs
 import second_look, twins
 from evidence import CACHE, ROOT, OLIMPIC
 
-GEOMETRY = ROOT/'Saved/Omr/clock/pages23'
+GEOMETRY = ROOT/'Saved/Omr/clock/pages24'
 WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
 
 
@@ -184,11 +184,14 @@ def cancelled(page, gray):
 
 
 def crosses(page, gray):
-    """A fingering taken for a double sharp. Only an unsure sign that is not its own mirror image goes."""
+    """A fingering taken for a double sharp goes, unless the detector is all but certain."""
     zoom = getattr(page, 'zoom', 1) or 1
-    for d in page.dets:
-        if (d['cls'] == 'accid_dsharp' and .2 < d['conf'] < .9
-                and not twins.crossed(gray(), [v/zoom for v in d['xyxy']])):
+    found = [d for d in page.dets if d['cls'] == 'accid_dsharp' and .2 < d['conf'] < .97]
+    if not found or not page.systems:
+        return
+    sp = float(np.median([s.space for y in page.systems for s in y.staves]))/zoom
+    for d in found:
+        if twins.crossed(gray(), [v/zoom for v in d['xyxy']], sp) < 0:
             d['conf'] = 0.                                # kept in its place: curves are known by their number
 
 

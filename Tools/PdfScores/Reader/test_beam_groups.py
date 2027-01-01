@@ -1,10 +1,12 @@
 """Synthetic beam, compound division and octave-bracket checks."""
 import unittest
+from types import SimpleNamespace as NS
 
 import cv2
 import numpy as np
 import beam_groups as groups
 import clock
+import dashes
 from clock import Q
 from test_engraving import ev, staff, SP
 from theory_repair import snapshot, restore
@@ -75,6 +77,16 @@ class Groups(unittest.TestCase):
         self.assertTrue(groups.hooked_eight(ink,staff(),60,100))
         ink[:,:60] = 0
         self.assertFalse(groups.hooked_eight(ink,staff(),60,100))
+
+    def test_dots_of_letters_are_no_octave_line(self):
+        for letters in (False, True):
+            ink = np.zeros((220,220),np.uint8)
+            for x in (62,82,102):
+                ink[45:50,x:x+6] = 1
+                if letters:
+                    ink[55:72,x:x+6] = 1                 # i, i, i
+            st = dashes.blobs(NS(m=ink))[1]
+            self.assertEqual(dashes.lettered(st, [k for k in range(len(st)) if st[k][3] == 5], SP), letters)
 
 
 if __name__ == '__main__':

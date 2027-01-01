@@ -615,6 +615,17 @@ class Ties(unittest.TestCase):
         self.assertTrue(curves.figure(held[0], held[2]))
         self.assertFalse(curves.figure(held[0], held[1]))
 
+    def test_a_chord_that_trades_its_voices(self):
+        head = lambda step, pos: NS(step=step, shift=0, printed=None, alter=0, midi=60+step, w=20, h=16, x=0, y=0)
+        row = [NS(steps=s) for s in ((28,), (28, 30), (28, 30))]
+        held = [[NS(event=e, head=head(s, 0), at=float(k)) for s in e.steps] for k, e in enumerate(row)]
+        (a,), (b, c), (d, e) = held
+        flat = [a, b, c, d, e]
+        def extra(ties):
+            return [(x, z) for x, z, _ in curves.whole(flat, [(x, z, 1.) for x, z in ties], {id(x) for x, _ in ties}, {id(z) for _, z in ties}, .5)]
+        self.assertEqual(extra([(c, e)]), [(b, d)])                # a whole chord held, one curve lost
+        self.assertEqual(extra([(a, b), (c, e)]), [])              # K. 265, Siloti 10: the low note is held in, then struck
+
 
 class Stems(unittest.TestCase):
     SP = 20
@@ -649,6 +660,17 @@ class Stems(unittest.TestCase):
         for thick in (3, 4, 5):
             a, b = (h.line for h in self.page(0, rule=thick).heads)
             self.assertEqual((a.beam, b.beam), (-1, -1), thick)
+
+    def test_head_in_a_box_around_its_neighbours(self):
+        m = np.zeros((240, 260), bool)
+        heads = []
+        for x in (60, 110, 160):
+            m[40:180, x:x+3] = True
+            heads.append(NS(x=x-11, y=180, w=26, h=16, box=[x-24, 172, x+2, 188], kind='quarter', grace=False, system=0, staff=0, bar=0, conf=1.))
+        heads[1].box = [36, 172, 162, 188]
+        staff = NS(space=self.SP, mid=lambda: 180, x0=0, x1=260, y=lambda x, k: 180-10*k)
+        stemlines.attach(m, NS(heads=heads, systems=[NS(staves=[staff], bars=[0, 259])], dets=[]))
+        self.assertEqual([round(h.line.x) for h in heads], [61, 111, 161])
 
     def test_worn_stem_still_reaches_its_beam(self):
         a, b = (h.line for h in self.page(1, gap=6).heads)

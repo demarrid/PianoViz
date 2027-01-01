@@ -138,5 +138,5 @@ references with them is on record**, and the counts above do not include them.
 - `heights.level` moves a ledger head if only two neighbours disagree with it, one on either side and agreeing closely.
 - `clock.stems` and the second look part two quick notes that were taken for a second on one stem.
 
-Page geometry is stored in a new folder, `pages22`, so the first run after this measures every page again. Run
+Page geometry is stored in a new folder, `pages24`, so the first run after this measures every page again. Run
 `exact_bars.py` with and without `--no-copies` before promoting any of it.
