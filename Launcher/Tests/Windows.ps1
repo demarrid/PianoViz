@@ -18,8 +18,8 @@ New-Item -ItemType Directory -Force -Path $feed | Out-Null
 function Assert($Good, [string]$What) { if (!$Good) { throw "FAILED: $What" }; Write-Host "ok  $What" }
 function Ask([string[]]$Words) {
     # The launcher has no window of its own, so its lines are read from files, as the game reads them from a pipe.
-    $process = Start-Process -FilePath "$installed\current\Vision.exe" -ArgumentList $Words -PassThru -Wait -RedirectStandardOutput "$work\said.txt" -RedirectStandardError "$work\err.txt"
-    $process.ExitCode | Out-Null
+    $process = Start-Process -FilePath "$installed\current\Vision.exe" -ArgumentList $Words -PassThru -RedirectStandardOutput "$work\said.txt" -RedirectStandardError "$work\err.txt"
+    if (!$process.WaitForExit(120000)) { Stop-Process $process; throw "FAILED: $Words took too long" }
     return @(Get-Content -LiteralPath "$work\said.txt")
 }
 function Wait-Until([scriptblock]$Ready, [int]$Seconds) { for ($i = 0; $i -lt $Seconds * 2; $i++) { if (& $Ready) { return $true }; Start-Sleep -Milliseconds 500 }; return $false }
@@ -52,8 +52,9 @@ New-Item -ItemType Directory -Force -Path "$player\Saved\Vision\Takes", "$player
 Set-Content "$player\Saved\Vision\Takes\take.mid" 'mine'
 New-Version '0.9.0'
 Copy-Item "$feed\demarrid.Vision-win-Setup.exe" "$work\Setup.exe"
-$setup = Start-Process "$work\Setup.exe" -ArgumentList '--silent' -PassThru -Wait
-Assert ($setup.ExitCode -eq 0) 'installs without a question'
+$setup = Start-Process "$work\Setup.exe" -ArgumentList '--silent' -PassThru
+$setup.Handle | Out-Null     # or the exit code is lost
+Assert ($setup.WaitForExit(120000) -and $setup.ExitCode -eq 0) 'installs without a question'
 Assert (Test-Path "$installed\current\Vision.exe") 'the program is in its own folder'
 Assert (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter 'Vision.lnk') 'the Start menu has it'
 $entry = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Get-ItemProperty | Where-Object DisplayName -eq 'Vision'
@@ -81,7 +82,9 @@ Assert ((Ask '--check', 'stable') -match '^error ') 'says so when the releases c
 Assert (Test-Path "$installed\current\Vision\Binaries\Win64\Vision-Win64-Shipping.exe") 'and the installed version stays'
 
 Start-Sleep 3
-Start-Process "$installed\Update.exe" -ArgumentList '--uninstall', '--silent' -Wait
+# Not -Wait: that would also wait for the question, which stays open until it is answered.
+$removal = Start-Process "$installed\Update.exe" -ArgumentList '--uninstall', '--silent' -PassThru
+Assert ($removal.WaitForExit(60000)) 'removing does not wait for the question'
 Assert (Wait-Until { !(Test-Path "$installed\current") } 30) 'uninstalls'
 Assert (Wait-Until { !(Test-Path "$player\Extras") } 30) 'removes the downloads'
 Assert (Wait-Until { Get-Process 'Vision-removed' -ErrorAction SilentlyContinue | Where-Object MainWindowTitle } 20) 'asks about the saved work'
