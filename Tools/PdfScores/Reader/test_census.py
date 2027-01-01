@@ -104,11 +104,27 @@ class Judge(unittest.TestCase):
 
 
 class Parts(unittest.TestCase):
+    def test_a_bar_without_notes_is_not_a_mistake_in_bar_lines(self):
+        self.assertEqual(census.unread([ref(0, 30)]), {'bar lines': 1})
+        self.assertEqual(census.unread([]), {'silent bar': 1})
+
     def test_held_out_scores_are_fixed_by_name(self):
         names = ['op25no5', 'op13no8', 's139_4', 's139_1']+[f'ol:{k}' for k in range(10, 22)]
         held = census.held_out(names)
         self.assertEqual(held, {'op13no8', 's139_1', 'ol:10', 'ol:13', 'ol:16', 'ol:19'})
         self.assertEqual(held, census.held_out(names[::-1]))
+
+
+class SmallPrint(unittest.TestCase):
+    def test_a_chord_whose_first_note_is_a_cue_loses_its_time(self):
+        note = '<note>{}<pitch><step>{}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>'
+        text = ''.join(note.format(*n) for n in (('', 'C'), ('<cue/>', 'D'), ('<chord/>', 'F'), ('', 'E'), ('<chord/>', 'G')))
+        with TemporaryDirectory() as d:
+            f = Path(d)/'a.xml'
+            f.write_text(f'<score-partwise><part id="P1"><measure number="1">{text}</measure></part></score-partwise>')
+            bar = census.spelled(f)[0]
+        self.assertEqual([r['lost'] for r in bar], [False, False, True, False, False])
+        self.assertEqual([r['on'] for r in bar], [0, 1, 1, 2, 2])
 
 
 def xml(bars):

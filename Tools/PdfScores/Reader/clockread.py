@@ -1,5 +1,5 @@
 """Read whole documents with the clock decoder. Works from evidence caches, so experiments need no GPU."""
-import json, os, pickle, sys, time
+import copy, json, os, pickle, sys, time
 for k in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'):   # one core per worker process
     os.environ.setdefault(k, '1')
 from collections import Counter, defaultdict
@@ -13,7 +13,7 @@ from pitch import name_all, signs as page_signs
 import second_look, twins
 from evidence import CACHE, ROOT, OLIMPIC
 
-GEOMETRY = ROOT/'Saved/Omr/clock/pages26'
+GEOMETRY = ROOT/'Saved/Omr/clock/pages31'
 WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
 
 
@@ -183,31 +183,93 @@ def cancelled(page, gray):
             page.dets[k] = {**d, 'cls': 'keySig_0', 'conf': 1., 'votes': {'keySig_0': 1.}}
 
 
+WAVE, SQUARE, CROSS = 3.7, 1.25, .12                # height to width of a wavy line, and of a double sharp, and how sure its look must be
+
+
 def crosses(page, gray):
-    """A fingering taken for a double sharp goes, unless the detector is all but certain."""
+    """Signs taken for one another. Their shape settles it, unless the detector is all but certain.
+
+    A fingering is no double sharp. A small square sharp is a double sharp if it looks like one. Nothing much taller than
+    a sharp ever is can be one: of 5,406 certain sharps hardly one is 3.3 times as high as it is wide. It is a short
+    wavy line, the sign of a rolled chord."""
     zoom = getattr(page, 'zoom', 1) or 1
-    found = [d for d in page.dets if d['cls'] == 'accid_dsharp' and .2 < d['conf'] < .97]
+    found = [d for d in page.dets if d['cls'] in ('accid_dsharp', 'accid_sharp') and .2 < d['conf'] < .97]
     if not found or not page.systems:
         return
     sp = float(np.median([s.space for y in page.systems for s in y.staves]))/zoom
     for d in found:
-        if twins.crossed(gray(), [v/zoom for v in d['xyxy']], sp) < 0:
-            d['conf'] = 0.                                # kept in its place: curves are known by their number
+        l, t, r, b = (v/zoom for v in d['xyxy'])
+        if d['cls'] == 'accid_dsharp':
+            if twins.crossed(gray(), [l, t, r, b], sp) < 0:
+                d['conf'] = 0.                            # kept in its place: curves are known by their number
+        elif b-t > WAVE*(r-l):
+            d['conf'] = 0.
+        elif b-t < SQUARE*(r-l) and b-t < 1.1*sp and twins.crossed(gray(), [l, t, r, b], sp) > CROSS:
+            d.update(cls='accid_dsharp', votes={'accid_dsharp': d['conf']})
 
 
-def old_rests(page):
+CERTAIN, MIDDLE = .9, 12                            # a key signature beyond doubt, and how far into a line a change begins
+
+
+def announced(pages):
+    """Settles a doubtful change of key inside a line by the signature at the start of the next line.
+
+    A change prints naturals for the old signs before the new ones, and the detector then miscounts. Every line repeats the
+    signature in force, so the first certain one of the next line says what the last change of this line was."""
+    lines = []
+    for p in pages:
+        for i, sy in enumerate(p.systems):
+            lines.append((sy, []))
+            for d in p.dets:
+                if d['cls'].startswith('keySig_') and d['conf'] > .15:
+                    x, y = (d['xyxy'][0]+d['xyxy'][2])/2, (d['xyxy'][1]+d['xyxy'][3])/2
+                    q = pitch.nearest(p.systems, x, y, 7)
+                    if q and q[0] == i:
+                        s = sy.staves[q[1]]
+                        lines[-1][1].append(((x-s.x0)/s.space, d))
+    for (_, here), (_, there) in zip(lines, lines[1:]):
+        change = [(x, d) for x, d in here if x > MIDDLE]
+        start = {max(d['votes'], key=d['votes'].get) for x, d in there if x < MIDDLE and d['conf'] > CERTAIN}
+        if not change or len(start) != 1:
+            continue
+        last = max(x for x, _ in change)
+        change = [d for x, d in change if x > last-MIDDLE]
+        key = start.pop()
+        if all(d['conf'] < CERTAIN for d in change):
+            for d in change:
+                d.update(cls=key, votes={key: d['conf']})
+
+
+FLAT = .98                                          # height of a head that may be the bar of a rest, if it looks unlike the page's heads
+
+
+def old_rests(page, gray=None):
     """Old plates print the quarter rest as a short bar on a thin stroke. The detector takes the bar for a note.
 
-    It is flatter than a head, hardly believed, inside the staff, and has no stem to speak of."""
+    It is flatter than a head, hardly believed, in or near the staff, and has no stem to speak of. Where it is not much
+    flatter, it also has to look unlike the heads of its page."""
     company = defaultdict(int)
     for h in [*page.heads, *page.reserve]:
         if h.line:
             company[id(h.line)] += 1
-    out = []
+    out, seen, zoom = [], [], getattr(page, 'zoom', 1) or 1
+
+    def unlike(h, sp):
+        if gray is None:
+            return False
+        if not seen:
+            seen.append(twins.resemblance(gray(), page.heads, sp, zoom))
+        if seen[0] is None:
+            return False
+        x, y, r = round(h.x/zoom), round(h.y/zoom), round(.3*sp/zoom)
+        near = seen[0][max(0, y-r):y+r+1, max(0, x-r):x+r+1]
+        return near.size > 0 and near.max() < twins.UNLIKE
     for h in [*page.heads, *page.reserve]:
         sp = page.systems[h.system].staves[h.staff].space
         stub = not h.line or (h.line.beam < 0 and h.line.way < 0 and company[id(h.line)] == 1 and abs(h.line.tip-h.y) < 2.3*sp)
-        if h.kind == 'quarter' and not h.grace and h.conf < .7 and h.h < .83*sp and abs(h.pos) < 4 and stub:
+        if h.kind != 'quarter' or h.grace or not stub:
+            continue
+        if h.conf < .7 and h.h < .83*sp and abs(h.pos) < 4 or h.conf < .9 and h.h < FLAT*sp and abs(h.pos) < 8 and unlike(h, sp):
             out.append(h)
     for h in out:
         sp = page.systems[h.system].staves[h.staff].space
@@ -215,6 +277,17 @@ def old_rests(page):
                               xyxy=[h.x-h.w/2, h.y-h.h/2, h.x+h.w/2, h.y+1.9*sp]))
     page.heads = [h for h in page.heads if not any(h is o for o in out)]
     page.reserve = [h for h in page.reserve if not any(h is o for o in out)]
+
+
+def unlike(page, sure):
+    """Take out the doubtful half notes on the stem of a head that looks just like the certain solid ones of the page.
+
+    The notes of one stem are all solid or all hollow. What is read as a half there is often a fingering."""
+    out = [h for h in page.heads if h.kind == 'half' and h.conf < .6 and h.line and any(
+        b.kind in twins.SOLID and b.look > .9 and b.system == h.system and abs(b.line.x-h.line.x) < .25*h.w
+        and min(b.line.low, h.line.low) > max(b.line.top, h.line.top) for b in sure)]
+    page.heads = [h for h in page.heads if not any(h is o for o in out)]
+    return out
 
 
 def page_of(png, cache):
@@ -237,8 +310,17 @@ def page_of(png, cache):
     # Measure reserves separately so their boxes cannot displace a stronger head or turn its stem.
     faint = [h for h in heads(ink, systems, data['dets'], floor=.08) if h.conf < FAINT and not h.grace]
     reserve = refine(ink, Page(systems, faint, [], page.dets)).heads
-    attach(ink.m, refine(ink, page), gray, reserve)
+    # Copies of the heads of the page: where a measured place has no stem, the detector's own box still counts.
+    weak = [(h, copy.copy(h)) for h in page.heads if h.conf < .3]
+    plain = refine(ink, Page(systems, twins.vouched(gray, ink, systems, page.heads, reserve+[c for _, c in weak]), [], page.dets)).heads
+    attach(ink.m, refine(ink, page), gray, reserve+[c for _, c in weak if any(c is h for h in plain)])
     across(ink, page)
+    back = [h for h in plain if h.line and h.core > .9]
+    page.heads = [h for h in page.heads if not any(h is o and any(c is b for b in back) for o, c in weak)]
+    back = [h for h in back if not any(o.system == h.system and abs(o.x-h.x) < .6*o.w and abs(o.y-h.y) < .6*o.h for o in page.heads)]
+    page.heads = sorted(page.heads+back, key=lambda h: (h.system, h.bar, h.x))
+    reserve = [h for h in reserve if not any(h is b for b in back)]
+    reserve += unlike(page, back)
     page.reserve = reserve + [h for h in page.heads if not h.grace and not standing(h, page.dets)]
     page.heads = [h for h in page.heads if standing(h, page.dets)]
     page.dets = page.dets+twins.missed_signs(gray, page)
@@ -340,6 +422,91 @@ def lengths(costs, signs):
     return out[::-1]
 
 
+PLAIN, TROUBLE, AGREES, POOR = 3., 4., 6., 12.               # price of triplets without a number, when a bar may ask for them, and when they will do
+
+
+def triplets(notes):
+    """Reads notes as triplets. What the model thought of their onsets rested on the other reading and no longer counts."""
+    for x in notes:
+        x.tuplet, x.onset = {'3/2': 1.}, np.ones(768, np.float32)
+
+
+def clusters(xs, reach):
+    """One place for every column of notes."""
+    out = []
+    for x in sorted(xs):
+        if not out or x-out[-1] > reach:
+            out.append(x)
+    return out
+
+
+def attempt(e, length, sp, C, cost, ways):
+    """(cost, events) of the bar with one of these sets of notes as triplets, if that explains it much better."""
+    best, won = cost-TROUBLE, []
+    for notes in ways:
+        if not notes:
+            continue
+        old = [(x.tuplet, x.onset) for x in notes]
+        triplets(notes)
+        c = clock.decode(e, length, sp, C, 24)+PLAIN
+        for x, kept in zip(notes, old):
+            x.tuplet, x.onset = kept
+        if c < best:
+            best, won = c, notes
+    return (best, won) if won else (cost, [])
+
+
+def unnumbered(e, length, sp, C, cost):
+    """(cost, events) of a bar of this length if its beams of three or six equal notes are triplets whose number is left out.
+
+    A plate prints the 3 over the first triplets of a passage and then no more. Such bars must not look like a new meter."""
+    runs = defaultdict(list)
+    for x in e:
+        if x.heads and x.group >= 0:
+            runs[x.group].append(x)
+    chosen = []
+    for g in runs.values():
+        likely = {max(x.values, key=x.values.get) for x in g}
+        columns = clusters([x.x for x in g], .6*sp)
+        # three notes and a rest of their own value are four, and need no number
+        if (len(likely) == 1 and likely <= {clock.Q//2, clock.Q//4}
+                and (len(columns) != 3 or not clock.missing(e, g, max(g[0].values, key=g[0].values.get)))):
+            # a chord whose stem was not seen on the beam still stands in its place
+            staves = {x.staff for x in g}
+            g = g+[x for x in e if x.heads and x.group < 0 and x.staff in staves and max(x.values, key=x.values.get) in likely
+                   and columns[0]+.6*sp < x.x < columns[-1]-.6*sp]
+            columns = clusters([x.x for x in g], .6*sp)
+            if len(columns) in (3, 6) and all(x.tuplet.get('3/2', 0) < .5 for x in g):
+                chosen += g
+    return attempt(e, length, sp, C, cost, [chosen])
+
+
+def overfull(e, length, sp, C, cost):
+    """(cost, events) of a bar whose equal notes, on one staff or both, fill it only if every three stand for two.
+
+    Runs of this kind are seldom beamed in threes, so their beams say nothing. Their number in the bar does."""
+    likely = lambda x: max(x.values, key=x.values.get)
+
+    def places(notes):                                             # two voices on one staff stand side by side, two hands may interlock
+        return clusters([c for s in (0, 1) for c in clusters([x.x for x in notes if x.staff == s], 1.3*sp)], .6*sp)
+    ways = []
+    for staves in ((0,), (1,), (0, 1)):
+        side = [x for x in e if x.staff in staves]
+        for v in (clock.Q//2, clock.Q//4, clock.Q//8):
+            groups = {x.group for x in side if x.group >= 0 and likely(x) == v}
+            run = [x for x in side if likely(x) == v or x.group in groups and x.values.get(v, 0) > .2]
+            notes = [x for x in run if x.heads]
+            if {x.staff for x in notes} != set(staves) or all(x.tuplet.get('3/2', 0) >= .9 for x in notes):
+                continue
+            at, held = places(run), 0
+            for c in places(side):                                 # a plain note before or after the run takes its own time
+                here = [likely(x) for x in side if abs(x.x-c) <= .6*sp]
+                held += 0 if not here or any(abs(x.x-c) <= .6*sp for x in run) else min(here)
+            if len(at) > 5 and length in (2*v*len(at)//3, 2*v*len(at)//3+held):
+                ways.append(run)
+    return attempt(e, length, sp, C, cost, ways)
+
+
 def assemble(pages, ends, L, evs, numbers, tie_rule=curves.RULE, taken=None):
     """Notes of the document with ties joined, as bench bars."""
     held, arcs, spaces, edges = curves.gather(pages, ends, L, evs)
@@ -392,8 +559,43 @@ def pulsing_stroke(strip, space):
     return power[(freq > .75) & (freq < 1.8)].sum() > .38*power.sum()
 
 
+WAVES, SWING = .72, .05                             # share of an edge's movement at the pace of a wavy line, and its size in spaces
+
+
+def wavy(strip, space):
+    """Whether a stroke between two staves is a wavy line: both its edges swing once in about a staff space.
+
+    The edges of a printed bar line move too, where the scan is rough, but at no pace of their own. Of 4,852 bar edges on
+    labelled scans, 15 show such a swing and every one is the sign of a rolled chord through both staves."""
+    tall, wide = strip.shape
+    if tall < 2*space or wide < 3:
+        return False
+    edges = np.full((2, tall), np.nan)
+    for y, row in enumerate(strip > 0):
+        xs = np.flatnonzero(row)
+        if len(xs):
+            a = b = xs[np.abs(xs-wide//2).argmin()]
+            while a > 0 and row[a-1]:
+                a -= 1
+            while b < wide-1 and row[b+1]:
+                b += 1
+            edges[:, y] = a, b+1
+    with np.errstate(invalid='ignore'):
+        clear = edges[1]-edges[0] < .62*space                     # no slur or hairpin crosses it here
+    if clear.mean() < .6:
+        return False
+    at, pace = np.arange(tall), np.fft.rfftfreq(tall, 1/space)
+    for edge in edges:
+        v = np.interp(at, at[clear], edge[clear])
+        v -= np.polyval(np.polyfit(at, v, 1), at)
+        power = np.abs(np.fft.rfft(v*np.hanning(tall)))**2
+        if v.std() < SWING*space or power[(pace > .7) & (pace < 2.4)].sum() < WAVES*power.sum():
+            return False
+    return True
+
+
 def rolled_edges(page, png):
-    """Before assigning time, distinguish repeated grand-staff rolls from bar lines."""
+    """Before assigning time, distinguish grand-staff rolls from bar lines."""
     import marks
     mask = None
     for i, sy in enumerate(page.systems):
@@ -401,9 +603,15 @@ def rolled_edges(page, png):
             continue
         upper, lower = sy.staves
         sp = upper.space
-        candidates = []
+        candidates, rolls = [], []
         heads = [h for h in page.heads if h.system == i and not h.grace]
         for j, x in enumerate(sy.bars[1:-1], 1):
+            if sy.marks[j] == 'barLine_single':
+                if mask is None:
+                    mask = marks.ink_of(png, page)
+                if wavy(mask[int(upper.y(x, -4)+.25*sp):int(lower.y(x, 4)-.25*sp), int(max(0, x-.6*sp)):int(x+.6*sp)], sp):
+                    rolls.append((j, x))
+                    continue
             if sy.marks[j] != 'barLine_single' or sy.bars[j+1]-x > 12.5*sp:
                 continue
             near = [h for h in heads if .6*sp < h.x-x < 5*sp]
@@ -417,6 +625,9 @@ def rolled_edges(page, png):
         # A run of short apparent bars has two consecutive wave edges.
         # Isolated strokes on long measures can be broken or uneven bar lines.
         if not any(k == j+1 for (j, _), (k, _) in zip(candidates, candidates[1:])):
+            candidates = []
+        candidates = sorted(candidates+rolls)
+        if not candidates:
             continue
         sy.rolls = [x for j, x in candidates]
         for j, x in reversed(candidates):
@@ -656,11 +867,12 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
         restore_screened(p, gray)
         cancelled(p, gray)
         crosses(p, gray)
+    announced(pages)
     if C.pop('sizes', True):
         small_heads(pages)
-    for p, tokens, _ in data:
+    for (p, tokens, _), png in zip(data, pngs):
         same_stem(p)
-        old_rests(p)
+        old_rests(p, lru_cache(1)(lambda png=png: pdfpages.picture(png)))
         rests = defaultdict(list) if second else None
         ev = clock.events(p, tokens, rests)
         if tidy(p, ev):
@@ -681,12 +893,27 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
             sp = sy.staves[0].space
             items += [(ev.get((i, j), []), sp) for j in range(len(sy.bars)-1)]
     q = [round(l*clock.Q) for l in LENGTHS]
-    fit = []
-    for n, ((e, sp), (l, _)) in enumerate(zip(items, signs)):
+    fit, hidden = [], {}
+    for n, ((e, sp), (l, sign)) in enumerate(zip(items, signs)):
         tell(.45*n/len(items))
         row = [clock.decode(e, v, sp, C, 24) if e else 0. for v in q]
+        k = LENGTHS.index(l) if l in LENGTHS else None
+        if e and k is not None and row[k] > min(row)+TROUBLE:
+            c, hidden[n] = unnumbered(e, q[k], sp, C, row[k])
+            # A bar that reads well as triplets is no sign of a new meter, however many of them follow one another.
+            row[k] = min(row) if c < min(row)+AGREES else c
+        if e and k is not None and row[k] > POOR and not hidden.get(n):
+            row[k], hidden[n] = overfull(e, q[k], sp, C, row[k])    # may also be a new meter, if more such bars follow
         fit.append(row)
     L = known or lengths(fit, signs)
+    for n, chosen in hidden.items():
+        if chosen and L[n] == signs[n][0]:
+            e, sp = items[n]
+            plain, old = settle(e, round(L[n]*clock.Q), sp, C), [(x, x.tuplet, x.onset) for x in chosen]
+            triplets(chosen)
+            if settle(e, round(L[n]*clock.Q), sp, C)+PLAIN > plain:
+                for x, *kept in old:
+                    x.tuplet, x.onset = kept
     def solve(n):
         e, sp = items[n]
         return settle(e, round(L[n]*clock.Q), sp, C) if e else 0.
@@ -724,6 +951,13 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     for p in pages:
         grace_tail(p)
     name_all(pages, *naming)
+    borne, old = False, twins.worn(pages)
+    for p, png in zip(pages, pngs):
+        more = twins.seconded(lru_cache(1)(lambda png=png: pdfpages.picture(png)), p, old)
+        p.dets = p.dets+more
+        borne = borne or bool(more)
+    if borne:
+        name_all(pages, *naming)
     for p, kept in zip(pages, placed_signs):
         p.meters = kept
     # The piece's own habits: a section in continuous triplets, a staff that plays one line (theory_repair.py).

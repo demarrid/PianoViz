@@ -376,8 +376,8 @@ def within(evs, g, unit):
     return out
 
 
-def beamed(evs):
-    """Join events under one beam and work out which common ratios would make the beam fill a plain span."""
+def under(evs):
+    """The events that hang on the same beams, as lists."""
     root = list(range(len(evs)))
 
     def find(i):
@@ -395,6 +395,36 @@ def beamed(evs):
     for i, e in enumerate(evs):
         if e.beams:
             groups[find(i)].append(e)
+    return groups
+
+
+def bridges(g):
+    """One stem that touches a beam of the other staff as well as its own does not make one beam of both.
+
+    Where a beam really runs between two staves, more than one of its notes hangs on it. Returns the two halves of a group
+    that hold together by a single note, each on one staff and with at least two notes of its own, or None."""
+    if len({e.staff for e in g}) != 2:
+        return None
+    for e in g:
+        if len(e.beams) < 2:
+            continue
+        rest = [x for x in g if x is not e]
+        parts = list(under(rest).values())
+        if len(parts) != 2 or sum(map(len, parts)) != len(rest) or min(map(len, parts)) < 2:
+            continue
+        own = [p for p in parts if {x.staff for x in p} == {e.staff}]
+        other = [p for p in parts if {x.staff for x in p} == {1-e.staff}]
+        if own and other:
+            return sorted(own[0]+[e], key=lambda x: x.x), other[0]
+    return None
+
+
+def beamed(evs):
+    """Join events under one beam and work out which common ratios would make the beam fill a plain span."""
+    groups = {}
+    for g in under(evs).values():
+        for part in bridges(g) or (g,):
+            groups[len(groups)] = part
     for k, g in groups.items():
         xs = sorted(e.x for e in g)
         if len(g) < 2:
