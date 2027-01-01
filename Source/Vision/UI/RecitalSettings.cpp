@@ -144,15 +144,14 @@ void URecitalSettings::ExportSheetPDF(UNoteManagerSubsystem* NM, bool bAnnotated
 	Performer::FScore Snapshot;
 	if (Printed) Snapshot = *Printed;
 	else { Snapshot.Sheet = NM->GetSheet(); Snapshot.Bars = NM->GetBars(); }
-	const int32 Detail = bAnnotated ? (NM->Look.Analysis > 0 ? NM->Look.Analysis : 3) : 0;
+	const int32 Detail = bAnnotated ? (NM->Look.Analysis > 0 ? NM->Look.Analysis : 7) : 0;
 	bExporting = true;
 	PdfStatus = TEXT("Writing PDF...");
 	Refresh();
 	Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<URecitalSettings>(this), Score = MoveTemp(Snapshot), Detail, Stem, bPaper = bLetter, bBarNumbers = bPdfNumbers]()
 	{
 		auto Systems = Engraver::Layout(Score, 126.f);
-		static const int Shows[] = {0, Harmony::Numerals, Harmony::Numerals | Harmony::Symbols, Harmony::Numerals | Harmony::Symbols | Harmony::Rhythm};
-		if (Detail) Harmony::Annotate(Systems, Harmony::Analyse(Score.Sheet, Score.Bars), Shows[FMath::Clamp(Detail, 0, 3)]);
+		if (Detail) Harmony::Annotate(Systems, Harmony::Analyse(Score.Sheet, Score.Bars), Detail);
 		const auto Font = [](const TCHAR* Name)
 		{
 			TArray<uint8> Bytes;
@@ -322,6 +321,18 @@ void URecitalSettings::Refresh()
 		Hint(TEXT("Adaptive keeps light paper in the main view and ivory ink over the cinematic background."));
 		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
+		const auto MeasureLimit = [&](const TCHAR* Caption, int32& Value)
+		{
+			Row(Caption, SNew(SHorizontalBox)
+				+SHorizontalBox::Slot().AutoWidth().Padding(0,0,6,0)[Button(TEXT("Auto"), [&Value,Apply](){Value = 0; Apply();}, [&Value](){return Value == 0;})]
+				+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("\u2212"), [&Value,Apply](){Value = FMath::Max(1, Value - 1); Apply();})]
+				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(52).HAlign(HAlign_Center)
+					[SNew(STextBlock).Font(Recital::UI(13,true)).ColorAndOpacity(Brass).Text_Lambda([&Value](){return Value == 0 ? FText::FromString(TEXT("Auto")) : FText::AsNumber(Value);})]]
+				+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("+"), [&Value,Apply](){Value = FMath::Min(8, Value + 1); Apply();})]);
+		};
+		MeasureLimit(TEXT("Main view: measures / system"), Look.MainMeasures);
+		MeasureLimit(TEXT("Cinematic: measures / system"), Look.CinemaMeasures);
+		Hint(TEXT("Auto fits to the available width. A number caps the measures in each system; dense music can still wrap earlier. Two systems show up to twice that number per page."));
 		Toggle(TEXT("Show piece title"), Look.bTitle);
 		Toggle(TEXT("Colour played noteheads"), Look.bHighlight);
 		Row(TEXT("Played-note colour"), Choices({TEXT("Adaptive"), TEXT("Piano palette"), TEXT("Custom")},
@@ -336,8 +347,16 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Custom saturation"), Slider(Look.PlayedSaturation,0,1,.02f,100,TEXT("%"),Custom));
 		Row(TEXT("Custom brightness"), Slider(Look.PlayedBrightness,0,1,.02f,100,TEXT("%"),Custom));
 		Hint(TEXT("Adaptive uses the original contrast-aware tints. Select the piano palette to match the roll, or adjust a custom colour. The custom swatch is the same in both views."));
-		Row(*Vision::Hint(TEXT("Music theory"), Vision::EAction::Analysis), Choices({TEXT("Off"), TEXT("Numerals"), TEXT("With chords"), TEXT("With rhythm")},
-			[&Look](){return Look.Analysis;}, [&Look,Apply](int32 I){Look.Analysis = I; Apply();}));
+		auto Theory = SNew(SHorizontalBox);
+		const TCHAR* TheoryNames[] = {TEXT("Numerals"), TEXT("Chord symbols"), TEXT("Rhythm")};
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const int32 Flag = 1 << I;
+			Theory->AddSlot().AutoWidth().Padding(4,0,0,0)[Button(TheoryNames[I], [&Look,Apply,Flag](){Look.Analysis ^= Flag; Apply();},
+				[&Look,Flag](){return (Look.Analysis & Flag) != 0;})];
+		}
+		Row(*Vision::Hint(TEXT("Music theory"), Vision::EAction::Analysis), Theory);
+		Hint(TEXT("Choose any combination. Deselect all three to turn theory off."));
 	};
 	const auto CinemaScoreEffects = [&]()
 	{
@@ -345,7 +364,7 @@ void URecitalSettings::Refresh()
 		Row(TEXT("Attack glow"), Slider(Look.NoteGlow,0,2,.05f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Full glow on marked attacks"), Look.bFullGlow);
 		Row(TEXT("Full glow strength"), Slider(Look.FullGlow,.2f,2,.05f,100,TEXT("%"),Apply));
-		Hint(TEXT("Faded notes keep a soft afterglow in cinema only. Full glow lights the whole page on staccato, sforzando, tremolo and accents, in rising order. It grows with velocity and the number of notes struck."));
+		Hint(TEXT("Faded notes keep a soft afterglow in cinema only. Full glow lights played notes and the staff, not waiting faded notes, on staccato, sforzando, tremolo and accents, in rising order. It grows with velocity and the number of notes struck."));
 	};
 
 	if (Page == 0)
@@ -405,7 +424,7 @@ void URecitalSettings::Refresh()
 				IFileManager::Get().MakeDirectory(*Folder, true);
 				FPlatformProcess::ExploreFolder(*Folder);
 			})]);
-		Hint(PdfStatus.IsEmpty() ? TEXT("Annotated uses the selected theory level, or all annotations when theory is off.") : *PdfStatus);
+		Hint(PdfStatus.IsEmpty() ? TEXT("Annotated uses the selected theory options, or all annotations when theory is off.") : *PdfStatus);
 		if (HUD->Loaded.IsPdf())
 		{
 			Row(TEXT("Clock reader"), Button(TEXT("Clear Clock reading\u2026"), [HUD](){ HUD->AskClockReset(); }));

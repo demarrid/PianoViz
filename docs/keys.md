@@ -23,7 +23,7 @@ Every key lives in one table, `Source/Vision/UI/VisionActions.cpp`. The Shortcut
 | Z, X | Computer piano: octave down or up | |
 | 1 to 6 | Apply a built-in preset, with Undo | With no panel open |
 | Ctrl+Z | Undo the last preset or reset | Also in Settings |
-| Shift+H | Music theory with the sheet: Off, Numerals, With chords, With rhythm | While the sheet music is shown, not while recording |
+| Shift+H | Cycle the eight music theory combinations (numerals, chord symbols, rhythm) | While the sheet music is shown, not while recording |
 | F1 | Keyboard shortcuts | Also with a panel open |
 | F2 or Ctrl+O | Open a file | |
 | F3 | Score library: saved scores and passages | Also with a panel open |

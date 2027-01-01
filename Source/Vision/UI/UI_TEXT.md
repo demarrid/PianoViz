@@ -37,8 +37,8 @@ strip fields are migrated from studio version 1. A non-default old cinematic cho
 the two views disagreed; otherwise the strip choice is retained. The shared controls are visible
 under Sheet music and Cinematic, while attack glow and full glow apply only to cinema.
 
-Music theory with the sheet, in the order Shift+H goes round: **Off**, **Numerals**, **With chords**, **With rhythm**.
-Say "Music theory", not "analysis" or "harmony layer", on the screen. The saved value is `Analysis` (0 to 3).
+Music theory with the sheet: independently select **Numerals**, **Chord symbols**, **Rhythm**; deselect all for Off. Shift+H cycles every combination.
+Say "Music theory", not "analysis" or "harmony layer", on the screen. The saved value is `Analysis`, a bitmask (1, 2, 4).
 
 | Say | Not |
 | --- | --- |

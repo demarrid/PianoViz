@@ -278,6 +278,7 @@ public:
 			while (Last < Count)
 			{
 				if (Setting.bSourceLines && Last > First && Bars[Last].bSystem) break;
+				if (!Setting.bSourceLines && Setting.MaxBars > 0 && Last - First >= Setting.MaxBars) break;
 				const float Need = Plans[Last].Natural + (Last > First ? Plans[Last].Head : 0);
 				if (!Setting.bSourceLines && Last > First && Used + Need + Caution(Last + 1) > Width - .5f) break;
 				Used += Need;
@@ -1637,8 +1638,12 @@ private:
 				case FSheetSign::Words:
 				{
 					const bool bHeading = M.bAbove && M.Staff == 0;
-					const FItem::EStyle Style = Sign.Style == FSheetSign::Unknown ? bHeading ? FItem::Bold : FItem::Italic
-						: Sign.Style & FSheetSign::Italic ? FItem::Italic : Sign.Style & FSheetSign::Bold ? FItem::Bold : FItem::Upright;
+					// Section headings (including variation names) use the same Source Serif 4 as analysis.
+					// Keep genuine italic performance directions in the notation's italic face.
+					const bool bVariation = bHeading && (Sign.Text.rfind("Var ", 0) == 0 || Sign.Text.rfind("Var.", 0) == 0 || Sign.Text.rfind("Variation", 0) == 0);
+					const FItem::EStyle Style = bVariation ? FItem::AnalysisBold
+						: Sign.Style == FSheetSign::Unknown ? (bHeading ? FItem::AnalysisBold : FItem::Italic)
+						: Sign.Style & FSheetSign::Italic ? FItem::Italic : Sign.Style & FSheetSign::Bold ? FItem::AnalysisBold : FItem::Analysis;
 					Write(S, Sign.Text, M.X0, Y + (DirectionSize(Sign)) * .27f, DirectionSize(Sign), Style);
 					break;
 				}
@@ -1869,12 +1874,12 @@ std::vector<FSystem> Layout(const FScore& Score, float Width, const FSetting& Se
 	return FEngraver(Score, Setting).Run(Width);
 }
 
-std::vector<FSystem> Layout(const std::vector<FSheetNote>& Notes, const std::vector<FBar>& Bars, float Width)
+std::vector<FSystem> Layout(const std::vector<FSheetNote>& Notes, const std::vector<FBar>& Bars, float Width, const FSetting& Setting)
 {
 	FScore Score;
 	Score.Sheet = Notes;
 	Score.Bars = Bars;
-	return Layout(Score, Width);
+	return Layout(Score, Width, Setting);
 }
 
 int BarNumber(const std::vector<FBar>& Bars, int Index)

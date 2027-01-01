@@ -870,7 +870,7 @@ void Annotate(std::vector<Engraver::FSystem>& Systems, const FAnalysis& Analysis
 				if (First < S.First || First >= S.Last) continue;
 				double Start = 0, End = 0;
 				for (const FChord& C : Analysis.Chords) { if (C.Bar == First && !Start) Start = C.Beat; if (C.Bar == Last) End = C.Beat + C.Length; }
-				const float X0 = S.XAt(Start), X1 = std::max(X0 + 4.f, S.XAt(End) - .5f), BracketY = S.Top - .6f;
+				const float X0 = S.XAt(Start), X1 = std::max(X0 + 4.f, S.XAt(End) - .5f), BracketY = Highest - .6f;
 				FItem Line; Line.Kind = FItem::Line; Line.X = X0; Line.Y = BracketY; Line.X2 = X1; Line.Y2 = BracketY; Line.Size = .12f;
 				S.Items.push_back(Line);
 				Write(S, "hemiola", X0 + .3f, BracketY - .4f, 1.1f, FItem::Italic);

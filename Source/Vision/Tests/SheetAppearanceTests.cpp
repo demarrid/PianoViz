@@ -16,15 +16,19 @@ bool FVisionSheetAppearanceMigration::RunTest(const FString& Parameters)
 	Studio.Current.bFaded = true;
 	Studio.Current.bDarkSheet = true;
 	Studio.Current.FadedInk = .42f;
+	Studio.Current.Analysis = 2;
 	// If cinema still had its factory mode, keep the user's regular-sheet choice.
 	Studio.Presets.AddDefaulted();
 	Studio.Presets[0].Settings.bReveal = false;
 	Studio.Presets[0].Settings.ScoreNotes = 1;
+	Studio.Presets[0].Settings.Analysis = 3;
 	Studio.Presets.AddDefaulted();
 	Studio.Presets[1].Settings.bReveal = false;
 	Studio.UpgradeSheetAppearance();
-	TestEqual(TEXT("Migrated version"), Studio.Version, 2);
+	TestEqual(TEXT("Migrated version"), Studio.Version, 3);
 	TestEqual(TEXT("Legacy faded strip"), Studio.Current.ScoreNotes, 1);
+	TestEqual(TEXT("Legacy chords retains numerals"), Studio.Current.Analysis, 3);
+	TestEqual(TEXT("Legacy rhythm retains all layers"), Studio.Presets[0].Settings.Analysis, 7);
 	TestEqual(TEXT("Dark sheet retained"), Studio.Current.SheetTheme, 2);
 	TestEqual(TEXT("Faded strength retained"), Studio.Current.FadedInk, .42f);
 	TestEqual(TEXT("Explicit legacy cinema preference wins"), Studio.Presets[0].Settings.ScoreNotes, 1);
@@ -33,6 +37,9 @@ bool FVisionSheetAppearanceMigration::RunTest(const FString& Parameters)
 	Studio.Current.SetScoreNotes(0);
 	Studio.Current.PlayedInk = 2;
 	Studio.Current.PlayedHue = 216.f;
+	Studio.Current.Analysis = 4; // rhythm only
+	Studio.Current.MainMeasures = 2;
+	Studio.Current.CinemaMeasures = 5;
 	Studio.UpgradeSheetAppearance();
 	TestEqual(TEXT("Upgrade does not repeat"), Studio.Current.ScoreNotes, 0);
 	FString Json;
@@ -44,6 +51,18 @@ bool FVisionSheetAppearanceMigration::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Persisted shared mode"), Read.Current.ScoreNotes, 0);
 	TestEqual(TEXT("Persisted colour mode"), Read.Current.PlayedInk, 2);
 	TestEqual(TEXT("Persisted hue"), Read.Current.PlayedHue, 216.f);
+	TestEqual(TEXT("Rhythm-only selection survives round trip"), Read.Current.Analysis, 4);
+	TestEqual(TEXT("Main cap"), Read.Current.MeasuresPerSystem(false), 2);
+	TestEqual(TEXT("Cinema cap"), Read.Current.MeasuresPerSystem(true), 5);
+	FPianoStudio OldV2;
+	OldV2.Version = 2;
+	OldV2.Current.SheetTheme = 1;
+	OldV2.Current.Analysis = 3;
+	OldV2.UpgradeSheetAppearance();
+	TestEqual(TEXT("v2 keeps parchment"), OldV2.Current.SheetTheme, 1);
+	TestEqual(TEXT("v2 theory migration"), OldV2.Current.Analysis, 7);
+	TestEqual(TEXT("v2 main defaults auto"), OldV2.Current.MainMeasures, 0);
+	TestEqual(TEXT("v2 cinema defaults auto"), OldV2.Current.CinemaMeasures, 0);
 	TestEqual(TEXT("Persisted preset"), Read.Presets.Num(), 2);
 	return true;
 }
@@ -72,6 +91,13 @@ bool FVisionSheetAppearanceShared::RunTest(const FString& Parameters)
 		}
 		Notes->CycleNoteView();
 	}
+	Notes->Look.SetScoreNotes(1);
+	TestEqual(TEXT("Full glow excludes waiting notes"), Notes->Look.SheetItemSurge(1.5f, true, 0.f), 0.f);
+	TestEqual(TEXT("Full glow excludes partially faded repeated notes"), Notes->Look.SheetItemSurge(1.5f, true, .5f), 0.f);
+	TestEqual(TEXT("Full glow includes played notes"), Notes->Look.SheetItemSurge(1.5f, true, 1.f), 1.5f);
+	TestEqual(TEXT("Full glow includes clefs and staff"), Notes->Look.SheetItemSurge(1.5f, false, 0.f), 1.5f);
+	Notes->Look.SetScoreNotes(2);
+	TestEqual(TEXT("Printed mode remains full glow"), Notes->Look.SheetItemSurge(1.5f, true, 0.f), 1.5f);
 	Notes->Look.bScoreLine = false;
 	for (bool Cinema : {false, true})
 	{

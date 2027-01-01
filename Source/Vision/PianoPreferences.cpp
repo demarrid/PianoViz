@@ -30,7 +30,9 @@ void FPianoPreferences::Validate()
 	RollLabels = FMath::Clamp(RollLabels, 0, 5);
 	Zoom = FMath::Clamp(Zoom, 0, 2);
 	Practice = FMath::Clamp(Practice,0,3);
-	Analysis = FMath::Clamp(Analysis,0,3);
+	Analysis = FMath::Clamp(Analysis,0,7);
+	MainMeasures = FMath::Clamp(MainMeasures,0,8);
+	CinemaMeasures = FMath::Clamp(CinemaMeasures,0,8);
 	LeftHue = FMath::Clamp(LeftHue, 0.f, 360.f);
 	RightHue = FMath::Clamp(RightHue, 0.f, 360.f);
 	Split = FMath::Clamp(Split, 21.f, 108.f);
@@ -65,6 +67,13 @@ void FPianoPreferences::MigrateSheetAppearance()
 	if (SharedMode == 2 && StripMode == 2) bScoreLine = true;
 	SetScoreNotes(SharedMode);
 	SheetTheme = bDarkSheet ? 2 : 0;
+}
+
+void FPianoPreferences::MigrateTheorySelection()
+{
+	// Previous values were cumulative tiers, not independent flags.
+	static constexpr int32 Flags[] = {0, 1, 3, 7};
+	Analysis = Flags[FMath::Clamp(Analysis, 0, 3)];
 }
 
 FLinearColor FPianoPreferences::CustomPlayedInk() const
@@ -158,10 +167,17 @@ bool FPianoStudio::Save() const
 
 void FPianoStudio::UpgradeSheetAppearance()
 {
-	if (Version >= 2) return;
-	Current.MigrateSheetAppearance();
-	for (auto& Preset : Presets) Preset.Settings.MigrateSheetAppearance();
-	Version = 2;
+	if (Version < 2)
+	{
+		Current.MigrateSheetAppearance();
+		for (auto& Preset : Presets) Preset.Settings.MigrateSheetAppearance();
+	}
+	if (Version < 3)
+	{
+		Current.MigrateTheorySelection();
+		for (auto& Preset : Presets) Preset.Settings.MigrateTheorySelection();
+		Version = 3;
+	}
 }
 
 void FPianoStudio::Load()
@@ -191,6 +207,7 @@ void FPianoStudio::Load()
 	{
 		FPianoPreferences::StaticStruct()->ImportText(*Data,&Current,nullptr,PPF_None,GWarn,TEXT("Preferences"));
 		Current.MigrateSheetAppearance();
+		Current.MigrateTheorySelection();
 	}
 	Current.Validate();
 }
