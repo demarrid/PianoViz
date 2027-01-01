@@ -297,6 +297,7 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 		if (bWasTyping && !NM.bTyping) FSlateApplication::Get().SetAllUserFocusToGameViewport();
 		bWasTyping = NM.bTyping;
 	}
+	NM.bPanelOpen = bAsking || OpenPanels() != Vision::EPanel::None;
 	if (!bAsking) PollActions(NM, *Player);
 	BtnCinema->SetIsEnabled(!NM.IsRecording());
 	const double Now = FPlatformTime::Seconds();
@@ -477,12 +478,14 @@ void UMainMenuWidget::OpenMedia(const FString& Path, bool bMatch)
 	if (!NM->HasPerformance())
 	{
 		MediaStatus = TEXT("Import the matching score or record a take first.");
+		Toast(MediaStatus, EVisionToast::Warning);
 		return;
 	}
 	const int32 Job = ++MediaJob;
 	const int32 Revision = NM->GetSheetRevision();
 	NM->bMatching = true;
 	MediaStatus = TEXT("Matching pitch and timing locally...");
+	Toast(TEXT("Matching the recording to the notes..."), EVisionToast::Info, FString(), TEXT("Media"));
 	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<UMainMenuWidget>(this), Job, Revision, Path, Input = NM->MatchInput()]()
 	{
 		auto Match = FPerformanceMatch::Analyse(Path, Input);
@@ -496,11 +499,13 @@ void UMainMenuWidget::OpenMedia(const FString& Path, bool bMatch)
 			if (Manager->GetSheetRevision() != Revision || Manager->IsRecording())
 			{
 				Menu->MediaStatus = TEXT("The take changed. Match again when ready.");
+				Menu->Toast(Menu->MediaStatus, EVisionToast::Warning, FString(), TEXT("Media"));
 				return;
 			}
 			if (!Result.Error.IsEmpty())
 			{
 				Menu->MediaStatus = Result.Error;
+				Menu->Toast(Result.Error, EVisionToast::Error);
 				return;
 			}
 			Manager->ApplyMatch(Result);
@@ -515,7 +520,7 @@ void UMainMenuWidget::OpenMedia(const FString& Path, bool bMatch)
 			Menu->OpenClip(bVideo ? Menu->Film : Menu->Track, Path, true);
 			if (Menu->HasMedia())
 				Menu->MediaStatus = FString::Printf(TEXT("%d attacks matched  /  %s"), Result.Points.Num(), *FPaths::GetCleanFilename(Path).Left(40));
-			Menu->ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+			Menu->Toast(Menu->MediaStatus, EVisionToast::Success, FString(), TEXT("Media"));
 #if !UE_BUILD_SHIPPING
 			if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) && FParse::Param(FCommandLine::Get(), TEXT("ProbePlayback")))
 				Manager->StartPlayback();
@@ -577,7 +582,11 @@ void UMainMenuWidget::OpenClip(FMediaClip& Clip, const FString& Path, bool bMatc
 			if (!Menu || Menu->Track.Job != Job) return;
 			Menu->MediaStatus = FPaths::GetCleanFilename(Path).Left(48);
 			Menu->StartClip(Menu->Track, Ready);
-			if (Ready.IsEmpty()) Menu->MediaStatus = TEXT("Cannot read this file. Install FFmpeg, or use M4A or WAV.");
+			if (Ready.IsEmpty())
+			{
+				Menu->MediaStatus = TEXT("Cannot read this file. Install FFmpeg, or use M4A or WAV.");
+				Menu->Toast(Menu->MediaStatus, EVisionToast::Error);
+			}
 		});
 	});
 }
@@ -610,6 +619,7 @@ void UMainMenuWidget::StartClip(FMediaClip& Clip, const FString& File)
 	if (File.IsEmpty() || !Clip.Player->OpenFile(File))
 	{
 		MediaStatus = &Clip == &Film ? TEXT("Cannot open video. Try an H.264 MP4.") : TEXT("Cannot open audio. Try M4A or WAV.");
+		Toast(MediaStatus, EVisionToast::Error);
 		Clip.Path.Reset();
 	}
 }
@@ -647,6 +657,7 @@ bool UMainMenuWidget::SyncClip(UNoteManagerSubsystem& NM, FMediaClip& Clip, bool
 	{
 		OpenClip(Clip, FString(), false);
 		MediaStatus = Why;
+		Toast(Why, EVisionToast::Error);
 		return false;
 	};
 	if (Player->HasError() || (Player->IsReady() && Player->GetNumTracks(bFilm ? EMediaPlayerTrack::Video : EMediaPlayerTrack::Audio) == 0))

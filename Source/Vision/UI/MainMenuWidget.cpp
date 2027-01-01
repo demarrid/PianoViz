@@ -174,15 +174,8 @@ void UMainMenuWidget::BuildUI()
 	BtnPresets = Action(TEXT("\uE790"),Vision::Hint(Vision::EAction::Presets));
 	BtnKeys = Action(TEXT("\uE765"),Vision::Hint(Vision::EAction::Help));
 	BtnSettings = Action(TEXT("\uE713"),Vision::Hint(Vision::EAction::Settings),24.f);
-	ImportStatus = Label(TEXT(""), 13, Mint);
-	ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
-	ImportStatus->SetShadowOffset(FVector2D(1.f, 1.5f));
-	ImportStatus->SetShadowColorAndOpacity(FLinearColor(0.f,0.f,0.f,.9f));
-	auto* StatusSlot = Root->AddChildToCanvas(ImportStatus);
-	StatusSlot->SetAutoSize(true);
-	StatusSlot->SetAnchors(FAnchors(.5f, 0.f));
-	StatusSlot->SetAlignment(FVector2D(.5f, 0.f));
-	StatusSlot->SetPosition(FVector2D(0.f, 146.f));
+	// What just happened, below the transport.
+	BuildToasts(Root);
 
 	TxtCurrentBeat = Label(TEXT("Beat 1"), 10, Muted);
 	TxtCurrentBeat->SetMinDesiredWidth(116.f);
@@ -291,7 +284,6 @@ void UMainMenuWidget::BuildUI()
 	SheetSlot->SetOffsets(FMargin(0.f,138.f,0.f,USheetMusicWidget::PanelHeight));
 	Dock->SetZOrder(2);
 	StripSlot->SetZOrder(2);
-	StatusSlot->SetZOrder(3);
 
 	Preferences = WidgetTree->ConstructWidget<URecitalSettings>();
 	Preferences->Menu = this;
@@ -372,6 +364,9 @@ void UMainMenuWidget::NativeConstruct()
 	BtnPresets->OnClicked.AddDynamic(this, &UMainMenuWidget::OnPresetsClicked);
 	BtnKeys->OnClicked.AddDynamic(this, &UMainMenuWidget::OnShortcutsClicked);
 	BtnPlayPause->OnClicked.AddDynamic(this, &UMainMenuWidget::OnPlayPauseClicked);
+	ToastRows[0]->OnClicked.AddDynamic(this, &UMainMenuWidget::OnToast0Clicked);
+	ToastRows[1]->OnClicked.AddDynamic(this, &UMainMenuWidget::OnToast1Clicked);
+	ToastRows[2]->OnClicked.AddDynamic(this, &UMainMenuWidget::OnToast2Clicked);
 	BtnSlower->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSlowerClicked);
 	BtnTempo->OnClicked.AddDynamic(this, &UMainMenuWidget::OnTempoClicked);
 	BtnFaster->OnClicked.AddDynamic(this, &UMainMenuWidget::OnFasterClicked);
@@ -550,12 +545,12 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 
 void UMainMenuWidget::OnStraightClicked()
 {
-	if (auto* NM = GetNoteManager()) NM->SetMLPlayback(false);
+	if (auto* NM = GetNoteManager(); NM && NM->UsesML()) RunAction(Vision::EAction::Style);
 }
 
 void UMainMenuWidget::OnMLClicked()
 {
-	if (auto* NM = GetNoteManager()) NM->SetMLPlayback(true);
+	if (auto* NM = GetNoteManager(); NM && !NM->UsesML()) RunAction(Vision::EAction::Style);
 }
 
 void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
@@ -599,15 +594,13 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	if (NM.bLoop) Piece = FString::Printf(TEXT("Loop   %.1fs   \u2013   %.1fs"),NM.LoopStart(),NM.LoopEnd());
 	if (Playback && NM.Look.Practice) Piece = NM.IsWaiting() ? NM.PracticePrompt() : FString(TEXT("Guided practice"));
 	if (NM.IsRecording()) Piece = TEXT("Recording");
-	if (FPlatformTime::Seconds() < SavedUntil) Piece = NM.MidiStatus.IsEmpty() ? NM.SaveStatus : NM.MidiStatus;
 	SetText(TxtPiece, Piece.Len() > 26 ? Piece.Left(25)+TEXT("\u2026") : Piece);
 	TxtPiece->SetToolTipText(FText::FromString(Piece));
 	Timeline->SetIsEnabled(Ready);
 	SetText(TxtPlayPause, NM.IsPlayingBack() || (bGrabbed && NM.WillResume()) ? TEXT("\uE769") : TEXT("\uE768"));
 
 	// Keep a clean frame during playback, including after a paused seek.
-	if (((NM.IsPlayingBack() && !bWasPlaying) || (NM.bCinema && (NM.HasPerformance() || NM.InRenderedScene()) && bCursorHidden)) && BtnImportScore->GetIsEnabled())
-		ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+	if (NM.IsPlayingBack() && !bWasPlaying && BtnImportScore->GetIsEnabled()) ClearPassingToasts();
 	bWasPlaying = NM.IsPlayingBack();
 
 	const double Length = NM.GetDuration(), At = FMath::Clamp(NM.GetPosition(), 0., Length);
@@ -634,8 +627,7 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	TxtCinema->SetColorAndOpacity(FSlateColor(NM.bCinema ? Recital::Brass : Recital::Ivory));
 	SetText(TxtCurrentBeat, NM.bMatching ? TEXT("  MATCHING") : NM.IsMatched() ? TEXT("  MATCHED") :
 		NM.HasMediaSound() ? TEXT("  MEDIA SOUND") : NM.HasInstrument() ? TEXT("  FELT   /   VST3") : TEXT("  AUDIO OFF"));
-	if (auto* Below = Cast<UCanvasPanelSlot>(ImportStatus->Slot))
-		Below->SetPosition(FVector2D(0.f, Sheet && !NM.bCinema ? 150.f + USheetMusicWidget::PanelHeight * NM.Look.SheetScale : 146.f));
+	UpdateToasts(NM);
 }
 
 // ---------------------------------------------------------------------------
@@ -709,8 +701,9 @@ void UMainMenuWidget::OnStartRecordClicked()
 	if (UNoteManagerSubsystem* NM = GetNoteManager())
 	{
 		if (NM->bCinema) ToggleCinema();
-		if (BtnImportScore->GetIsEnabled()) ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+		if (BtnImportScore->GetIsEnabled()) ClearPassingToasts();
 		NM->StartRecording();
+		Toast(TEXT("Recording. Play on your piano."), EVisionToast::Info, Vision::Hint(TEXT("Finish"), Vision::EAction::Record), TEXT("Record"));
 	}
 }
 
@@ -720,7 +713,9 @@ void UMainMenuWidget::OnStopRecordClicked()
 	{
 		NM->StopRecording();
 		RemoveMedia();
-		if (!NM->MidiStatus.IsEmpty()) SavedUntil = FPlatformTime::Seconds()+4.;
+		if (NM->MidiStatus.StartsWith(TEXT("Saved"))) Toast(TEXT("Take finished. ") + NM->MidiStatus, EVisionToast::Success, FString(), TEXT("Record"));
+		else if (!NM->MidiStatus.IsEmpty()) Toast(TEXT("Take finished. ") + NM->MidiStatus, EVisionToast::Warning, FString(), TEXT("Record"));
+		else Toast(TEXT("Take finished."), EVisionToast::Info, FString(), TEXT("Record"));
 		NM->LoadLastRecording();
 		SheetMusic->Title = TEXT("Recorded performance");
 		Loaded = FScoreSection();
@@ -738,7 +733,7 @@ void UMainMenuWidget::OnPlayPauseClicked()
 
 void UMainMenuWidget::OnLoopClicked()
 {
-	if (auto* NM = GetNoteManager()) NM->ToggleLoop();
+	RunAction(Vision::EAction::LoopToggle);
 }
 
 void UMainMenuWidget::OnSaveClicked()
@@ -746,9 +741,12 @@ void UMainMenuWidget::OnSaveClicked()
 	if (auto* NM = GetNoteManager())
 	{
 		NM->MidiStatus.Reset();
-		if (NM->IsRecording() || NM->HasPerformance()) NM->SaveMidi();
-		NM->SaveStudio();
-		SavedUntil = FPlatformTime::Seconds()+4.;
+		const bool bTake = NM->IsRecording() || NM->HasPerformance();
+		const bool bMidi = bTake && NM->SaveMidi();
+		const bool bSettings = NM->SaveStudio();
+		if (bTake && !bMidi) Toast(NM->MidiStatus, EVisionToast::Error);
+		else if (!bSettings) Toast(TEXT("Could not save settings. ") + NM->SaveStatus, EVisionToast::Error);
+		else Toast(bMidi ? NM->MidiStatus + TEXT(" and the settings") : FString(TEXT("Settings saved")), EVisionToast::Success, FString(), TEXT("Save"));
 	}
 }
 
@@ -783,27 +781,32 @@ void UMainMenuWidget::OnTimelineReleased()
 
 void UMainMenuWidget::OnSlowerClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->StepTempo(-1);
+	RunAction(Vision::EAction::Slower);
 }
 
 void UMainMenuWidget::OnTempoClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->ResetTempo();
+	if (UNoteManagerSubsystem* NM = GetNoteManager())
+	{
+		NM->ResetTempo();
+		Toast(NM->GetMode() == EVisionMode::Playback ? FString(TEXT("Speed back to 100%")) : FString::Printf(TEXT("Grid tempo back to %.0f"), NM->GetCurrentTempo()),
+			EVisionToast::Info, FString(), TEXT("Tempo"));
+	}
 }
 
 void UMainMenuWidget::OnFasterClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->StepTempo(1);
+	RunAction(Vision::EAction::Faster);
 }
 
 void UMainMenuWidget::OnSheetClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) { bool& Shown = NM->bCinema ? NM->Look.bScoreLine : NM->Look.bSheet; Shown = !Shown; NM->QueueSave(); }
+	if (UNoteManagerSubsystem* NM = GetNoteManager()) RunAction(NM->bCinema ? Vision::EAction::ToggleLine : Vision::EAction::ToggleSheet);
 }
 
 void UMainMenuWidget::OnRevealClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->CycleNoteView();
+	RunAction(Vision::EAction::NoteDisplay);
 }
 
 // ---------------------------------------------------------------------------
@@ -900,7 +903,7 @@ void UMainMenuWidget::CancelImport()
 	BtnImportScore->SetIsEnabled(true);
 	BtnStartRecord->SetIsEnabled(true);
 	ReaderCard->Close();
-	ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+	Toast(TEXT("Reading cancelled. Nothing was opened."), EVisionToast::Info, FString(), TEXT("Import"));
 }
 
 void UMainMenuWidget::StartImport(const FScoreSection& Section)
@@ -913,7 +916,7 @@ void UMainMenuWidget::StartImport(const FScoreSection& Section)
 	const bool bPdf = Section.IsPdf();
 	BtnImportScore->SetIsEnabled(false);
 	BtnStartRecord->SetIsEnabled(false);
-	ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+	ClearPassingToasts();
 	ReaderCard->Show(Section);
 	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<UMainMenuWidget>(this), Section, bPdf, Token]()
 	{
@@ -933,17 +936,15 @@ void UMainMenuWidget::StartImport(const FScoreSection& Section)
 			Menu->BtnImportScore->SetIsEnabled(true);
 			Menu->BtnStartRecord->SetIsEnabled(true);
 			Menu->ReaderCard->Close();
-			Menu->ImportStatus->SetVisibility(ESlateVisibility::HitTestInvisible);
 			if (Score.bClockFailed)
 			{
-				Menu->ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
 				Menu->ReaderCard->Fail(Section, Score.ErrorMessage);
 				UE_LOG(LogTemp, Warning, TEXT("[Vision] Clock: %s"), *Score.ErrorMessage);
 				return;
 			}
 			if (!Score.bSuccess)
 			{
-				Menu->ImportStatus->SetText(FText::FromString(Score.ErrorMessage));
+				Menu->Toast(FString::Printf(TEXT("Could not open %s. %s"), *Section.GetName(), *Score.ErrorMessage), EVisionToast::Error);
 				UE_LOG(LogTemp, Warning, TEXT("[Vision] Score parse error: %s"), *Score.ErrorMessage);
 				return;
 			}
@@ -985,9 +986,10 @@ void UMainMenuWidget::StartImport(const FScoreSection& Section)
 				if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) &&
 					!NM->bMatching && FParse::Param(FCommandLine::Get(), TEXT("ProbePlayback"))) NM->StartPlayback();
 #endif
-				Menu->ImportStatus->SetText(FText::FromString(FString::Printf(
-					TEXT("%d notes loaded. Press Play. %s"), Score.Notes.Num(),
-					!Score.Warning.IsEmpty() ? *Score.Warning : bPdf ? TEXT("PDF recognition may contain errors.") : TEXT(""))));
+				Menu->Toast(FString::Printf(TEXT("Opened %s: %d notes."), *Section.GetName(), Score.Notes.Num()), EVisionToast::Success,
+					Vision::Hint(TEXT("Play"), Vision::EAction::PlayPause), TEXT("Import"));
+				if (!Score.Warning.IsEmpty()) Menu->Toast(Score.Warning, EVisionToast::Warning);
+				else if (bPdf) Menu->Toast(TEXT("The notes were read from a picture of the page, so a few may be wrong."), EVisionToast::Warning);
 			}
 		});
 	});
