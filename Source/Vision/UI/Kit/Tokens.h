@@ -30,6 +30,8 @@ enum class EState : uint8 { Rest, Hover, Press, Focus, Chosen, Disabled, Busy };
 struct FKitOptions
 {
 	FTheme Theme;
+	// Settings buttons use a neutral sans; the score and transport retain the serif.
+	bool bSettingsControls = false;
 	EMotion Motion = EMotion::Full;
 	EFeedback Feedback = EFeedback::Quiet;
 	TFunction<void(ESound,EFeedback)> Sound;
@@ -67,6 +69,11 @@ inline FSlateFontInfo Font(float Px = T::Body, bool bHeavy = false, bool bMusic 
     static const auto Regular = Face(TEXT("SourceSerif4-Regular.ttf"));
     static const auto Heading = Face(TEXT("SourceSerif4-Semibold.ttf"));
     return FSlateFontInfo(bHeavy && !bMusic ? Heading : Regular, Points(FMath::Max(Px,T::Body)));
+}
+inline FSlateFontInfo SettingsControlFont(float Px=T::Body)
+{
+	static const auto Regular=Face(TEXT("HankenGrotesk-Regular.ttf"));
+	return FSlateFontInfo(Regular,Points(FMath::Max(Px,T::Body)));
 }
 inline FSlateFontInfo Icon(float Px=T::Name)
 {

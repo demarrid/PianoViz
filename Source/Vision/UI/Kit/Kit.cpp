@@ -4,6 +4,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -90,7 +91,7 @@ void SKitButton::Construct(const FArguments& A)
 			[SNew(STextBlock).Text(FText::FromString(A._IconGlyph)).Font(Icon(bStrong?T::S24:T::Name)).ColorAndOpacity_Lambda([this,Glyph=A._IconGlyph]()->FSlateColor {if(bStrong)return bQuiet?Options->Theme.Copper:Options->Theme.Base;return Glyph==TEXT("\uE7C8")?Options->Theme.Coral:Options->Theme.Ivory;})];
 	}
 	Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
-		[SNew(STextBlock).Text(A._Label).Font(Font(T::Body)).ColorAndOpacity_Lambda([this]()->FSlateColor
+		[SNew(STextBlock).Text(A._Label).Font(Options->bSettingsControls&&!A._MusicLabel?SettingsControlFont():Font(T::Body)).ColorAndOpacity_Lambda([this]()->FSlateColor
 		{ return bStrong&&!bQuiet?Options->Theme.Base:(State==EState::Disabled?Options->Theme.Ash:Options->Theme.Ivory); })];
 	if(!A._Detail.IsEmpty())
     {
@@ -159,7 +160,8 @@ int32 SKitButton::OnPaint(const FPaintArgs& A,const FGeometry& G,const FSlateRec
 		Ring(Out,++Layer,G,P.Copper);
 	else if(State==EState::Chosen||Chosen.Get()||Pulse>=0||State==EState::Busy)
 	{
-		TArray<FVector2f> Path;const float Y=S.Y-T::FocusGap;
+		TArray<FVector2f> Path;const float Y=S.Y-T::S4;
+		if(!bQuiet) Outline(Out,++Layer,G,P.Edge,T::Hair);
 		const float Age=Pulse<0?1.f:float((FSlateApplication::Get().GetCurrentTime()-Pulse)/T::StringTime);
 		for(int I=0;I<=16;++I){const float X=float(I)/16;Path.Emplace(T::S8+(S.X-2*T::S8)*X,Y+(Pulse>=0?T::StringReach*(1-FMath::Clamp(Age,0.f,1.f))*FMath::Sin(Age*6.f*UE_PI)*FMath::Sin(X*UE_PI):0.f));}
 		Line(Out,++Layer,G,MoveTemp(Path),P.Copper,T::Focus);
@@ -251,9 +253,10 @@ TSharedRef<SWidget> Toggle(const FOptions& O,const FString& Label,TAttribute<boo
 }
 TSharedRef<SWidget> Segments(const FOptions& O,const TArray<FString>& Labels,TAttribute<int32> Selected,TFunction<void(int32)> Choose)
 {
-	auto Row=SNew(SHorizontalBox);
+	auto Row=SNew(SUniformGridPanel).SlotPadding(FMargin(0,0,T::S4,0));
+	// Uniform cells each inherit the widest label's desired size; Quiet cannot be clipped by Off or Full.
 	for(int32 I=0;I<Labels.Num();++I)
-		Row->AddSlot().FillWidth(1).Padding(0,0,T::S4,0)[Button(O,Labels[I],[I,Choose]{if(Choose)Choose(I);},TAttribute<bool>::CreateLambda([Selected,I]{return Selected.Get()==I;}))];
+		Row->AddSlot(I,0)[Button(O,Labels[I],[I,Choose]{if(Choose)Choose(I);},TAttribute<bool>::CreateLambda([Selected,I]{return Selected.Get()==I;}))];
 	return Row;
 }
 TSharedRef<SEditableTextBox> Field(const FOptions& O,const FText& Name,TAttribute<FText> Value,FOnTextChanged Change,const FText& Placeholder)

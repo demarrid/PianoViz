@@ -51,3 +51,7 @@ The first Lacquer still felt too much like a video-player toolbar: too many rect
 
 The revised bar is not a chain of buttons: quiet library glyph and score title, a small centered play/record and BPM control group, three labeled command dropdowns (Practice, Performance, View) with actual native menu previews, and the existing full-width string with bar count rather than elapsed video time. Smaller widths use the grouped More commands menu instead of squeezing text. The menus contain representative functions without invoking production actions: Stage 2 is still held for approval. Use `-ProbeKitBar -ProbeKitMenu=Performance` for a real expanded dropdown still over the notes. Revised capture copies are in ignored `Saved/Tests/LacquerRevision`.
 **Stop here.** Await design approval. Do not merge or publish. Stage 2 begins with the real bar, timeline, popovers, shared input and messages while old panels remain accessible.
+
+### Approved typography correction
+Settings button labels use Hanken Grotesk Regular, including the feedback segments; piece and library item names remain Source Serif 4 Regular. Settings section headings use Title Case. Uniform-grid segments size to the widest label so Quiet is not clipped by Off or Full; selection and busy states retain their outline and the copper string is inset. Verified in a native 1920x1080 gallery capture and a successful Windows editor build. Stage 2 approved by the maintainer.
+

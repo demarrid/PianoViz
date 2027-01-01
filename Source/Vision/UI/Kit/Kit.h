@@ -26,7 +26,7 @@ TSharedRef<IToolTip> Tip(const FOptions& Options,const FText& Caption);
 class SKitButton : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SKitButton) : _Options(MakeShared<FKitOptions>()), _Chosen(false), _State(EState::Rest), _Strong(false), _Immediate(false), _Quiet(false), _Align(HAlign_Center) {}
+	SLATE_BEGIN_ARGS(SKitButton) : _Options(MakeShared<FKitOptions>()), _Chosen(false), _State(EState::Rest), _Strong(false), _Immediate(false), _Quiet(false), _MusicLabel(false), _Align(HAlign_Center) {}
 		SLATE_ARGUMENT(FOptions,Options)
 		SLATE_ATTRIBUTE(FText,Label)
 		SLATE_ARGUMENT(FText, AccessibleLabel)
@@ -35,6 +35,7 @@ public:
 		SLATE_ARGUMENT(bool,Strong)
 		SLATE_ARGUMENT(bool,Immediate)
         SLATE_ARGUMENT(bool,Quiet)
+        SLATE_ARGUMENT(bool,MusicLabel)
         SLATE_ARGUMENT(EHorizontalAlignment,Align)
         SLATE_ARGUMENT(FText,Detail)
 		SLATE_ARGUMENT(FAction,Action)
