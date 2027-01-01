@@ -7,6 +7,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from scipy import signal
 import bench, match, pedal, replay
+from recordings import of
 
 ADDED = (('living room', -6, 1.2), ('hall', 0, 2.2), ('church', 4, 3.))
 OWN = (('living room', '1 room=0.22 distance=2.6'), ('concert hall', '1 room=0.68 distance=14'), ('church', '1 room=1 distance=11'))
@@ -43,7 +44,7 @@ def one(stem):
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf8', errors='replace')
-    want = sys.argv[1:] or ['v331volodos', 'op10no4pollini', 's139no12lim', 'op25no5him', 's139no4lim', 'op35book1oppitz']
+    want = sys.argv[1:] or [of(p) for p in ('v331', 'op10no4', 's139no12', 'op25no5', 's139no4', 'op35book1')]
     (bench.HOME/'replays').mkdir(parents=True, exist_ok=True)
     off = {}
     with ProcessPoolExecutor(3) as pool:

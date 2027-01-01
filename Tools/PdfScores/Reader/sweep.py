@@ -159,6 +159,8 @@ def turns(m, staves, sp, least=.8):
     """[(box, name)] of turns, which the detector was never taught. turns.npz holds two engravers' drawings of the sign."""
     import cv2
     from pathlib import Path
+    if not Path(__file__).with_name('turns.npz').exists():             # as for the segno
+        return []
     if not _turns:
         with np.load(Path(__file__).with_name('turns.npz')) as kept:
             for name, other in (('turn', 'inverted-turn'), ('inverted-turn', 'turn')):

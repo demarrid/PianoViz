@@ -1,0 +1,59 @@
+# Every file a package may hold. check_package.py fails on a file that no row names, and on a row with ! that matches nothing.
+# A row is a pattern and what it is. THIRD_PARTY_NOTICES.md gives the origin and licence of each.
+
+! Vision.exe                                          | Launcher
+! LICENSE                                             | Vision's own licence
+! THIRD_PARTY_NOTICES.md                              | Notices
+! PLAYER_LICENSE.txt                                  | Terms for players
+  Engine/Binaries/Win64/*.dll                         | Unreal Engine
+  Engine/Binaries/ThirdParty/**                       | Libraries that come with Unreal Engine
+  Engine/Content/**                                   | Unreal Engine
+  Engine/Plugins/**                                   | Unreal Engine
+  Engine/Config/**                                    | Unreal Engine
+  Manifest_*.txt                                      | List of files, written by Unreal
+! Vision/Binaries/Win64/Vision-Win64-Shipping.exe     | The game
+  Vision/Binaries/Win64/*.dll                         | Unreal Engine, Microsoft Visual C++ runtime
+  Vision/Binaries/Win64/D3D12/**                      | Microsoft Agility SDK
+! Vision/Content/Paks/*.pak                           | The game's cooked content
+  Vision/Content/Paks/*.ucas                          | The game's cooked content
+  Vision/Content/Paks/*.utoc                          | The game's cooked content
+  Vision/Content/Paks/*.sig                           | The game's cooked content
+! Vision/Content/Fonts/Bravura.otf                    | Bravura
+  Vision/Content/Fonts/Bravura-OFL.txt                | Bravura
+  Vision/Content/Fonts/SourceSerif4-*                 | Source Serif 4
+  Vision/Content/Fonts/Jost-*                         | Jost*
+  Vision/Content/Fonts/SortsMillGoudy-*               | Sorts Mill Goudy
+  Vision/Content/Fonts/Tinos-*                        | Tinos
+! Vision/Content/Fonts/VisionIcons.ttf                | Fluent UI System Icons
+  Vision/Content/Fonts/VisionIcons-LICENSE.txt        | Fluent UI System Icons
+! Vision/Content/RecitalScenes/*.pvrender             | The piano rooms, made for Vision
+  Vision/Content/RecitalScenes/*.png                  | The piano rooms, made for Vision
+  Vision/Content/Performance/Sounds/church.json       | Piano sounds set by hand
+  Vision/Content/Performance/Sounds/concert-hall.json | Piano sounds set by hand
+  Vision/Content/Performance/Sounds/library.json      | Piano sounds set by hand
+  Vision/Content/Performance/Sounds/living-room.json  | Piano sounds set by hand
+  Vision/Content/Performance/Sounds/old-broadcast.json | Piano sounds set by hand
+  Vision/Content/Performance/Sounds/practice-room.json | Piano sounds set by hand
+  Vision/Content/Performance/Sounds/recital-hall.json | Piano sounds set by hand
+! Vision/Content/Performance/Sounds/studio.json       | Piano sounds set by hand
+  Vision/Content/Performance/Sounds/upright-at-home.json | Piano sounds set by hand
+! Vision/Instrument/Bin/PianoHost.exe                 | Sound program
+! Vision/Instrument/Bin/Felt.vst3/Contents/Resources/Felt.bank | Samples, CC0
+  Vision/Instrument/Bin/Felt.vst3/**                  | Sound program
+! Vision/Launcher/Extras.txt                          | Launcher
+  Vision/Launcher/Extras/check.py                     | Launcher
+  Vision/Launcher/Extras/*.lock                       | Launcher
+! Vision/Tools/PdfScores/Reader/clock_score.py        | Accurate PDF reader
+  Vision/Tools/PdfScores/Reader/clocksearch.dll       | Accurate PDF reader
+  Vision/Tools/PdfScores/Reader/*.py                  | Accurate PDF reader
+  Vision/Tools/PdfScores/Reader/words.ps1             | Accurate PDF reader
+  Vision/Tools/PdfScores/Reader/clock-release.txt     | Accurate PDF reader
+  Vision/Tools/PdfScores/Reader/copisteria-9d7583f.zip | Copisteria
+  Vision/Tools/PdfScores/Reader/weights/*.pt.part*    | Copisteria
+! Vision/Tools/PdfScores/Reader/NOTICE                | Copisteria
+  Vision/Tools/PdfScores/Reader/LICENSE               | Copisteria
+  Vision/Tools/PdfScores/verify.py                    | Accurate PDF reader
+  Vision/Tools/Performance/pages.py                   | Accurate PDF reader
+  Vision/Tools/Performance/score.py                   | Accurate PDF reader
+  Vision/Tools/Performance/ocr.ps1                    | Accurate PDF reader
+! Vision/Tools/Cinematic/align.py                     | Recording matcher

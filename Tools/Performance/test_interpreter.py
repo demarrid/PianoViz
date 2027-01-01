@@ -8,7 +8,7 @@ import numpy as np
 from scipy import ndimage
 import engine, score as sc
 
-MODEL = sc.ROOT/'Content/Performance/Interpretation.model'
+MODEL = Path(__file__).resolve().parents[2]/'Private/Content/Performance/Interpretation.model'      # learned from recordings, so never in the repository
 key = lambda name: sc.digest(sc.SHEETS/f'{name}.pdf')
 
 

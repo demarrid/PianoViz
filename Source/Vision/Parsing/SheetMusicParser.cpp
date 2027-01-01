@@ -18,6 +18,7 @@
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "VisionPaths.h"
 
 #include <algorithm>
 
@@ -207,12 +208,12 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
 		ParseFailure.ErrorMessage = TEXT("Cannot read PDF.");
 		return ParseFailure;
 	}
-	const FString Exe = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/Audiveris/Audiveris/Audiveris.exe"));
+	const FString Exe = VisionPaths::Audiveris();
 	// Precomputed visual readings must never mix with Audiveris pages.
 	const bool bPulse = FParse::Param(FCommandLine::Get(), TEXT("PulseScore"));
 	const bool bJoint = FParse::Param(FCommandLine::Get(), TEXT("JointScore"));
 	const bool bVisual = bClock || bJoint || bPulse || FParse::Param(FCommandLine::Get(), TEXT("VisualScore"));
-	const FString Root = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + (bClock ? TEXT("_clock") : bJoint ? TEXT("_joint") : bPulse ? TEXT("_pulse") : bVisual ? TEXT("_visual") : TEXT("_pages"))));
+	const FString Root = (VisionPaths::Data(TEXT("PdfScores")) / (LexToString(Hash) + (bClock ? TEXT("_clock") : bJoint ? TEXT("_joint") : bPulse ? TEXT("_pulse") : bVisual ? TEXT("_visual") : TEXT("_pages"))));
 	const auto PageFile = [&Root](int32 Page, const TCHAR* Extension) { return Root / FString::Printf(TEXT("%03d.%s"), Page, Extension); };
 	IFileManager& Files = IFileManager::Get();
 
@@ -230,7 +231,7 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
 		PageCount = 0;
 		if (!FPaths::FileExists(Exe))
 		{
-			ParseFailure.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
+			ParseFailure.ErrorMessage = TEXT("This needs the basic PDF reader. Get it under Settings, Updates & extras.");
 			return ParseFailure;
 		}
 		if (!Files.MakeDirectory(*Root, true))
@@ -359,7 +360,7 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
 	}
 	if (!Waiting.IsEmpty() && !FPaths::FileExists(Exe))
 	{
-		ParseFailure.ErrorMessage = TEXT("Run Tools/Setup-Pdf.ps1 to enable PDF import.");
+		ParseFailure.ErrorMessage = TEXT("This needs the basic PDF reader. Get it under Settings, Updates & extras.");
 		return ParseFailure;
 	}
 
@@ -581,9 +582,8 @@ FParsedScore RecognizePdfWith(const FScoreSection& Section, const USheetMusicPar
  */
 FString PrepareClock(const FString& Pdf, const USheetMusicParser::FProgress& Progress, const TAtomic<bool>* Cancel)
 {
-	const FString Project = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-	const FString Python = Project / TEXT("Saved/Omr/env/Scripts/python.exe");
-	const FString Folder = Project / TEXT("Tools/PdfScores/Reader");
+	const FString Python = VisionPaths::ReaderPython();
+	const FString Folder = VisionPaths::App(TEXT("Tools/PdfScores/Reader"));
 	const FString Script = Folder / TEXT("clock_score.py");
 	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Script))
 		return TEXT("The Clock reader is not set up on this computer.");
@@ -775,11 +775,11 @@ bool USheetMusicParser::HasClockReading(const FString& Pdf)
 {
 	const FMD5Hash Hash = FMD5Hash::HashFile(*Pdf);
 	if (!Hash.IsValid()) return false;
-	const FString Root = FPaths::ProjectSavedDir() / TEXT("PdfScores") / (LexToString(Hash) + TEXT("_clock"));
+	const FString Root = VisionPaths::Data(TEXT("PdfScores")) / (LexToString(Hash) + TEXT("_clock"));
 	// A completed score can still belong to an older Clock reader.
 	FString Current, Published;
 	return FPaths::FileExists(Root / TEXT("count.txt"))
-		&& FFileHelper::LoadFileToString(Current, *(FPaths::ProjectDir() / TEXT("Tools/PdfScores/Reader/clock-release.txt")))
+		&& FFileHelper::LoadFileToString(Current, *VisionPaths::App(TEXT("Tools/PdfScores/Reader/clock-release.txt")))
 		&& FFileHelper::LoadFileToString(Published, *(Root / TEXT("release.txt")))
 		&& !Current.TrimStartAndEnd().IsEmpty()
 		&& Current.TrimStartAndEnd().Equals(Published.TrimStartAndEnd(), ESearchCase::CaseSensitive);
@@ -1241,10 +1241,11 @@ void FindRhythm(std::vector<Rhythm::FBar>& Bars)
 {
 	Rhythm::FDecoder Decoder;
 	TArray<uint8> Model;
-	const FString ModelPath = FPaths::ProjectDir() / TEXT("Tools/PdfScores/rhythm-model.bin");
-	if (!FFileHelper::LoadFileToArray(Model, *ModelPath) || !Decoder.Load(Model.GetData(), (size_t)Model.Num()))
+	const FString ModelPath = VisionPaths::Private(TEXT("Tools/PdfScores/rhythm-model.bin"));
+	// The model was trained on performances under a non-commercial licence, so only the maintainer's own build has it.
+	if (ModelPath.IsEmpty() || !FFileHelper::LoadFileToArray(Model, *ModelPath) || !Decoder.Load(Model.GetData(), (size_t)Model.Num()))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("No rhythm model at %s. Using the simpler repair."), *ModelPath);
+		if (VisionPaths::bExperiments) UE_LOG(LogTemp, Warning, TEXT("No rhythm model in Private/Tools/PdfScores. Using the simpler repair."));
 		Rhythm::Repair(Bars);
 		return;
 	}

@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import cv2
 import numpy as np
+import pdfpages
 import sweep
 
 HIGH, WIDE, ROW = 64, 1800, 166                                 # letters, sheet and row in pixels
@@ -182,6 +183,8 @@ def likely(views):
     """[share of (other, fine, dacapo, dalsegno, one, two, al Fine)] for [(view, width by height)]."""
     if not views:
         return np.zeros((0, 7))
+    if not Path(__file__).with_name('jumps.npz').exists():             # as for the segno: every word is then some other word
+        return np.tile(np.eye(1, 8, dtype=np.float32), (len(views), 1))
     if not _net:
         with np.load(Path(__file__).with_name('jumps.npz')) as f:
             _net.update({k: f[k].astype(np.float32) for k in f.files})
@@ -403,7 +406,7 @@ def recognize(pngs, pages, cache, ink):
                 for k in range(0, len(cuts), 55):                  # pictures higher than 10000 are not read
                     im, where = sheet(cuts[k:k+55])
                     files.append(str(Path(temp)/f'{i}-{k}.png')); sheets.append((p, cuts[k:k+55], where))
-                    cv2.imwrite(files[-1], im)
+                    pdfpages.keep(files[-1], im)
             try:
                 r = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(script), *files],
                                    capture_output=True, timeout=30+5*len(files), creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))

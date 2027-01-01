@@ -1,5 +1,7 @@
 # Felt for Vision
 
+Felt and PianoHost are a program of their own, under the [GNU AGPL 3](LICENSE), because they are built with JUCE. Vision starts it and talks to it over a pipe.
+
 Import a PDF or uncompressed MusicXML score in Vision and press **Play**. The performer reads the complete score before playback. It uses the melody, bass, harmony, meter, rests and slurs to shape each phrase. The host queues about 0.4 seconds of events ahead and places notes within the device buffer. Live keys skip that queue.
 
 Choose **Straight** or **ML** in the top bar or press **B**. Both use the same Felt VST3. MIDI import handles format 0 and 1 with ticks per quarter note, including velocity, channel, programs, tempo changes, control changes and pitch bend. Pressure, SysEx and SMPTE timing are unsupported. The live device records keys and the three piano pedals.
@@ -8,9 +10,9 @@ Choose **Straight** or **ML** in the top bar or press **B**. Both use the same F
 
 **Straight** preserves the source order of simultaneous MIDI events and the original timestamps, velocities, channels, programs, bends and pedals. For sheet music without recorded timing, it integrates explicit tempo changes and uses written note lengths, dynamics and controllers. Untimed grace notes take one eighth of a quarter note each. Repeats and endings are played, and trills, turns, mordents and tremolos sound in even note values. Unisons on the same channel sound once.
 
-**ML** is a performer trained on recordings of pianists. It plans the whole piece first, then its sections, phrases and beats, and last the single notes of each chord. A small model in `Content/Performance/Interpretation.model` suggests tempo, loudness, length and voicing from the score around each attack. The 62 controls under **Interpretation** decide how much of that is heard and add what the score asks for. MIDI and recordings keep their own timing and touch as the starting point. See [Tools/Performance](../Tools/Performance/README.md).
+**ML**, called Expressive on the screen, is a performer that works from rules about the score. It plans the whole piece first, then its sections, phrases and beats, and last the single notes of each chord. In the maintainer's private build a small model also suggests tempo, loudness, length and voicing around each attack. No version that players get has it. The 62 controls under **Interpretation** decide how much of that is heard and add what the score asks for. MIDI and recordings keep their own timing and touch as the starting point. See [Tools/Performance](../Tools/Performance/README.md).
 
-Everything runs locally on a background thread, never on the audio thread. The same settings and take number give the same performance. Scores with other instruments than a keyboard, and installations without the model file, use the earlier performer. The sheet in ML mode is transcribed from the performed attacks. Drawn rhythms snap to the staff grid and highlights keep the actual attack and release times.
+Everything runs locally on a background thread, never on the audio thread. The same settings and take number give the same performance. Scores with other instruments than a keyboard use the earlier performer. The sheet in ML mode is transcribed from the performed attacks. Drawn rhythms snap to the staff grid and highlights keep the actual attack and release times.
 
 ## Interpretation
 

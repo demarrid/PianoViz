@@ -103,6 +103,13 @@ struct FPianoStudio
 	/** Size of all text and controls, from .8 to 1.5. Files from before it have none and read as 1. */
 	UPROPERTY() float UIScale = 1.f;
 
+	/** Look for a new version when Vision starts, at most once a day. */
+	UPROPERTY() bool bCheckUpdates = true;
+	/** Also offer versions that are still being tried out. */
+	UPROPERTY() bool bPreviews = false;
+	/** When that last happened, in seconds since 1970. */
+	UPROPERTY() int64 LastCheck = 0;
+
 	static FString Directory();
 	bool Save() const;
 	void Load();

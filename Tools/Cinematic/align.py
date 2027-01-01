@@ -61,7 +61,7 @@ def analyse(path, directory):
         except (OSError, ValueError, KeyError):
             pass
     # Preserve the audio offset in a video container. Never open network inputs.
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+    cmd = [os.environ.get("VISION_FFMPEG") or "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
            "-i", str(path), "-map", "0:a:0", "-af", "aresample=async=1:first_pts=0",
            "-ac", "1", "-ar", str(RATE), "-f", "f32le", "pipe:1"]
     data = subprocess.run(cmd, capture_output=True)
