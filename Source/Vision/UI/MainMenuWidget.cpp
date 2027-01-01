@@ -11,6 +11,7 @@
 
 #include "Async/Async.h"
 #include "Blueprint/WidgetTree.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Components/MidiInputComponent.h"
 #include "Components/Button.h"
 #include "Components/Border.h"
@@ -21,6 +22,7 @@
 #include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "EngineUtils.h"
 #include "Components/ComboBoxString.h"
@@ -68,7 +70,7 @@ UButton* UMainMenuWidget::MakeButton(const FString& Label, UTextBlock** OutLabel
 	const FLinearColor Base = Record ? Recital::Color(TEXT("37232C")) : Recital::Panel;
 	const FVector4 Shape = Primary ? FVector4(16,16,3,16) : Record ? FVector4(22) : FVector4(3,18,3,18);
 	Style.Normal = FSlateRoundedBoxBrush(Primary ? Recital::Brass : Base, Shape, Primary ? Recital::Brass : Recital::Line, 1.f);
-	Style.Hovered = FSlateRoundedBoxBrush(Primary ? Recital::Ivory : Recital::Line, Shape, Recital::Brass, 1.f);
+	Style.Hovered = FSlateRoundedBoxBrush(Primary ? Recital::Ivory : Recital::HoverFace, Shape, Recital::Brass, 1.f);
 	Style.Pressed = FSlateRoundedBoxBrush(Primary ? Recital::Jade : Recital::Ink, Shape);
 	Style.NormalPadding = Style.PressedPadding = FMargin(13.f,12.f);
 	Btn->SetStyle(Style);
@@ -104,6 +106,7 @@ void UMainMenuWidget::BuildUI()
 	Panel->AddChild(Fit);
 	auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Fit->AddChild(Row);
+	HeaderRow = Row;
 	auto AddBtn = [&](UWidget* Widget, float Gap = 6.f)
 	{
 		auto* Cell = Row->AddChildToHorizontalBox(Widget);
@@ -132,65 +135,121 @@ void UMainMenuWidget::BuildUI()
 		Pipes.Add(Box);
 		AddBtn(Box, H == 21 ? 11.f : 3.f);
 	}
-	AddBtn(Label(TEXT("Vision"), 28, Recital::Ivory), 18.f);
-	TxtMode = Label(TEXT("LIVE"), 10, Recital::Jade);
-	TxtMode->SetMinDesiredWidth(99.f);
-	AddBtn(TxtMode, 25.f);
-	auto Action = [&](const TCHAR* Glyph, const TCHAR* Tip, float Gap = 6.f, UTextBlock** Out = nullptr)
+	AddBtn(Label(TEXT("Vision"), 28, Recital::Ivory), 22.f);
+	// A thin upright line between groups of controls.
+	auto Divider = [&]()
 	{
-		auto* Btn = MakeButton(Glyph,Out);
+		auto* Box = WidgetTree->ConstructWidget<USizeBox>();
+		Box->SetWidthOverride(1.f);
+		Box->SetHeightOverride(40.f);
+		auto* Stroke = WidgetTree->ConstructWidget<UBorder>();
+		Stroke->SetBrushColor(Recital::Line);
+		Box->AddChild(Stroke);
+		AddBtn(Box, 14.f);
+	};
+	// A control that is a choice of one: the chosen segment is filled, so it reads without colour.
+	auto Segments = [&](std::initializer_list<TObjectPtr<UButton>*> Targets, std::initializer_list<const TCHAR*> Names, float Gap)
+	{
+		auto* Frame = WidgetTree->ConstructWidget<UBorder>();
+		Frame->SetBrush(FSlateRoundedBoxBrush(Recital::Panel, FVector4(2,19,2,19)));
+		Frame->SetPadding(FMargin(3.f));
+		auto* Choices = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Frame->AddChild(Choices);
+		const TCHAR* const* Name = Names.begin();
+		for (TObjectPtr<UButton>* Target : Targets)
+		{
+			*Target = MakeButton(*Name++);
+			Choices->AddChildToHorizontalBox(*Target);
+		}
+		AddBtn(Frame, Gap);
+	};
+	// An icon with its name beside it. The name folds away on a narrow window.
+	auto Tool = [&](const TCHAR* Symbol, const TCHAR* Name, const FString& Tip, float Gap = 6.f, TObjectPtr<UTextBlock>* OutName = nullptr)
+	{
+		UTextBlock* Mark = nullptr;
+		UButton* Btn = MakeButton(Symbol, &Mark);
+		Btn->RemoveChild(Mark);
+		auto* Pair = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Pair->AddChildToHorizontalBox(Mark)->SetVerticalAlignment(VAlign_Center);
+		auto* Words = WidgetTree->ConstructWidget<UTextBlock>();
+		Words->SetText(FText::FromString(Name));
+		Words->SetFont(Recital::UI(12, true));
+		Words->SetColorAndOpacity(FSlateColor(Recital::Ivory));
+		auto* WordsSlot = Pair->AddChildToHorizontalBox(Words);
+		WordsSlot->SetVerticalAlignment(VAlign_Center);
+		WordsSlot->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+		Btn->AddChild(Pair);
+		FButtonStyle Style = Btn->GetStyle();
+		Style.NormalPadding = Style.PressedPadding = FMargin(12.f, 10.f);
+		Btn->SetStyle(Style);
 		Btn->SetToolTipText(FText::FromString(Tip));
-		AddBtn(Btn,Gap);
+		ToolNames.Add(Words);
+		if (OutName) *OutName = Words;
+		AddBtn(Btn, Gap);
 		return Btn;
 	};
-	BtnLiveMode = Action(TEXT("\uE80F"),TEXT("Return to live piano   /   Backspace"));
-	BtnStartRecord = Action(TEXT("\uE7C8"),TEXT("Record a take   /   F4"));
-	BtnStopRecord = Action(TEXT("\uE71A"),TEXT("Finish recording   /   F4"));
-	BtnImportScore = Action(TEXT("\uE8B7"),TEXT("Open a PDF, MIDI or MusicXML file   /   F2"));
-	BtnSections = Action(TEXT("\uE8F1"),TEXT("Sheets and saved passages   /   F3"));
-	BtnSave = Action(TEXT("\uE74E"),TEXT("Save the current performance as MIDI and save settings   /   Ctrl+S"),23.f);
-	auto* Modes = WidgetTree->ConstructWidget<UBorder>();
-	Modes->SetBrush(FSlateRoundedBoxBrush(Recital::Panel, FVector4(2,19,2,19)));
-	Modes->SetPadding(FMargin(3.f));
-	auto* Choices = WidgetTree->ConstructWidget<UHorizontalBox>();
-	Modes->AddChild(Choices);
-	BtnStraight = MakeButton(TEXT("Straight"));
-	BtnML = MakeButton(TEXT("ML"));
-	BtnStraight->SetToolTipText(FText::FromString(TEXT("Play original MIDI timing and touch, or the written rhythm, through Felt (B)")));
-	BtnML->SetToolTipText(FText::FromString(TEXT("Play and show an interpretation learned from pianists (B). Press I to shape it")));
-	Choices->AddChildToHorizontalBox(BtnStraight);
-	Choices->AddChildToHorizontalBox(BtnML);
-	AddBtn(Modes);
-	BtnInterpretation = Action(TEXT("\uE9E9"),TEXT("Interpretation: styles, controls, recordings and pieces   /   I"));
-	BtnSound = Action(TEXT("\uE767"),TEXT("Sound: piano, lid, room, distance and recording   /   V\nCompare with Neutral   /   Q"),26.f);
-	SelectedPerformance = -1;
+
+	// Mode: one at a time, and a click switches it.
+	Segments({&BtnLiveMode, &BtnPlaybackMode, &BtnStartRecord}, {TEXT("Live"), TEXT("Playback"), TEXT("Record")}, 14.f);
+	BtnLiveMode->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Live: play your piano or the computer keys"), Vision::EAction::Live)));
+	BtnPlaybackMode->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Playback: play the open score or take"), Vision::EAction::PlayPause)));
+	BtnStartRecord->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Record a take, and click again to finish"), Vision::EAction::Record)));
+	Divider();
+	// File.
+	BtnImportScore = Tool(TEXT("\uE8E5"), TEXT("Open"), Vision::Hint(TEXT("Open a PDF, MIDI or MusicXML file"), Vision::EAction::Open));
+	BtnSections = Tool(TEXT("\uE8F1"), TEXT("Sheets"), Vision::Hint(TEXT("Sheets: mark off a piece or passage and open it again later"), Vision::EAction::Sheets));
+	BtnSave = Tool(TEXT("\uE74E"), TEXT("Save"), Vision::Hint(Vision::EAction::Save), 14.f);
+	Divider();
+	// Playback style.
+	Segments({&BtnStraight, &BtnML}, {TEXT("As written"), TEXT("Expressive")}, 14.f);
+	BtnStraight->SetToolTipText(FText::FromString(Vision::Hint(TEXT("As written (Straight): the timing and touch in the file, or the written rhythm"), Vision::EAction::Style)));
+	BtnML->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Expressive (ML): played the way pianists play it, learned from recordings. Shape it in Interpretation"), Vision::EAction::Style)));
+	Divider();
+	// Panels.
+	BtnInterpretation = Tool(TEXT("\uE8D6"), TEXT("Interpretation"), Vision::Hint(TEXT("Interpretation: how Expressive plays, from styles, controls and recordings"), Vision::EAction::Interpretation));
+	BtnSound = Tool(TEXT("\uE767"), TEXT("Sound"), Vision::Hint(TEXT("Sound: piano, lid, room, distance and recording"), Vision::EAction::Sound) + TEXT("\n") + Vision::Hint(Vision::EAction::CompareSound));
+	BtnCinema = Tool(TEXT("\uE714"), TEXT("Cinematic"), Vision::Hint(TEXT("Cinematic mode: the score or a rendered piano fills the screen"), Vision::EAction::Cinema), 22.f, &TxtCinema);
+	SelectedPerformance = SelectedMode = -1;
+
+	// The piece, and what is going on with it, as badges that never replace the title.
+	auto* Title = WidgetTree->ConstructWidget<UVerticalBox>();
 	TxtPiece = Label(TEXT(""),13,Recital::Ivory);
 	TxtPiece->SetFont(Recital::Font(16,true));
-	TxtPiece->SetMinDesiredWidth(266.f);
-	AddBtn(TxtPiece,30.f);
-	UTextBlock* CinemaLabel = nullptr;
-	BtnCinema = Action(TEXT("\uE714"),TEXT("Cinematic mode   /   F9"),6.f,&CinemaLabel);
-	TxtCinema = CinemaLabel;
-	BtnPresets = Action(TEXT("\uE790"),TEXT("Presets   /   F5"));
-	BtnKeys = Action(TEXT("\uE765"),TEXT("Keyboard shortcuts   /   F1"));
-	BtnSettings = Action(TEXT("\uE713"),TEXT("Settings   /   F8"),24.f);
-	ImportStatus = Label(TEXT(""), 13, Mint);
-	ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
-	ImportStatus->SetShadowOffset(FVector2D(1.f, 1.5f));
-	ImportStatus->SetShadowColorAndOpacity(FLinearColor(0.f,0.f,0.f,.9f));
-	auto* StatusSlot = Root->AddChildToCanvas(ImportStatus);
-	StatusSlot->SetAutoSize(true);
-	StatusSlot->SetAnchors(FAnchors(.5f, 0.f));
-	StatusSlot->SetAlignment(FVector2D(.5f, 0.f));
-	StatusSlot->SetPosition(FVector2D(0.f, 146.f));
+	TxtPiece->SetMinDesiredWidth(250.f);
+	Title->AddChildToVerticalBox(TxtPiece);
+	auto* BadgeRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	for (int32 I = 0; I < NumBadges; ++I)
+	{
+		auto* Badge = WidgetTree->ConstructWidget<UBorder>();
+		Badge->SetPadding(FMargin(8.f, 2.f));
+		auto* Words = Label(TEXT(""), 12, Recital::Ivory);
+		Badge->AddChild(Words);
+		Badge->SetVisibility(ESlateVisibility::Collapsed);
+		BadgeRow->AddChildToHorizontalBox(Badge)->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+		Badges.Add(Badge);
+		BadgeTexts.Add(Words);
+	}
+	Title->AddChildToVerticalBox(BadgeRow)->SetPadding(FMargin(0.f, 3.f, 0.f, 0.f));
+	AddBtn(Title, 22.f);
 
-	TxtCurrentBeat = Label(TEXT("Beat 1"), 10, Muted);
-	TxtCurrentBeat->SetMinDesiredWidth(116.f);
-	TxtCurrentBeat->SetColorAndOpacity(FSlateColor(Recital::Brass));
-	AddBtn(TxtCurrentBeat, 20.f);
-	TxtDeviceStatus = Label(TEXT("MIDI"), 10, Muted);
-	TxtDeviceStatus->SetMinDesiredWidth(80.f);
-	AddBtn(TxtDeviceStatus, 6.f);
+	// What is heard, and the piano that is listened to.
+	auto* Status = WidgetTree->ConstructWidget<UVerticalBox>();
+	TxtSound = Label(TEXT(""), 12, Recital::Brass);
+	TxtSound->SetMinDesiredWidth(150.f);
+	Status->AddChildToVerticalBox(TxtSound);
+	auto* PianoLine = WidgetTree->ConstructWidget<UHorizontalBox>();
+	TxtDeviceStatus = Label(TEXT(""), 12, Muted);
+	PianoLine->AddChildToHorizontalBox(TxtDeviceStatus)->SetVerticalAlignment(VAlign_Center);
+	Status->AddChildToVerticalBox(PianoLine)->SetPadding(FMargin(0.f, 3.f, 0.f, 0.f));
+	AddBtn(Status, 8.f);
+	BtnRescan = MakeButton(TEXT("Rescan"));
+	{
+		FButtonStyle Style = BtnRescan->GetStyle();
+		Style.NormalPadding = Style.PressedPadding = FMargin(10.f, 6.f);
+		BtnRescan->SetStyle(Style);
+	}
+	BtnRescan->SetToolTipText(FText::FromString(TEXT("Look for a MIDI piano again. Check the USB cable and that the piano is on first.")));
+	AddBtn(BtnRescan, 6.f);
 	DeviceComboBox = WidgetTree->ConstructWidget<UPianoDevicePicker>();
 	auto Combo = DeviceComboBox->GetWidgetStyle();
 	auto& Button = Combo.ComboButtonStyle.ButtonStyle;
@@ -209,9 +268,19 @@ void UMainMenuWidget::BuildUI()
 	Items.TextColor = Items.SelectedTextColor = Recital::Ink;
 	DeviceComboBox->SetItemStyle(Items);
 	auto* DeviceWidth = WidgetTree->ConstructWidget<USizeBox>();
-	DeviceWidth->SetWidthOverride(248.f);
+	DeviceWidth->SetWidthOverride(220.f);
 	DeviceWidth->AddChild(DeviceComboBox);
-	AddBtn(DeviceWidth, 0.f);
+	DeviceComboBox->SetToolTipText(FText::FromString(TEXT("The MIDI piano Vision listens to")));
+	AddBtn(DeviceWidth, 22.f);
+	Divider();
+	// App.
+	BtnPresets = Tool(TEXT("\uE790"), TEXT("Presets"), Vision::Hint(TEXT("Presets: saved looks for the roll, keyboard and sheet"), Vision::EAction::Presets));
+	BtnKeys = Tool(TEXT("\uE765"), TEXT("Keys"), Vision::Hint(Vision::EAction::Help));
+	BtnSettings = Tool(TEXT("\uE713"), TEXT("Settings"), Vision::Hint(Vision::EAction::Settings), 0.f);
+	// What just happened, below the transport.
+	BuildToasts(Root);
+	BuildEmptyState(Root);
+
 
 	// --- Transport -----------------------------------------------------------
 	auto* Strip = WidgetTree->ConstructWidget<UBorder>();
@@ -231,7 +300,7 @@ void UMainMenuWidget::BuildUI()
 		Cell->SetPadding(FMargin(0.f,0.f,Gap,0.f));
 		return Cell;
 	};
-	const auto Small = [&](const TCHAR* Text, const TCHAR* Tip, UTextBlock** OutLabel = nullptr)
+	const auto Small = [&](const TCHAR* Text, const FString& Tip, UTextBlock** OutLabel = nullptr)
 	{
 		UButton* Button = MakeButton(Text, OutLabel);
 		FButtonStyle Style = Button->GetStyle();
@@ -247,7 +316,7 @@ void UMainMenuWidget::BuildUI()
 		return Text;
 	};
 	UTextBlock* Text = nullptr;
-	BtnPlayPause = Small(TEXT("\uE768"), TEXT("Play or pause   /   Space"), &Text);
+	BtnPlayPause = Small(TEXT("\uE768"), Vision::Hint(Vision::EAction::PlayPause), &Text);
 	TxtPlayPause = Fixed(Text, 21.f);
 	Add(BtnPlayPause, 15.f);
 	TxtTime = Fixed(Label(TEXT("0:00 / 0:00"), 13, FLinearColor(.8f,.86f,.92f)), 104.f);
@@ -263,25 +332,52 @@ void UMainMenuWidget::BuildUI()
 	Rail.SetHoveredThumbImage(FSlateRoundedBoxBrush(Recital::Jade, FVector4(2,9,2,9), FVector2f(18.f)));
 	Rail.SetDisabledThumbImage(FSlateRoundedBoxBrush(FLinearColor(.07f,.09f,.11f), 6.f, FVector2f(12.f)));
 	Timeline->SetWidgetStyle(Rail);
-	Timeline->SetToolTipText(FText::FromString(TEXT("Drag to any point. Left and Right move five seconds")));
+	Timeline->SetToolTipText(FText::FromString(TEXT("Drag to any point. ") + Vision::Hint(Vision::EAction::Back) + TEXT(", ") + Vision::Hint(Vision::EAction::Forward)));
 	Add(Timeline, 10.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	TxtNothingToPlay = Label(TEXT(""), 13, Muted);
+	TxtNothingToPlay->SetText(FText::FromString(FString::Printf(TEXT("Nothing to play yet. Open a score (%s) or record a take (%s)."),
+		*Vision::KeyText(Vision::EAction::Open), *Vision::KeyText(Vision::EAction::Record))));
+	TxtNothingToPlay->SetVisibility(ESlateVisibility::Collapsed);
+	Add(TxtNothingToPlay, 10.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 	TxtBar = Fixed(Label(TEXT(""), 13, Muted), 104.f);
 	Add(TxtBar, 16.f);
-	BtnSlower = Small(TEXT("\uE738"), TEXT("Slower (Down)"));
-	BtnTempo = Small(TEXT("120 BPM"), TEXT("Tempo. Click to reset"), &Text);
-	TxtTempo = Fixed(Text, 142.f);
-	BtnFaster = Small(TEXT("\uE710"), TEXT("Faster (Up)"));
-	Add(BtnSlower, 3.f);
-	Add(BtnTempo, 3.f);
-	Add(BtnFaster, 16.f);
-	BtnLoop = Small(TEXT("\uE8EE"),TEXT("Repeat   /   R      Mark start and end   /   [   ]"),&Text);
-	TxtLoop = Text;
+	// Speed in playback, as a share of the written tempo like a media player. The grid tempo in live mode.
+	BtnSlower = Small(TEXT("\uE738"), Vision::Hint(Vision::EAction::Slower));
+	auto* TempoBlock = WidgetTree->ConstructWidget<UVerticalBox>();
+	TxtTempo = Fixed(Label(TEXT("Speed 100%"), 13, Recital::Ivory), 124.f);
+	TxtTempo->SetFont(Recital::UI(13, true));
+	TxtTempoDetail = Fixed(Label(TEXT(""), 12, Muted), 124.f);
+	TempoBlock->AddChildToVerticalBox(TxtTempo);
+	TempoBlock->AddChildToVerticalBox(TxtTempoDetail);
+	BtnFaster = Small(TEXT("\uE710"), Vision::Hint(Vision::EAction::Faster));
+	BtnTempo = Small(TEXT("\uE72C"), FString(TEXT("Back to 100% speed")));
+	Add(BtnSlower, 6.f);
+	Add(TempoBlock, 6.f);
+	Add(BtnFaster, 3.f);
+	Add(BtnTempo, 16.f);
+	// Switches that say in words whether they are on, and are filled when they are.
+	const auto MakeSwitch = [&](const TCHAR* Symbol, const FString& Tip, TObjectPtr<UTextBlock>& OutGlyph, TObjectPtr<UTextBlock>& OutName)
+	{
+		UTextBlock* Mark = nullptr;
+		UButton* Btn = Small(Symbol, Tip, &Mark);
+		Btn->RemoveChild(Mark);
+		auto* Pair = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Pair->AddChildToHorizontalBox(Mark)->SetVerticalAlignment(VAlign_Center);
+		auto* Words = Label(TEXT(""), 12, Recital::Ivory);
+		Words->SetFont(Recital::UI(12, true));
+		auto* WordsSlot = Pair->AddChildToHorizontalBox(Words);
+		WordsSlot->SetVerticalAlignment(VAlign_Center);
+		WordsSlot->SetPadding(FMargin(7.f, 0.f, 0.f, 0.f));
+		Btn->AddChild(Pair);
+		OutGlyph = Mark;
+		OutName = Words;
+		return Btn;
+	};
+	BtnLoop = MakeSwitch(TEXT("\uE8EE"), Vision::Hint(Vision::EAction::LoopToggle) + TEXT("\n") + Vision::Hint(Vision::EAction::LoopStart) + TEXT("\n") + Vision::Hint(Vision::EAction::LoopEnd), TxtLoop, TxtLoopName);
+	BtnSheet = MakeSwitch(TEXT("\uE8A5"), Vision::Hint(Vision::EAction::ToggleSheet) + TEXT("\n") + Vision::Hint(Vision::EAction::ToggleLine), TxtSheet, TxtSheetName);
+	BtnReveal = MakeSwitch(TEXT("\uE7B3"), Vision::Hint(Vision::EAction::NoteDisplay), TxtReveal, TxtRevealName);
 	Add(BtnLoop);
-	BtnSheet = Small(TEXT("\uE8A5"), TEXT("Show or hide the sheet music, or the moving line in the score view (N)"), &Text);
-	TxtSheet = Text;
-	BtnReveal = Small(TEXT("\uE7B3"), TEXT("Change how notes are shown: printed, appearing when played, or faded until played (M)"), &Text);
-	TxtReveal = Text;
 	Add(BtnSheet);
 	Add(BtnReveal, 0.f);
 
@@ -291,7 +387,6 @@ void UMainMenuWidget::BuildUI()
 	SheetSlot->SetOffsets(FMargin(0.f,138.f,0.f,USheetMusicWidget::PanelHeight));
 	Dock->SetZOrder(2);
 	StripSlot->SetZOrder(2);
-	StatusSlot->SetZOrder(3);
 
 	Preferences = WidgetTree->ConstructWidget<URecitalSettings>();
 	Preferences->Menu = this;
@@ -361,17 +456,20 @@ void UMainMenuWidget::NativeConstruct()
 	BtnInterpretation->OnClicked.AddDynamic(this, &UMainMenuWidget::OnInterpretationClicked);
 	BtnSound->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSoundClicked);
 	// Bind buttons
-	if (BtnLiveMode)
-		BtnLiveMode->OnClicked.AddDynamic(this, &UMainMenuWidget::OnLiveModeClicked);
-	if (BtnStartRecord)
-		BtnStartRecord->OnClicked.AddDynamic(this, &UMainMenuWidget::OnStartRecordClicked);
-	if (BtnStopRecord)
-		BtnStopRecord->OnClicked.AddDynamic(this, &UMainMenuWidget::OnStopRecordClicked);
+	BtnLiveMode->OnClicked.AddDynamic(this, &UMainMenuWidget::OnLiveModeClicked);
+	BtnPlaybackMode->OnClicked.AddDynamic(this, &UMainMenuWidget::OnPlaybackModeClicked);
+	BtnStartRecord->OnClicked.AddDynamic(this, &UMainMenuWidget::OnRecordClicked);
+	BtnRescan->OnClicked.AddDynamic(this, &UMainMenuWidget::OnRescanClicked);
+	BtnEmptyOpen->OnClicked.AddDynamic(this, &UMainMenuWidget::OnImportScoreClicked);
+	BtnEmptyKeys->OnClicked.AddDynamic(this, &UMainMenuWidget::OnEmptyKeysClicked);
 	BtnLoop->OnClicked.AddDynamic(this, &UMainMenuWidget::OnLoopClicked);
 	BtnSave->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSaveClicked);
 	BtnPresets->OnClicked.AddDynamic(this, &UMainMenuWidget::OnPresetsClicked);
 	BtnKeys->OnClicked.AddDynamic(this, &UMainMenuWidget::OnShortcutsClicked);
 	BtnPlayPause->OnClicked.AddDynamic(this, &UMainMenuWidget::OnPlayPauseClicked);
+	ToastRows[0]->OnClicked.AddDynamic(this, &UMainMenuWidget::OnToast0Clicked);
+	ToastRows[1]->OnClicked.AddDynamic(this, &UMainMenuWidget::OnToast1Clicked);
+	ToastRows[2]->OnClicked.AddDynamic(this, &UMainMenuWidget::OnToast2Clicked);
 	BtnSlower->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSlowerClicked);
 	BtnTempo->OnClicked.AddDynamic(this, &UMainMenuWidget::OnTempoClicked);
 	BtnFaster->OnClicked.AddDynamic(this, &UMainMenuWidget::OnFasterClicked);
@@ -390,6 +488,22 @@ void UMainMenuWidget::NativeConstruct()
 
 	PopulateDeviceList();
 #if !UE_BUILD_SHIPPING
+	// No two actions on one key where both could act, and no command on a letter of the computer piano.
+	{
+		const TArray<FString> Problems = Vision::Check();
+		for (const FString& Problem : Problems) UE_LOG(LogTemp, Error, TEXT("[Vision] Action table: %s"), *Problem);
+		UE_LOG(LogTemp, Display, TEXT("[Vision] Action table check %s: %d actions"), Problems.IsEmpty() ? TEXT("passed") : TEXT("failed"), Vision::Actions().Num());
+		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeActions"))) FPlatformMisc::RequestExit(false);
+	}
+	// -ProbeEmpty shows the first-run card, and -ProbeToasts one message of each kind, for screenshots.
+	bProbeEmpty = FParse::Param(FCommandLine::Get(), TEXT("ProbeEmpty"));
+	if (FParse::Param(FCommandLine::Get(), TEXT("ProbeToasts")))
+	{
+		Toast(TEXT("Preset Nocturne applied"), EVisionToast::Success, Vision::Hint(TEXT("Undo"), Vision::EAction::UndoLook));
+		Toast(TEXT("Loop starts at bar 5"), EVisionToast::Info);
+		Toast(TEXT("The notes were read from a picture of the page, so a few may be wrong."), EVisionToast::Warning);
+		Toast(TEXT("Could not open Etude.pdf. The file is damaged."), EVisionToast::Error);
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeCinema"))) ToggleCinema();
@@ -493,20 +607,40 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 {
 	Super::NativeTick(MyGeometry, DeltaTime);
 
-	// Live MIDI connection status (updates as the piano is plugged in/out)
+	// The piano that Vision listens to, in words, as it is plugged in and out.
 	if (TxtDeviceStatus)
 	{
 		if (UMidiInputComponent* Midi = GetMidiComponent())
 		{
-			DeviceComboBox->GetParent()->SetVisibility(Midi->GetAvailableDeviceNames().IsEmpty()
-				? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-			TxtDeviceStatus->SetToolTipText(FText::FromString(Midi->GetStatusText()));
-			const bool Hit = FPlatformTime::Seconds() - Midi->LastNoteTime < .28;
-			const bool Open = Midi->IsDeviceOpen();
-			TxtDeviceStatus->SetText(FText::FromString(!Open ? TEXT("NO INPUT") : Hit ? TEXT("NOTE IN") : TEXT("MIDI IN")));
-			TxtDeviceStatus->SetColorAndOpacity(FSlateColor(Hit ? FLinearColor(.22f,1.f,.62f) : FLinearColor(.58f,.61f,.69f)));
+			const bool bAny = !Midi->GetAvailableDeviceNames().IsEmpty();
+			const bool bOpen = Midi->IsDeviceOpen();
+			// The picker stays whenever it has something to choose.
+			DeviceComboBox->GetParent()->SetVisibility(bAny ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+			BtnRescan->SetVisibility(bOpen ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+			const double Since = FPlatformTime::Seconds() - Midi->LastNoteTime;
+			const bool bHeard = Midi->LastNoteTime > 0.;
+			FString Words, Tip;
+			if (!bAny)
+			{
+				Words = TEXT("No piano found");
+				Tip = TEXT("No MIDI piano is connected. Check the USB cable and that the piano is on, then press Rescan. You can also play with the computer keys.");
+			}
+			else if (!bOpen)
+			{
+				Words = TEXT("Choose your piano");
+				Tip = TEXT("A MIDI device is there but not opened. Pick it in the list beside this.");
+			}
+			else
+			{
+				Words = bHeard ? TEXT("Piano connected:") : TEXT("Piano connected, no notes yet:");
+				Tip = FString::Printf(TEXT("Listening to %s. %s"), *Midi->GetActiveDeviceName(), *Midi->GetStatusText());
+			}
+			if (TxtDeviceStatus->GetText().ToString() != Words) TxtDeviceStatus->SetText(FText::FromString(Words));
+			TxtDeviceStatus->SetToolTipText(FText::FromString(Tip));
+			// A note that just arrived lights the words, as a sign of life and not as the only sign.
+			TxtDeviceStatus->SetColorAndOpacity(FSlateColor(bOpen && bHeard && Since < .28 ? Recital::Jade : bOpen ? Recital::Ivory : Recital::Brass));
 			if (DeviceComboBox->GetOptionCount() != Midi->GetAvailableDeviceNames().Num() ||
-				(Open && Midi->GetActiveDeviceName() != DeviceComboBox->GetSelectedOption()))
+				(bOpen && Midi->GetActiveDeviceName() != DeviceComboBox->GetSelectedOption()))
 			{
 				DeviceComboBox->ClearOptions();
 				PopulateDeviceList();
@@ -516,39 +650,126 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 
 	if (UNoteManagerSubsystem* NM = GetNoteManager())
 	{
-		const bool Recording = NM->GetMode() == EVisionMode::Recording;
-		const bool Playing = NM->GetMode() == EVisionMode::Playback;
-		BtnLiveMode->SetVisibility(Playing ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-		BtnImportScore->SetVisibility(Recording ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-		BtnSections->SetVisibility(Recording ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-		BtnStartRecord->SetVisibility(Recording ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-		BtnStopRecord->SetVisibility(Recording ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		const bool Recording = NM->IsRecording();
+		// Files cannot be opened while a take is being recorded. The buttons stay where they are.
+		BtnImportScore->SetIsEnabled(!Recording && !bImporting);
+		BtnSections->SetIsEnabled(!Recording && !bImporting);
+		BtnStartRecord->SetIsEnabled(!bImporting && (Recording || !NM->bMatching));
+		BtnPlaybackMode->SetIsEnabled(NM->HasPerformance() && !Recording);
+		const int32 Mode = Recording ? 2 : NM->GetMode() == EVisionMode::Playback ? 1 : 0;
+		const bool bPractice = Mode == 1 && NM->Look.Practice;
+		if (SelectedMode != Mode * 2 + int32(bPractice))
+		{
+			SelectedMode = Mode * 2 + int32(bPractice);
+			SelectSegment(BtnLiveMode, Mode == 0);
+			SelectSegment(BtnPlaybackMode, Mode == 1);
+			SelectSegment(BtnStartRecord, Mode == 2);
+			CastChecked<UTextBlock>(BtnPlaybackMode->GetChildAt(0))->SetText(FText::FromString(bPractice ? TEXT("Playback + Practice") : TEXT("Playback")));
+			CastChecked<UTextBlock>(BtnStartRecord->GetChildAt(0))->SetText(FText::FromString(Mode == 2 ? TEXT("Finish take") : TEXT("Record")));
+		}
 		UpdateCinema(*NM, MyGeometry);
 		UpdateTransport(*NM);
+		UpdateEmptyState(*NM);
 		Animate(*NM, DeltaTime);
-		if (TxtMode)
+		// Text and UI size scales every piece of Slate in the window, so layouts grow instead of overlapping.
+		const float Scale = FMath::Clamp(NM->Studio.UIScale, .8f, 1.5f);
+		if (!FMath::IsNearlyEqual(Scale, AppliedScale) && FSlateApplication::IsInitialized())
 		{
-			static const TMap<EVisionMode, FString> ModeNames =
-			{
-				{ EVisionMode::Live,      TEXT("LIVE") },
-				{ EVisionMode::Playback,  TEXT("PLAYBACK") },
-				{ EVisionMode::Recording, TEXT("RECORDING") },
-			};
-			const FString* Name = ModeNames.Find(NM->GetMode());
-			TxtMode->SetText(FText::FromString(Playing && NM->Look.Practice ? TEXT("PRACTICE") : Name ? *Name : TEXT("")));
+			AppliedScale = Scale;
+			FSlateApplication::Get().SetApplicationScale(Scale);
 		}
+	}
 
+	// On a narrow window the header drops the names beside its icons before it shrinks anything.
+	if (HeaderRow)
+	{
+		const float Room = MyGeometry.GetLocalSize().X - 40.f;
+		if (bToolNames) FullHeaderWidth = HeaderRow->GetDesiredSize().X;
+		const bool bFits = FullHeaderWidth <= Room - (bToolNames ? 0.f : 30.f);
+		if (bFits != bToolNames && Room > 0.f)
+		{
+			bToolNames = bFits;
+			for (UTextBlock* Name : ToolNames) Name->SetVisibility(bFits ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	}
+}
+
+void UMainMenuWidget::SelectSegment(UButton* Button, bool bActive)
+{
+	auto Style = Button->GetStyle();
+	Style.Normal = FSlateRoundedBoxBrush(bActive ? Recital::Jade : FLinearColor::Transparent, FVector4(2,16,2,16));
+	Style.Hovered = FSlateRoundedBoxBrush(bActive ? Recital::Ivory : Recital::HoverFace, FVector4(2,16,2,16));
+	Style.Pressed = FSlateRoundedBoxBrush(bActive ? Recital::Brass : Recital::Ink, FVector4(2,16,2,16));
+	Style.NormalPadding = Style.PressedPadding = FMargin(15.f, 8.f);
+	Button->SetStyle(Style);
+	auto* Words = CastChecked<UTextBlock>(Button->GetChildAt(0));
+	Words->SetColorAndOpacity(FSlateColor(bActive ? Recital::Ink : Recital::Ivory));
+}
+
+void UMainMenuWidget::SetToggled(UButton* Button, UTextBlock* Mark, bool bOn)
+{
+	// On is a filled face with a bright edge, off is the plain face: it reads without colour.
+	FButtonStyle Style = Button->GetStyle();
+	const FMargin Padding = Style.NormalPadding;
+	const FVector4 Shape(3,18,3,18);
+	Style.Normal = FSlateRoundedBoxBrush(bOn ? Recital::Color(TEXT("673948")) : Recital::Panel, Shape, bOn ? Recital::Ivory : Recital::Line, bOn ? 1.5f : 1.f);
+	Style.Hovered = FSlateRoundedBoxBrush(Recital::HoverFace, Shape, Recital::Brass, 1.f);
+	Style.Pressed = FSlateRoundedBoxBrush(Recital::Ink, Shape);
+	Style.NormalPadding = Style.PressedPadding = Padding;
+	Button->SetStyle(Style);
+	if (Mark) Mark->SetColorAndOpacity(FSlateColor(bOn ? Recital::Jade : Recital::Mist));
+}
+
+void UMainMenuWidget::SetBadge(int32 Which, const FString& Words, FLinearColor Tint, const FString& Tip)
+{
+	UBorder* Badge = Badges[Which];
+	UTextBlock* Text = BadgeTexts[Which];
+	Badge->SetVisibility(Words.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	if (Words.IsEmpty()) return;
+	if (Text->GetText().ToString() != Words)
+	{
+		Text->SetText(FText::FromString(Words));
+		Badge->SetBrush(FSlateRoundedBoxBrush(Recital::Panel, 9.f, Tint, 1.f));
+		Text->SetColorAndOpacity(FSlateColor(Tint));
+	}
+	Badge->SetToolTipText(FText::FromString(Tip.IsEmpty() ? Words : Tip));
+}
+
+void UMainMenuWidget::OnPlaybackModeClicked()
+{
+	if (UNoteManagerSubsystem* NM = GetNoteManager(); NM && NM->HasPerformance() && !NM->IsRecording() && NM->GetMode() != EVisionMode::Playback)
+	{
+		if (NM->bCinema) ToggleCinema();
+		// The piece waits at the top. Space starts it.
+		NM->Seek(0.);
+		Toast(TEXT("Playback: the piece waits at the beginning."), EVisionToast::Info, Vision::Hint(TEXT("Play"), Vision::EAction::PlayPause), TEXT("Mode"));
+	}
+}
+
+void UMainMenuWidget::OnRecordClicked()
+{
+	RunAction(Vision::EAction::Record);
+}
+
+void UMainMenuWidget::OnRescanClicked()
+{
+	if (UMidiInputComponent* Midi = GetMidiComponent())
+	{
+		Midi->RescanDevices();
+		const int32 Found = Midi->GetAvailableDeviceNames().Num();
+		if (Found) Toast(FString::Printf(TEXT("Found %d MIDI device%s. Pick your piano in the list."), Found, Found == 1 ? TEXT("") : TEXT("s")), EVisionToast::Success, FString(), TEXT("Midi"));
+		else Toast(TEXT("Still no piano. Check the USB cable and that the piano is on."), EVisionToast::Warning, FString(), TEXT("Midi"));
 	}
 }
 
 void UMainMenuWidget::OnStraightClicked()
 {
-	if (auto* NM = GetNoteManager()) NM->SetMLPlayback(false);
+	if (auto* NM = GetNoteManager(); NM && NM->UsesML()) RunAction(Vision::EAction::Style);
 }
 
 void UMainMenuWidget::OnMLClicked()
 {
-	if (auto* NM = GetNoteManager()) NM->SetMLPlayback(true);
+	if (auto* NM = GetNoteManager(); NM && !NM->UsesML()) RunAction(Vision::EAction::Style);
 }
 
 void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
@@ -558,20 +779,8 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	if (SelectedPerformance != int32(NM.UsesML()))
 	{
 		SelectedPerformance = int32(NM.UsesML());
-		const auto Select = [](UButton* Button, bool bActive)
-		{
-			auto Style = Button->GetStyle();
-			const FLinearColor Mint = Recital::Jade;
-			Style.Normal = FSlateRoundedBoxBrush(bActive ? Mint : FLinearColor::Transparent, FVector4(2,16,2,16));
-			Style.Hovered = FSlateRoundedBoxBrush(bActive ? Recital::Ivory : Recital::Line, FVector4(2,16,2,16));
-			Style.Pressed = FSlateRoundedBoxBrush(bActive ? Recital::Brass : Recital::Ink, FVector4(2,16,2,16));
-			Style.NormalPadding = Style.PressedPadding = FMargin(17.f, 8.f);
-			Button->SetStyle(Style);
-			auto* Label = CastChecked<UTextBlock>(Button->GetChildAt(0));
-			Label->SetColorAndOpacity(FSlateColor(bActive ? FLinearColor(.005f,.028f,.027f) : FLinearColor(.68f,.74f,.82f)));
-		};
-		Select(BtnStraight, !NM.UsesML());
-		Select(BtnML, NM.UsesML());
+		SelectSegment(BtnStraight, !NM.UsesML());
+		SelectSegment(BtnML, NM.UsesML());
 	}
 	const bool Playback = NM.GetMode() == EVisionMode::Playback;
 	const bool Ready = NM.HasPerformance() && !NM.IsRecording();
@@ -586,21 +795,41 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	};
 	BtnPlayPause->SetIsEnabled(Ready);
 	BtnLoop->SetIsEnabled(Ready);
-	TxtLoop->SetColorAndOpacity(FSlateColor(NM.bLoop ? Recital::Jade : Recital::Mist));
+	// With nothing to play the transport says so, instead of showing a play button that does nothing.
+	const ESlateVisibility WithScore = Ready || NM.IsRecording() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
+	BtnPlayPause->SetVisibility(WithScore);
+	TxtTime->SetVisibility(WithScore);
+	Timeline->SetVisibility(WithScore);
+	TxtBar->SetVisibility(WithScore);
+	BtnLoop->SetVisibility(WithScore);
+	TxtNothingToPlay->SetVisibility(Ready || NM.IsRecording() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	BtnSave->SetIsEnabled(!bImporting);
-	FString Piece = !Loaded.Source.IsEmpty() ? Loaded.GetName() : Ready ? TEXT("Recorded performance") : TEXT("");
-	if (NM.bLoop) Piece = FString::Printf(TEXT("Loop   %.1fs   \u2013   %.1fs"),NM.LoopStart(),NM.LoopEnd());
-	if (Playback && NM.Look.Practice) Piece = NM.IsWaiting() ? NM.PracticePrompt() : FString(TEXT("Guided practice"));
-	if (NM.IsRecording()) Piece = TEXT("Recording");
-	if (FPlatformTime::Seconds() < SavedUntil) Piece = NM.MidiStatus.IsEmpty() ? NM.SaveStatus : NM.MidiStatus;
-	SetText(TxtPiece, Piece.Len() > 26 ? Piece.Left(25)+TEXT("\u2026") : Piece);
-	TxtPiece->SetToolTipText(FText::FromString(Piece));
+	// The title is only ever the title. What is going on with it is a badge beside it.
+	const FString Piece = !Loaded.Source.IsEmpty() ? Loaded.GetName() : NM.HasPerformance() ? FString(TEXT("Recorded take")) : FString(TEXT("No score open"));
+	SetText(TxtPiece, Piece.Len() > 40 ? Piece.Left(39)+TEXT("\u2026") : Piece);
+	TxtPiece->SetColorAndOpacity(FSlateColor(NM.HasPerformance() || !Loaded.Source.IsEmpty() ? Recital::Ivory : Recital::Mist));
+	TxtPiece->SetToolTipText(FText::FromString(!Loaded.Source.IsEmpty() ? Piece + TEXT("\n") + Loaded.Source : Piece));
+	static const FLinearColor Coral = Recital::Color(TEXT("FF948B"));
+	SetBadge(BadgeRecord, NM.IsRecording() ? TEXT("Recording") : TEXT(""), Coral, Vision::Hint(TEXT("A take is being recorded. Finish it"), Vision::EAction::Record));
+	FString LoopWords;
+	if (NM.bLoop && Ready)
+	{
+		const FString From = BarText(NM, NM.LoopStart()), To = BarText(NM, NM.LoopEnd() - .01);
+		LoopWords = !From.IsEmpty() ? FString::Printf(TEXT("Loop: %s to %s"), *From, *To.RightChop(4))
+			: FString::Printf(TEXT("Loop: %s to %s"), *Clock(NM.LoopStart()), *Clock(NM.LoopEnd()));
+	}
+	SetBadge(BadgeLoop, LoopWords, Recital::Jade, Vision::Hint(TEXT("The loop repeats this passage. Turn it off"), Vision::EAction::LoopToggle));
+	static const TCHAR* Hands[] = {TEXT(""), TEXT("both hands"), TEXT("left hand"), TEXT("right hand")};
+	const FString PracticeWords = !(Playback && NM.Look.Practice) ? FString() : NM.IsWaiting() ? TEXT("Waiting for you: ") + NM.PracticePrompt().RightChop(4).TrimStart()
+		: FString::Printf(TEXT("Practice: %s"), Hands[FMath::Clamp(NM.Look.Practice, 0, 3)]);
+	SetBadge(BadgePractice, PracticeWords, Recital::Brass, Vision::Hint(TEXT("Guided practice waits until you play the marked notes. Change it"), Vision::EAction::Practice));
+	SetBadge(BadgeMedia, NM.bMatching ? TEXT("Matching a recording\u2026") : NM.IsMatched() ? TEXT("Follows a recording") : TEXT(""), Recital::Mist,
+		TEXT("The timing follows a recording of this piece. Clear it on the Cinematic page of Settings."));
 	Timeline->SetIsEnabled(Ready);
 	SetText(TxtPlayPause, NM.IsPlayingBack() || (bGrabbed && NM.WillResume()) ? TEXT("\uE769") : TEXT("\uE768"));
 
 	// Keep a clean frame during playback, including after a paused seek.
-	if (((NM.IsPlayingBack() && !bWasPlaying) || (NM.bCinema && (NM.HasPerformance() || NM.InRenderedScene()) && bCursorHidden)) && BtnImportScore->GetIsEnabled())
-		ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+	if (NM.IsPlayingBack() && !bWasPlaying && BtnImportScore->GetIsEnabled()) ClearPassingToasts();
 	bWasPlaying = NM.IsPlayingBack();
 
 	const double Length = NM.GetDuration(), At = FMath::Clamp(NM.GetPosition(), 0., Length);
@@ -609,9 +838,13 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	const auto& Bars = NM.GetBars();
 	SetText(TxtBar, Ready && !Bars.empty() ? FString::Printf(TEXT("Bar %d / %d"),
 		Engraver::BarNumber(Bars, NM.GetBarAt(NM.TimeToBeat(At))), Engraver::BarNumber(Bars, (int32)Bars.size() - 1)) : TEXT(""));
-	SetText(TxtTempo, Playback
-		? FString::Printf(TEXT("%.0f BPM  %.0f%%"), NM.GetCurrentTempo(), NM.GetPlaybackRate() * 100.f)
-		: FString::Printf(TEXT("%.0f BPM"), NM.GetCurrentTempo()));
+	SetText(TxtTempo, Playback ? FString::Printf(TEXT("Speed %.0f%%"), NM.GetPlaybackRate() * 100.f) : FString::Printf(TEXT("Grid tempo %.0f"), NM.GetCurrentTempo()));
+	SetText(TxtTempoDetail, Playback ? FString::Printf(TEXT("tempo %.0f"), NM.GetCurrentTempo()) : FString(TEXT("beats a minute")));
+	TxtTempo->SetToolTipText(FText::FromString(Playback
+		? FString::Printf(TEXT("Playing at %.0f%% of the written tempo, %.0f beats a minute here. Down and Up arrows change it."), NM.GetPlaybackRate() * 100.f, NM.GetCurrentTempo())
+		: TEXT("The tempo of the beat grid while you play live. Down and Up arrows change it.")));
+	BtnTempo->SetToolTipText(FText::FromString(Playback ? TEXT("Back to 100% speed") : TEXT("Back to the grid tempo of the piece")));
+	BtnTempo->SetIsEnabled(Playback ? !FMath::IsNearlyEqual(NM.GetPlaybackRate(), 1.f) : true);
 
 	const bool Sheet = NM.bCinema || (Playback && NM.ShowSheet() && !NM.GetSheet().empty());
 	auto* Page = CastChecked<UCanvasPanelSlot>(SheetMusic->Slot);
@@ -619,16 +852,30 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	Page->SetOffsets(NM.bCinema ? FMargin(0) : FMargin(0,138,IsOpen(Interpretation) || IsOpen(SoundPanel) ? URecitalInterpretation::Width : 0,USheetMusicWidget::PanelHeight * NM.Look.SheetScale));
 	SetOpen(SheetMusic, Sheet);
 	const bool bStrip = !NM.bCinema;
-	TxtSheet->SetColorAndOpacity(FSlateColor((bStrip ? NM.Look.bSheet : NM.Look.bScoreLine) ? Recital::Jade : Recital::Mist));
-	TxtReveal->SetColorAndOpacity(FSlateColor(NM.NoteView() == UNoteManagerSubsystem::Printed ? Recital::Mist : NM.NoteView() == UNoteManagerSubsystem::Faded ? Recital::Brass : Recital::Jade));
+	const bool bSheetOn = bStrip ? NM.Look.bSheet : NM.Look.bScoreLine;
+	SetText(TxtLoopName, NM.bLoop ? TEXT("Loop on") : TEXT("Loop off"));
+	SetText(TxtSheetName, bStrip ? (bSheetOn ? TEXT("Sheet shown") : TEXT("Sheet hidden")) : (bSheetOn ? TEXT("Line shown") : TEXT("Line hidden")));
+	SetText(TxtRevealName, TEXT("Notes: ") + NoteViewName(NM));
+	const int32 Toggles = int32(NM.bLoop) | int32(bSheetOn) << 1 | int32(NM.bCinema) << 2;
+	if (Toggles != ShownToggles)
+	{
+		ShownToggles = Toggles;
+		SetToggled(BtnLoop, TxtLoop, NM.bLoop);
+		SetToggled(BtnSheet, TxtSheet, bSheetOn);
+		SetToggled(BtnCinema, nullptr, NM.bCinema);
+	}
 	BtnReveal->SetIsEnabled(NM.bCinema || NM.Look.bSheet);
 	BtnSheet->SetVisibility(NM.InRenderedScene() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	BtnReveal->SetVisibility(NM.InRenderedScene() ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-	TxtCinema->SetColorAndOpacity(FSlateColor(NM.bCinema ? Recital::Brass : Recital::Ivory));
-	SetText(TxtCurrentBeat, NM.bMatching ? TEXT("  MATCHING") : NM.IsMatched() ? TEXT("  MATCHED") :
-		NM.HasMediaSound() ? TEXT("  MEDIA SOUND") : NM.HasInstrument() ? TEXT("  FELT   /   VST3") : TEXT("  AUDIO OFF"));
-	if (auto* Below = Cast<UCanvasPanelSlot>(ImportStatus->Slot))
-		Below->SetPosition(FVector2D(0.f, Sheet && !NM.bCinema ? 150.f + USheetMusicWidget::PanelHeight * NM.Look.SheetScale : 146.f));
+	SetText(TxtCinema, NM.bCinema ? TEXT("Cinematic on") : TEXT("Cinematic"));
+	// What is heard, in words, and what each means on hover.
+	const bool bMediaSound = NM.HasMediaSound(), bFelt = NM.HasInstrument();
+	SetText(TxtSound, bMediaSound ? TEXT("Sound: recording") : bFelt ? TEXT("Sound: Felt piano") : TEXT("Sound off"));
+	TxtSound->SetToolTipText(FText::FromString(bMediaSound ? TEXT("You hear the video or audio file, and the piano is silent. Change this under Sound with a file on the Cinematic page of Settings.")
+		: bFelt ? TEXT("You hear Felt, the piano instrument (VST3). Shape it in the Sound panel (V).")
+		: TEXT("No instrument is running, so playback is silent. A MIDI piano still sounds by itself.")));
+	TxtSound->SetColorAndOpacity(FSlateColor(bMediaSound || bFelt ? Recital::Brass : Coral));
+	UpdateToasts(NM);
 }
 
 // ---------------------------------------------------------------------------
@@ -702,8 +949,9 @@ void UMainMenuWidget::OnStartRecordClicked()
 	if (UNoteManagerSubsystem* NM = GetNoteManager())
 	{
 		if (NM->bCinema) ToggleCinema();
-		if (BtnImportScore->GetIsEnabled()) ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+		if (BtnImportScore->GetIsEnabled()) ClearPassingToasts();
 		NM->StartRecording();
+		Toast(TEXT("Recording. Play on your piano."), EVisionToast::Info, Vision::Hint(TEXT("Finish"), Vision::EAction::Record), TEXT("Record"));
 	}
 }
 
@@ -713,7 +961,9 @@ void UMainMenuWidget::OnStopRecordClicked()
 	{
 		NM->StopRecording();
 		RemoveMedia();
-		if (!NM->MidiStatus.IsEmpty()) SavedUntil = FPlatformTime::Seconds()+4.;
+		if (NM->MidiStatus.StartsWith(TEXT("Saved"))) Toast(TEXT("Take finished. ") + NM->MidiStatus, EVisionToast::Success, FString(), TEXT("Record"));
+		else if (!NM->MidiStatus.IsEmpty()) Toast(TEXT("Take finished. ") + NM->MidiStatus, EVisionToast::Warning, FString(), TEXT("Record"));
+		else Toast(TEXT("Take finished."), EVisionToast::Info, FString(), TEXT("Record"));
 		NM->LoadLastRecording();
 		SheetMusic->Title = TEXT("Recorded performance");
 		Loaded = FScoreSection();
@@ -731,7 +981,7 @@ void UMainMenuWidget::OnPlayPauseClicked()
 
 void UMainMenuWidget::OnLoopClicked()
 {
-	if (auto* NM = GetNoteManager()) NM->ToggleLoop();
+	RunAction(Vision::EAction::LoopToggle);
 }
 
 void UMainMenuWidget::OnSaveClicked()
@@ -739,9 +989,12 @@ void UMainMenuWidget::OnSaveClicked()
 	if (auto* NM = GetNoteManager())
 	{
 		NM->MidiStatus.Reset();
-		if (NM->IsRecording() || NM->HasPerformance()) NM->SaveMidi();
-		NM->SaveStudio();
-		SavedUntil = FPlatformTime::Seconds()+4.;
+		const bool bTake = NM->IsRecording() || NM->HasPerformance();
+		const bool bMidi = bTake && NM->SaveMidi();
+		const bool bSettings = NM->SaveStudio();
+		if (bTake && !bMidi) Toast(NM->MidiStatus, EVisionToast::Error);
+		else if (!bSettings) Toast(TEXT("Could not save settings. ") + NM->SaveStatus, EVisionToast::Error);
+		else Toast(bMidi ? NM->MidiStatus + TEXT(" and the settings") : FString(TEXT("Settings saved")), EVisionToast::Success, FString(), TEXT("Save"));
 	}
 }
 
@@ -776,27 +1029,32 @@ void UMainMenuWidget::OnTimelineReleased()
 
 void UMainMenuWidget::OnSlowerClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->StepTempo(-1);
+	RunAction(Vision::EAction::Slower);
 }
 
 void UMainMenuWidget::OnTempoClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->ResetTempo();
+	if (UNoteManagerSubsystem* NM = GetNoteManager())
+	{
+		NM->ResetTempo();
+		Toast(NM->GetMode() == EVisionMode::Playback ? FString(TEXT("Speed back to 100%")) : FString::Printf(TEXT("Grid tempo back to %.0f"), NM->GetCurrentTempo()),
+			EVisionToast::Info, FString(), TEXT("Tempo"));
+	}
 }
 
 void UMainMenuWidget::OnFasterClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->StepTempo(1);
+	RunAction(Vision::EAction::Faster);
 }
 
 void UMainMenuWidget::OnSheetClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) { bool& Shown = NM->bCinema ? NM->Look.bScoreLine : NM->Look.bSheet; Shown = !Shown; NM->QueueSave(); }
+	if (UNoteManagerSubsystem* NM = GetNoteManager()) RunAction(NM->bCinema ? Vision::EAction::ToggleLine : Vision::EAction::ToggleSheet);
 }
 
 void UMainMenuWidget::OnRevealClicked()
 {
-	if (UNoteManagerSubsystem* NM = GetNoteManager()) NM->CycleNoteView();
+	RunAction(Vision::EAction::NoteDisplay);
 }
 
 // ---------------------------------------------------------------------------
@@ -893,7 +1151,7 @@ void UMainMenuWidget::CancelImport()
 	BtnImportScore->SetIsEnabled(true);
 	BtnStartRecord->SetIsEnabled(true);
 	ReaderCard->Close();
-	ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+	Toast(TEXT("Reading cancelled. Nothing was opened."), EVisionToast::Info, FString(), TEXT("Import"));
 }
 
 void UMainMenuWidget::StartImport(const FScoreSection& Section)
@@ -906,7 +1164,7 @@ void UMainMenuWidget::StartImport(const FScoreSection& Section)
 	const bool bPdf = Section.IsPdf();
 	BtnImportScore->SetIsEnabled(false);
 	BtnStartRecord->SetIsEnabled(false);
-	ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
+	ClearPassingToasts();
 	ReaderCard->Show(Section);
 	Async(EAsyncExecution::Thread, [Weak = TWeakObjectPtr<UMainMenuWidget>(this), Section, bPdf, Token]()
 	{
@@ -926,17 +1184,15 @@ void UMainMenuWidget::StartImport(const FScoreSection& Section)
 			Menu->BtnImportScore->SetIsEnabled(true);
 			Menu->BtnStartRecord->SetIsEnabled(true);
 			Menu->ReaderCard->Close();
-			Menu->ImportStatus->SetVisibility(ESlateVisibility::HitTestInvisible);
 			if (Score.bClockFailed)
 			{
-				Menu->ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
 				Menu->ReaderCard->Fail(Section, Score.ErrorMessage);
 				UE_LOG(LogTemp, Warning, TEXT("[Vision] Clock: %s"), *Score.ErrorMessage);
 				return;
 			}
 			if (!Score.bSuccess)
 			{
-				Menu->ImportStatus->SetText(FText::FromString(Score.ErrorMessage));
+				Menu->Toast(FString::Printf(TEXT("Could not open %s. %s"), *Section.GetName(), *Score.ErrorMessage), EVisionToast::Error);
 				UE_LOG(LogTemp, Warning, TEXT("[Vision] Score parse error: %s"), *Score.ErrorMessage);
 				return;
 			}
@@ -978,9 +1234,10 @@ void UMainMenuWidget::StartImport(const FScoreSection& Section)
 				if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) &&
 					!NM->bMatching && FParse::Param(FCommandLine::Get(), TEXT("ProbePlayback"))) NM->StartPlayback();
 #endif
-				Menu->ImportStatus->SetText(FText::FromString(FString::Printf(
-					TEXT("%d notes loaded. Press Play. %s"), Score.Notes.Num(),
-					!Score.Warning.IsEmpty() ? *Score.Warning : bPdf ? TEXT("PDF recognition may contain errors.") : TEXT(""))));
+				Menu->Toast(FString::Printf(TEXT("Opened %s: %d notes."), *Section.GetName(), Score.Notes.Num()), EVisionToast::Success,
+					Vision::Hint(TEXT("Play"), Vision::EAction::PlayPause), TEXT("Import"));
+				if (!Score.Warning.IsEmpty()) Menu->Toast(Score.Warning, EVisionToast::Warning);
+				else if (bPdf) Menu->Toast(TEXT("The notes were read from a picture of the page, so a few may be wrong."), EVisionToast::Warning);
 			}
 		});
 	});

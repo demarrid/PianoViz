@@ -6,7 +6,9 @@
 #include "Components/ComboBoxString.h"
 #include "Components/Slider.h"
 #include "Parsing/ScoreSection.h"
+#include "UI/VisionActions.h"
 #include "VisionTypes.h"
+#include "PianoPreferences.h"
 #include "MainMenuWidget.generated.h"
 
 class UTextBlock;
@@ -16,6 +18,9 @@ class URecitalSettings;
 class URecitalSections;
 class UMediaPlayer;
 class UMediaTexture;
+
+/** How a short message under the transport reads. Each has its own icon and wording, not only a colour. */
+enum class EVisionToast : uint8 { Info, Success, Warning, Error };
 
 /** A local video or sound file that goes along with the performance. */
 USTRUCT()
@@ -116,6 +121,21 @@ public:
 	bool HasFilm() const { return !Film.Path.IsEmpty(); }
 	virtual void NativeTick(const FGeometry& MyGeometry, float DeltaTime) override;
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	/** Do what a key of the table of actions does. Buttons that stand for an action call it too, so both give the same feedback. */
+	void RunAction(Vision::EAction Action);
+	/**
+	 * A short message below the transport, above the sheet. Errors stay until they are clicked away.
+	 * The rest fade after a few seconds. Hint follows the message, such as "Undo (Ctrl+Z)".
+	 * A message with the same Topic as the newest one takes its place, so that seeking five times leaves one message.
+	 */
+	void Toast(const FString& Message, EVisionToast Kind = EVisionToast::Info, const FString& Hint = FString(), FName Topic = NAME_None);
+	/** Keep the look as it is now, so that Ctrl+Z can bring it back for a short while. */
+	void RememberLook(const FString& What);
+	/** Apply a preset the same way from a key, a card or a row: remember the look before it, say so, and offer Undo. */
+	void ApplyPreset(const FPianoPreferences& Settings, const FString& Name);
+	/** The preset applied last, for "Undo changes" on the Presets page. */
+	FPianoPreferences AppliedPreset;
+	FString AppliedPresetName;
 
 protected:
 	// -----------------------------------------------------------------------
@@ -131,8 +151,13 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnStartRecord;
 
+	/** The middle of the Live, Playback and Record control. */
 	UPROPERTY(Transient)
-	TObjectPtr<UButton> BtnStopRecord;
+	TObjectPtr<UButton> BtnPlaybackMode;
+
+	/** Look for a MIDI piano again, shown while none is connected. */
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> BtnRescan;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnPlayPause;
@@ -158,6 +183,18 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TxtTempo;
 
+	/** Under the speed: the tempo that comes out of it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtTempoDetail;
+
+	/** The words on the loop, sheet and note display switches. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtLoopName;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtSheetName;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TxtRevealName;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnFaster;
 
@@ -182,14 +219,37 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> BtnImportScore;
 
+	/** The toast area: up to three messages, newest first. */
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> ImportStatus;
+	TObjectPtr<class UVerticalBox> ToastList;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UButton>> ToastRows;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> ToastIcons;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> ToastTexts;
 
+	/** What is heard: the Felt piano, a recording, or nothing. */
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> TxtCurrentBeat;
+	TObjectPtr<UTextBlock> TxtSound;
 
+	/** Recording, loop, practice and media state, beside the title and never in its place. */
+	enum { BadgeRecord, BadgeLoop, BadgePractice, BadgeMedia, NumBadges };
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> TxtMode;
+	TArray<TObjectPtr<class UBorder>> Badges;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> BadgeTexts;
+	void SetBadge(int32 Which, const FString& Words, FLinearColor Tint, const FString& Tip = FString());
+
+	/** The names beside the header icons. They fold away when the window is too narrow for them. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> ToolNames;
+	bool bToolNames = true;
+	/** The Text and UI size last given to Slate. */
+	float AppliedScale = 1.f;
+	float FullHeaderWidth = 0.f;
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> HeaderRow;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TxtDeviceStatus;
@@ -213,6 +273,15 @@ protected:
 
 	UFUNCTION()
 	void OnStopRecordClicked();
+
+	UFUNCTION()
+	void OnPlaybackModeClicked();
+
+	UFUNCTION()
+	void OnRescanClicked();
+
+	UFUNCTION()
+	void OnRecordClicked();
 
 	UFUNCTION()
 	void OnPlayPauseClicked();
@@ -274,7 +343,27 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UButton> BtnLoop;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtLoop;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtPiece;
-	double SavedUntil = 0.;
+	struct FToast { FString Message, Hint; EVisionToast Kind = EVisionToast::Info; double Born = 0.; FName Topic; };
+	void BuildToasts(class UCanvasPanel* Root);
+	/** "bar 12", or nothing when the piece has no bars. */
+	FString BarText(const UNoteManagerSubsystem& NM, double Seconds) const;
+	/** The name of the note display now on the screen, in the words of the glossary. */
+	static FString NoteViewName(const UNoteManagerSubsystem& NM);
+	TArray<FToast> Toasts;
+	/** Which toast each row shows, and the kind it was last drawn as. */
+	int32 ToastShown[3] = {-1, -1, -1};
+	EVisionToast ToastDrawn[3] = {EVisionToast::Info, EVisionToast::Info, EVisionToast::Info};
+	void UpdateToasts(const UNoteManagerSubsystem& NM);
+	/** Info and success go away, warnings and errors stay. Used when playback starts, for a clean frame. */
+	void ClearPassingToasts();
+	void DismissToast(int32 Row);
+	UFUNCTION() void OnToast0Clicked();
+	UFUNCTION() void OnToast1Clicked();
+	UFUNCTION() void OnToast2Clicked();
+	/** The look before the last preset or reset, and until when Ctrl+Z brings it back. */
+	FPianoPreferences LookBefore;
+	double UndoUntil = 0.;
+	FString UndoWhat;
 	UFUNCTION() void OnSettingsClicked();
 	/** Put a file in a clip. An empty path takes out what is there. */
 	void OpenClip(FMediaClip& Clip, const FString& Path, bool bMatched);
@@ -288,6 +377,12 @@ private:
 	void StartClip(FMediaClip& Clip, const FString& File);
 	FString MediaName() const;
 	void UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& Geometry);
+	/** Reads every key through the table of actions, so one rule decides whether a key is live. */
+	void PollActions(UNoteManagerSubsystem& NM, const APlayerController& Player);
+	uint32 ActionState(const UNoteManagerSubsystem& NM) const;
+	uint32 OpenPanels() const;
+	class APianoManager* GetStage();
+	TWeakObjectPtr<class APianoManager> Stage;
 
 	UPROPERTY(Transient) TObjectPtr<UWidget> Header;
 	UPROPERTY(Transient) TObjectPtr<UWidget> Transport;
@@ -321,6 +416,26 @@ private:
 	FVector2D LastMouse = FVector2D::ZeroVector;
 	double LastMotion = 0.;
 	bool bCursorHidden = false;
+	/** The hint about bringing the hidden controls back has been shown this session. */
+	bool bHideExplained = false;
+
+	/** What to do first, in live mode with nothing open: connect a piano, open a score, or play the computer keys. */
+	void BuildEmptyState(class UCanvasPanel* Root);
+	void UpdateEmptyState(UNoteManagerSubsystem& NM);
+	bool IsReaderBusy() const;
+	UFUNCTION() void OnEmptyKeysClicked();
+	UPROPERTY(Transient) TObjectPtr<UWidget> EmptyCard;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtEmptyPiano;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnEmptyOpen;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnEmptyKeys;
+	UPROPERTY(Transient) TObjectPtr<UWidget> KeyMap;
+	UPROPERTY(Transient) TObjectPtr<UWidget> KeyMapRow;
+	/** A note was played live this session, so the card has done its work. */
+	bool bPlayedLive = false;
+	/** -ProbeEmpty shows the card in an offscreen render, for a screenshot. */
+	bool bProbeEmpty = false;
+	/** In the transport when there is nothing to play, in place of a disabled play button and 0:00 / 0:00. */
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtNothingToPlay;
 	/** A part of the interface that slides and fades. It is Visible from the moment it opens and stops taking clicks when it closes. */
 	struct FPart { TWeakObjectPtr<UWidget> Widget; FVector2D Away; float Shown = 0.f; bool bOpen = false; };
 	TArray<FPart> Parts;
@@ -343,6 +458,13 @@ private:
 	bool bGrabbed = false;
 	bool bWasPlaying = false;
 	int32 SelectedPerformance = -1;
+	/** The mode segment drawn as chosen: 0 live, 1 playback, 2 recording. */
+	int32 SelectedMode = -1;
+	/** Fill the chosen segment of a choice-of-one control. */
+	static void SelectSegment(UButton* Button, bool bActive);
+	/** A switch that is on is filled and edged, not only tinted. */
+	static void SetToggled(UButton* Button, UTextBlock* Mark, bool bOn);
+	int32 ShownToggles = -1;
 	/** Creates a styled button with a text label and returns it. */
 	UButton* MakeButton(const FString& Label, UTextBlock** OutLabel = nullptr);
 

@@ -34,6 +34,9 @@ UNoteManagerSubsystem* USheetMusicWidget::GetNoteManager() const
 bool USheetMusicWidget::Initialize()
 {
 	SetClipping(EWidgetClipping::ClipToBounds);
+	// The sheet can be clicked to move playback, so it looks like it.
+	SetCursor(EMouseCursor::Hand);
+	SetToolTipText(FText::FromString(TEXT("Click the sheet music to move playback to that place")));
 	if (!Spot.GetResourceObject())
 	{
 		constexpr int32 Side = 32;
@@ -255,6 +258,9 @@ int32 USheetMusicWidget::NativePaint(
 		}
 		LayerId = DrawSystem(*Notes, Systems[First+Row], AllottedGeometry, Out, LayerId, Offset, Inset, RowHeight, Turned * Alpha);
 	}
+	if (HoverX >= 0.f && HoverX <= Size.X)
+		FSlateDrawElement::MakeBox(Out, ++LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(2.f, Size.Y - 10.f), FSlateLayoutTransform(FVector2f(HoverX - 1.f, 5.f))),
+			FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, Recital::Brass.CopyWithNewOpacity(.35f * Alpha));
 	return LayerId;
 }
 
@@ -519,5 +525,23 @@ FReply USheetMusicWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, con
 	if (Rows == 2 && Index+1 < int32(Systems.size()) && Point.Y > .5f * Size.Y) ++Index;
 	const float X = (Point.X - Margin - (Notes->bCinema ? Size.X*.046f : 0.f)) / Space;
 	Notes->SeekSheet(Systems[Index].BeatAt(X));
+	if (!bSeekExplained)
+	{
+		bSeekExplained = true;
+		SetToolTipText(FText::GetEmpty());
+	}
 	return FReply::Handled();
+}
+
+FReply USheetMusicWidget::NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	const UNoteManagerSubsystem* Notes = GetNoteManager();
+	HoverX = Notes && !Notes->InRenderedScene() && !Systems.empty() ? Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()).X : -1.f;
+	return Super::NativeOnMouseMove(Geometry, Event);
+}
+
+void USheetMusicWidget::NativeOnMouseLeave(const FPointerEvent& Event)
+{
+	HoverX = -1.f;
+	Super::NativeOnMouseLeave(Event);
 }

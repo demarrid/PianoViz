@@ -51,6 +51,9 @@ protected:
 		const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled) const override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	/** Where a click would move playback, drawn as a faint line under the mouse. */
+	virtual FReply NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual void NativeOnMouseLeave(const FPointerEvent& Event) override;
 
 private:
 	UPROPERTY(Transient) FSlateBrush Backdrop;
@@ -81,4 +84,8 @@ private:
 	mutable FVector2f LaidOutSize = FVector2f::ZeroVector;
 	/** Pixels between two staff lines. */
 	mutable float Space = 10.f;
+	/** The mouse over the sheet, or below zero. */
+	float HoverX = -1.f;
+	/** The tooltip that says a click seeks stays until the first click. */
+	bool bSeekExplained = false;
 };

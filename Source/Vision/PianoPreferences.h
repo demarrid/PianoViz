@@ -100,6 +100,8 @@ struct FPianoStudio
 	UPROPERTY() float Rate = 1.f;
 	/** Panels, buttons and pages move instead of switching. */
 	UPROPERTY() bool bMotion = true;
+	/** Size of all text and controls, from .8 to 1.5. Files from before it have none and read as 1. */
+	UPROPERTY() float UIScale = 1.f;
 
 	static FString Directory();
 	bool Save() const;
