@@ -407,7 +407,7 @@ def lengths(costs, signs):
     return out[::-1]
 
 
-PLAIN, TROUBLE, AGREES = 3., 4., 6.                 # price of triplets without a number, when a bar may ask for them, and when they will do
+PLAIN, TROUBLE, AGREES, POOR = 3., 4., 6., 12.               # price of triplets without a number, when a bar may ask for them, and when they will do
 
 
 def triplets(notes):
@@ -423,6 +423,22 @@ def clusters(xs, reach):
         if not out or x-out[-1] > reach:
             out.append(x)
     return out
+
+
+def attempt(e, length, sp, C, cost, ways):
+    """(cost, events) of the bar with one of these sets of notes as triplets, if that explains it much better."""
+    best, won = cost-TROUBLE, []
+    for notes in ways:
+        if not notes:
+            continue
+        old = [(x.tuplet, x.onset) for x in notes]
+        triplets(notes)
+        c = clock.decode(e, length, sp, C, 24)+PLAIN
+        for x, kept in zip(notes, old):
+            x.tuplet, x.onset = kept
+        if c < best:
+            best, won = c, notes
+    return (best, won) if won else (cost, [])
 
 
 def unnumbered(e, length, sp, C, cost):
@@ -447,14 +463,33 @@ def unnumbered(e, length, sp, C, cost):
             columns = clusters([x.x for x in g], .6*sp)
             if len(columns) in (3, 6) and all(x.tuplet.get('3/2', 0) < .5 for x in g):
                 chosen += g
-    if not chosen:
-        return cost, []
-    old = [(x.tuplet, x.onset) for x in chosen]
-    triplets(chosen)
-    c = clock.decode(e, length, sp, C, 24)+PLAIN
-    for x, kept in zip(chosen, old):
-        x.tuplet, x.onset = kept
-    return (c, chosen) if c < cost-TROUBLE else (cost, [])
+    return attempt(e, length, sp, C, cost, [chosen])
+
+
+def overfull(e, length, sp, C, cost):
+    """(cost, events) of a bar whose equal notes, on one staff or both, fill it only if every three stand for two.
+
+    Runs of this kind are seldom beamed in threes, so their beams say nothing. Their number in the bar does."""
+    likely = lambda x: max(x.values, key=x.values.get)
+
+    def places(notes):                                             # two voices on one staff stand side by side, two hands may interlock
+        return clusters([c for s in (0, 1) for c in clusters([x.x for x in notes if x.staff == s], 1.3*sp)], .6*sp)
+    ways = []
+    for staves in ((0,), (1,), (0, 1)):
+        side = [x for x in e if x.staff in staves]
+        for v in (clock.Q//2, clock.Q//4, clock.Q//8):
+            groups = {x.group for x in side if x.group >= 0 and likely(x) == v}
+            run = [x for x in side if likely(x) == v or x.group in groups and x.values.get(v, 0) > .2]
+            notes = [x for x in run if x.heads]
+            if {x.staff for x in notes} != set(staves) or all(x.tuplet.get('3/2', 0) >= .9 for x in notes):
+                continue
+            at, held = places(run), 0
+            for c in places(side):                                 # a plain note before or after the run takes its own time
+                here = [likely(x) for x in side if abs(x.x-c) <= .6*sp]
+                held += 0 if not here or any(abs(x.x-c) <= .6*sp for x in run) else min(here)
+            if len(at) > 5 and length in (2*v*len(at)//3, 2*v*len(at)//3+held):
+                ways.append(run)
+    return attempt(e, length, sp, C, cost, ways)
 
 
 def assemble(pages, ends, L, evs, numbers, tie_rule=curves.RULE, taken=None):
@@ -807,11 +842,13 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     for n, ((e, sp), (l, sign)) in enumerate(zip(items, signs)):
         tell(.45*n/len(items))
         row = [clock.decode(e, v, sp, C, 24) if e else 0. for v in q]
-        if e and l in LENGTHS and row[LENGTHS.index(l)] > min(row)+TROUBLE:
-            k = LENGTHS.index(l)
+        k = LENGTHS.index(l) if l in LENGTHS else None
+        if e and k is not None and row[k] > min(row)+TROUBLE:
             c, hidden[n] = unnumbered(e, q[k], sp, C, row[k])
             # A bar that reads well as triplets is no sign of a new meter, however many of them follow one another.
             row[k] = min(row) if c < min(row)+AGREES else c
+        if e and k is not None and row[k] > POOR and not hidden.get(n):
+            row[k], hidden[n] = overfull(e, q[k], sp, C, row[k])    # may also be a new meter, if more such bars follow
         fit.append(row)
     L = known or lengths(fit, signs)
     for n, chosen in hidden.items():

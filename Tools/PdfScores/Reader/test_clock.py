@@ -671,6 +671,29 @@ class LeftOutNumbers(unittest.TestCase):
         ev = self.bar((2, 2, 2))
         self.assertEqual(clockread.unnumbered(ev, 2*Q, SP, clock.COST, 50.), (50., []))
 
+    def overfull(self, ev, length):
+        return len(clockread.overfull(ev, round(length*Q), SP, clock.COST, 50.)[1])
+
+    def test_a_run_that_overfills_the_bar_by_half(self):
+        self.assertEqual(self.overfull(self.bar((24,), value=.125), 2), 24)
+        self.assertEqual(self.overfull(self.bar((2,)*6), 4), 12)
+        ev = self.bar((21,), value=.125)                              # seven threes and a plain sixteenth
+        last = note(ev[-1].x+40, .25)
+        self.assertEqual(self.overfull(ev+[last], 2), 21)
+
+    def test_any_other_number_says_nothing(self):
+        for n in (16, 20, 22, 32):
+            self.assertEqual(self.overfull(self.bar((n,), value=.125), 2), 0)
+
+    def test_two_voices_side_by_side_are_one_place(self):
+        ev = []
+        for k in range(4):
+            ev.append(note(80*k, .5, group=(k//2,)))
+            if k % 2 == 0:
+                ev.append(note(80*k+1.2*SP, .5))
+        clock.beamed(ev)
+        self.assertEqual(self.overfull(ev, 2), 0)
+
     def test_a_bar_that_adds_up_is_left_alone(self):
         ev = self.bar((3,))
         cost = clock.decode(ev, round(1.5*Q), SP, clock.COST, 24)
