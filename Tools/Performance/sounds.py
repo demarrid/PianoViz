@@ -167,6 +167,28 @@ def fit(path, workers=12, rounds=30):
     return out
 
 
+def judge_again(path):
+    """The same sound against notes that were heard anew, after the reader has read a score again. Nothing is searched."""
+    r = json.loads((FITS/f'{path.stem}.json').read_text('utf8'))
+    import pedal
+    from scipy import signal
+    (one, two), meta = halves(path); notes = replay.heard(path)[0]
+    folder = bench.HOME/'replays'; e = bench.Bench(f'again-{path.stem}')
+    ev = replay.write(replay.events(notes), folder/f'again-{path.stem}-whole.txt')
+    for i, (h, half) in enumerate(((one, 'seen'), (two, 'unseen'))):
+        S, cut = scene(h, e, folder, f'again-{path.stem}-{i}'); goal = S.measure(h['sound'], meta['detune'])
+        for what, s in (('neutral', '1'), ('fitted', r['sound'])):
+            total, parts = lk.apart(S.measure(cut(e, s), 0., 0), goal)
+            r['error'][f'{what} {half}'] = dict(total=round(total, 3), **{k: round(p, 2) for k, p in parts.items()})
+    r['pedal'] = dict(recording=round(pedal.share(notes, pedal.judge(listen.samples(path), notes, meta['detune'])), 2))
+    for what, s in (('neutral', '1'), ('fitted', r['sound'])):
+        y = signal.resample_poly(e.render(ev, s).mean(0), 1, 3).astype('f4')
+        r['pedal'][what] = round(pedal.share(notes, pedal.judge(y, notes, meta['detune'] if what == 'fitted' else 0.)), 2)
+    e.close()
+    (FITS/f'{path.stem}.json').write_text(json.dumps(r, indent=1, ensure_ascii=False), 'utf8')
+    return r
+
+
 def show(r):
     print(f"{r['name']} ({r['took']} s): {r['sound']}")
     print('   the room lasts', ' and '.join(f"{h['length']} s ({h['stops']} silences)" for h in r['room']), 'in the two halves')
@@ -182,4 +204,4 @@ if __name__ == '__main__':
     want = [a for a in sys.argv[1:] if not a.startswith('-')]
     for p in sorted(match.AUDIO.glob('*.m4a')):
         if '-all' in sys.argv or any(w in p.stem for w in want):
-            show(fit(p, rounds=rounds))
+            show(judge_again(p) if '-judge' in sys.argv else fit(p, rounds=rounds))
