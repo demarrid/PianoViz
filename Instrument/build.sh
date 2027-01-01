@@ -4,7 +4,8 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 [ -f "${1:-}/CMakeLists.txt" ] || { echo "Pass the folder of JUCE 8.0.6" >&2; exit 1; }
-cmake -S "$here" -B "$here/Build" -DCMAKE_BUILD_TYPE=Release "-DJUCE_ROOT=$1" ${CMAKE_OPTIONS:-}
+juce=$(cd "$1" && pwd)
+cmake -S "$here" -B "$here/Build" -DCMAKE_BUILD_TYPE=Release "-DJUCE_ROOT=$juce" ${CMAKE_OPTIONS:-}
 cmake --build "$here/Build" --config Release --target Felt_VST3 PianoHost --parallel 4
 mkdir -p "$here/Bin"
 cp "$here/Build/PianoHost_artefacts/Release/PianoHost" "$here/Bin/"
