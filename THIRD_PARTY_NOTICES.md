@@ -23,7 +23,7 @@ Vision uses Unreal® Engine. Unreal® is a trademark or registered trademark of 
 | Fluent UI System Icons (40 of them, as a font) | Icons | [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons) | MIT, `Content/Fonts/VisionIcons-LICENSE.txt` |
 | Copisteria 9d7583f, its code and two models | The accurate PDF reader finds notes with it | [kobimusic/copisteria](https://github.com/kobimusic/copisteria), Copyright 2026 KobiMusic | Apache 2.0, `Tools/PdfScores/Reader/LICENSE` and `NOTICE` |
 
-Made for Vision, and under [its own licence](LICENSE): the piano rooms (modelled and rendered in Blender by `Tools/Cinematic`), the piano sounds set by hand (`Content/Performance/Sounds`), the keys, materials and effects, and the icon.
+The sound program and the recording matcher are described above and below. Made for Vision, and under [its own licence](LICENSE): the piano rooms (modelled and rendered in Blender by `Tools/Cinematic`), the piano sounds set by hand (`Content/Performance/Sounds`), the keys, materials and effects, and the icon.
 
 ## Downloaded only when a player asks
 
