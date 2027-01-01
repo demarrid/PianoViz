@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vision: see, hear and practise piano music</title>
+<meta name="description" content="A free piano app for Windows. Plug in a digital piano or open a score, and the notes fall onto a 3D keyboard with the sheet music above it.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="wrap">
+  <nav aria-label="Main">
+    <a class="name" href="#main"><img src="icon.png" alt="" width="36" height="36">Vision</a>
+    <a href="#install">Install</a>
+    <a href="#needs">What you need</a>
+    <a href="https://github.com/demarrid/Vision/blob/main/docs/guide.md">Guide</a>
+    <a href="https://github.com/demarrid/Vision">Source code</a>
+  </nav>
+</header>
+<main id="main">
+  <div class="wrap top">
+    <h1>Piano music you can see</h1>
+    <p>Plug in a digital piano, or open a score. The notes fall onto the keys, with the sheet music above them.</p>
+    <div class="actions">
+      <a class="button" id="get" href="https://github.com/demarrid/Vision/releases">See the releases</a>
+      <span class="small" id="version">The first version is being tested. There is no download yet.</span>
+    </div>
+    <p class="small">Free, for Windows 10 and 11.</p>
+  </div>
+  <img class="keys" src="keys.svg" alt="">
+
+  <section class="wrap" aria-labelledby="can">
+    <h2 id="can">At the piano, or just listening</h2>
+    <dl class="can">
+      <div><dt>Play live</dt><dd>Notes rise from the keys as you play. Record a take and hear it back.</dd></div>
+      <div><dt>Open music</dt><dd>MIDI and MusicXML files, and PDF sheet music with an extra download.</dd></div>
+      <div><dt>Practise</dt><dd>Slow down, repeat a passage, or let the music wait for the right notes in either hand.</dd></div>
+      <div><dt>Read along</dt><dd>Engraved notation follows the music, with chord names and Roman numerals if you like.</dd></div>
+      <div><dt>Shape the sound</dt><dd>Choose how freely a piece is played, which piano plays it and what room it stands in.</dd></div>
+      <div><dt>Watch</dt><dd>Four rendered piano rooms, or your own video behind the score.</dd></div>
+    </dl>
+    <!-- Before the first release: replace this box with <img src="playing.jpg" alt="..." width="1920" height="1080"> -->
+    <figure><div class="empty">Picture to add: Vision while a piece plays</div></figure>
+  </section>
+
+  <section class="wrap" aria-labelledby="install">
+    <h2 id="install">Install</h2>
+    <p>This is how it will work once the first version is out.</p>
+    <ol>
+      <li>Download the file that ends in Setup.exe and open it.</li>
+      <li>Windows may say “Windows protected your PC”, because Vision is free and has no paid signature. Choose <b>More info</b>, then <b>Run anyway</b>.</li>
+      <li>Vision starts, and is in the Start menu from then on. It needs no administrator.</li>
+    </ol>
+    <p>Later versions come to you: Vision says when one is ready, and you press <b>Update and restart</b>. Your takes, sheets and settings stay.</p>
+  </section>
+
+  <section class="wrap" aria-labelledby="needs">
+    <h2 id="needs">What you need</h2>
+    <table>
+      <tr><th scope="row">Windows</th><td>10 or 11, 64-bit</td></tr>
+      <tr><th scope="row">Processor</th><td>Intel or AMD from about 2013 or later, with AVX2</td></tr>
+      <tr><th scope="row">Graphics card</th><td>DirectX 12 with shader model 6.6. Ray tracing looks best and is not required.</td></tr>
+      <tr><th scope="row">Piano</th><td>Any digital piano with USB MIDI, or the computer keyboard</td></tr>
+    </table>
+    <p>Mac and Linux are not ready. They will be listed here once Vision has been played on them.</p>
+  </section>
+
+  <section class="wrap" aria-labelledby="yours">
+    <h2 id="yours">Your music stays yours</h2>
+    <p>No account, no ads and no analytics. Your music stays on your PC. Vision asks GitHub for the list of versions once a day at most, and you can turn that off.</p>
+    <p>Nothing in Vision was learned from recordings of pianists. Its expressive playing comes from rules about the score.</p>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <ul>
+      <li><a href="https://github.com/demarrid/Vision/blob/main/docs/guide.md">Player guide</a></li>
+      <li><a href="https://github.com/demarrid/Vision/issues/new/choose">Report a problem</a></li>
+      <li><a href="https://github.com/demarrid/Vision/blob/main/THIRD_PARTY_NOTICES.md">Credits and licences</a></li>
+      <li><a href="https://github.com/demarrid/Vision/blob/main/CHANGELOG.md">What is new</a></li>
+    </ul>
+    <p>Vision uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.</p>
+  </div>
+</footer>
+<script src="version.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+Vision: terms for players
+=========================
+
+Vision is free. You may install it on any number of computers, use it for anything,
+and keep everything you make with it. You may pass on the installer, unchanged and free of charge.
+
+Vision is made with Unreal Engine. You may not take Unreal Engine apart, take it out of Vision,
+or use it on its own. That needs Epic's own licence: https://www.unrealengine.com/eula
+
+Vision and everything in it, Unreal Engine included, come as they are, without a warranty of any
+kind. To the extent the law allows, neither the maker of Vision, nor Epic Games, nor anyone whose
+work is in it is liable for any damage that comes from using it.
+
+These terms are for the packaged game. Vision's own source code is under the MIT licence (LICENSE),
+and the sound program, PianoHost.exe with Felt.vst3, is under the GNU Affero General Public License
+version 3, with its source code at https://github.com/demarrid/Vision/tree/main/Instrument.
+THIRD_PARTY_NOTICES.md lists everything else. Where a licence there gives you more rights, you have them.
+
+Vision uses Unreal® Engine. Unreal® is a trademark or registered trademark of Epic Games, Inc.
+in the United States of America and elsewhere.
+Unreal® Engine, Copyright 1998 – 2027, Epic Games, Inc. All rights reserved.

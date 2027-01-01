@@ -40,7 +40,7 @@ FPerformanceMatch FPerformanceMatch::Analyse(const FString& Media, const FString
 		UE_LOG(LogTemp, Warning, TEXT("[Vision] Match failed (%d): %s"), Code, *Stderr);
 		Stderr.TrimStartAndEndInline();
 		Result.Error = Stderr.IsEmpty() || Stderr.Contains(TEXT("Traceback")) || Stderr.Len() > 110
-			? TEXT("The recording could not be lined up with the notes. Saved/Logs/Vision.log says why.") : Stderr;
+			? TEXT("The recording could not be lined up with the notes. Check that it is the same piece with the same repeats.") : Stderr;
 		return Result;
 	}
 	for (const FString& Row : Rows)

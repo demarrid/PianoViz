@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Player guide
+    url: https://github.com/demarrid/Vision/blob/main/docs/guide.md
+    about: How everything works
+  - name: Security problem
+    url: https://github.com/demarrid/Vision/security/advisories/new
+    about: Report it in private
