@@ -51,9 +51,9 @@ if ($bad) { $bad | ForEach-Object { Write-Warning $_ }; throw "Nothing was commi
 
 Push-Location $Into
 try {
+    git init -q -b main
     & $Python Tools/Release/check_links.py
     if ($LASTEXITCODE) { Write-Warning 'Some links lead to files that stay private. Fix them before you push.' }
-    git init -q -b main
     git add -A
     git -c core.safecrlf=false commit -q -m 'Vision'
     if ($LASTEXITCODE) { throw 'The commit failed' }
