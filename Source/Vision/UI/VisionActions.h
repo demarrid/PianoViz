@@ -28,7 +28,7 @@ enum class EAction : uint8
 /** What is true right now. An action names what must be true (Need) and what must not be (Forbid). */
 namespace EWhen
 {
-	enum : uint16
+	enum : uint32
 	{
 		Recording = 1 << 0,
 		Playback = 1 << 1,
@@ -48,7 +48,7 @@ namespace EWhen
 /** The panels an action still works in. With none open every action may act. */
 namespace EPanel
 {
-	enum : uint8
+	enum : uint32
 	{
 		None = 0,
 		Settings = 1 << 0,
@@ -77,8 +77,8 @@ struct FActionInfo
 	/** The heading it goes under on the Shortcuts page. */
 	const TCHAR* Group = TEXT("");
 	FChord Keys[2];
-	uint16 Need = 0, Forbid = 0;
-	uint8 Panels = EPanel::None;
+	uint32 Need = 0, Forbid = 0;
+	uint32 Panels = EPanel::None;
 	/** Listed and checked, but only acts in a build that has the feature (the harmony analysis). */
 	bool bReserved = false;
 };
@@ -95,7 +95,7 @@ FString Hint(const FString& Words, EAction Id);
 /** "Playback only, not while recording", for the Shortcuts page. */
 FString Where(const FActionInfo& Info);
 /** True when the action may act with this state and these panels open. */
-bool Allowed(const FActionInfo& Info, uint16 State, uint8 OpenPanels);
+bool Allowed(const FActionInfo& Info, uint32 State, uint32 OpenPanels);
 /** True when one of the action's keys was pressed this frame, with exactly its modifiers. */
 bool WasPressed(const FActionInfo& Info, const APlayerController& Player);
 

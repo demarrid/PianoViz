@@ -155,7 +155,7 @@ void URecitalSettings::Refresh()
 	for (int32 Index : {2,1,0,5,4,6,3,7,8})
 	{
 		const bool Here = Index==Page;
-		auto Tab = Button(Pages[Index], [this,Index](){ Page=Index; PendingDelete=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
+		auto Tab = Button(Pages[Index], [this,Index](){ Page=Index; PendingDelete=-1; Renaming=-1; bRestore=false; Refresh(); }, [this,Index](){return Page==Index;});
 		Tab->SetContent(SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(37)[Glyph(Icons[Index],15,Here ? Brass : Mist)]]
 			+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(Pages[Index],13,Here ? Brass : Ivory,Here)]);

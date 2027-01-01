@@ -44,9 +44,9 @@ void UMainMenuWidget::RememberLook(const FString& What)
 	}
 }
 
-uint8 UMainMenuWidget::OpenPanels() const
+uint32 UMainMenuWidget::OpenPanels() const
 {
-	uint8 Open = Vision::EPanel::None;
+	uint32 Open = Vision::EPanel::None;
 	if (IsOpen(Preferences)) Open |= Vision::EPanel::Settings;
 	if (IsOpen(Sections)) Open |= Vision::EPanel::Sheets;
 	if (IsOpen(Interpretation)) Open |= Vision::EPanel::Interpretation;
@@ -54,10 +54,10 @@ uint8 UMainMenuWidget::OpenPanels() const
 	return Open;
 }
 
-uint16 UMainMenuWidget::ActionState(const UNoteManagerSubsystem& NM) const
+uint32 UMainMenuWidget::ActionState(const UNoteManagerSubsystem& NM) const
 {
 	using namespace Vision;
-	uint16 State = 0;
+	uint32 State = 0;
 	if (NM.IsRecording()) State |= EWhen::Recording;
 	if (NM.GetMode() == EVisionMode::Playback) State |= EWhen::Playback;
 	if (NM.bCinema) State |= EWhen::Cinema;
@@ -79,8 +79,8 @@ APianoManager* UMainMenuWidget::GetStage()
 void UMainMenuWidget::PollActions(UNoteManagerSubsystem& NM, const APlayerController& Player)
 {
 	// The state is read once, so an action cannot hand its key on to another that it just made possible.
-	const uint16 State = ActionState(NM);
-	const uint8 Panels = OpenPanels();
+	const uint32 State = ActionState(NM);
+	const uint32 Panels = OpenPanels();
 	for (const Vision::FActionInfo& Info : Vision::Actions())
 		if (Vision::Allowed(Info, State, Panels) && Vision::WasPressed(Info, Player))
 			RunAction(Info.Id);
