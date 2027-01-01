@@ -22,6 +22,18 @@ FString VisionClock(double Seconds)
 }
 }
 
+void UMainMenuWidget::ApplyPreset(const FPianoPreferences& Settings, const FString& Name)
+{
+	auto* NM = GetNoteManager();
+	if (!NM) return;
+	RememberLook(TEXT("preset ") + Name);
+	NM->Look = Settings;
+	NM->ApplyPreferences();
+	AppliedPreset = Settings;
+	AppliedPresetName = Name;
+	Toast(FString::Printf(TEXT("Preset %s applied"), *Name), EVisionToast::Success, Vision::Hint(TEXT("Undo"), EAction::UndoLook), TEXT("Preset"));
+}
+
 void UMainMenuWidget::RememberLook(const FString& What)
 {
 	if (auto* NM = GetNoteManager())
@@ -165,11 +177,7 @@ void UMainMenuWidget::RunAction(EAction Action)
 	case EAction::Preset4: case EAction::Preset5: case EAction::Preset6:
 	{
 		const int32 Index = int32(Action) - int32(EAction::Preset1);
-		const FString Name = FPianoPreferences::FactoryName(Index);
-		RememberLook(TEXT("preset ") + Name);
-		NM->Look = FPianoPreferences::Factory(Index);
-		NM->ApplyPreferences();
-		Toast(FString::Printf(TEXT("Preset %s applied"), *Name), EVisionToast::Success, Vision::Hint(TEXT("Undo"), EAction::UndoLook), TEXT("Preset"));
+		ApplyPreset(FPianoPreferences::Factory(Index), FPianoPreferences::FactoryName(Index));
 		break;
 	}
 	case EAction::UndoLook:

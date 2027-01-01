@@ -26,6 +26,9 @@ private:
 	UPROPERTY(Transient) TArray<FSlateBrush> Previews;
 	FString Draft;
 	int32 PendingDelete = -1;
+	/** The preset whose name is being edited, and the name as typed. */
+	int32 Renaming = -1;
+	FString NewName;
 	bool bRestore = false;
 	/** The page last built, so that only a new one moves in. */
 	int32 ShownPage = -1;

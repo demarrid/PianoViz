@@ -131,6 +131,11 @@ public:
 	void Toast(const FString& Message, EVisionToast Kind = EVisionToast::Info, const FString& Hint = FString(), FName Topic = NAME_None);
 	/** Keep the look as it is now, so that Ctrl+Z can bring it back for a short while. */
 	void RememberLook(const FString& What);
+	/** Apply a preset the same way from a key, a card or a row: remember the look before it, say so, and offer Undo. */
+	void ApplyPreset(const FPianoPreferences& Settings, const FString& Name);
+	/** The preset applied last, for "Undo changes" on the Presets page. */
+	FPianoPreferences AppliedPreset;
+	FString AppliedPresetName;
 
 protected:
 	// -----------------------------------------------------------------------
