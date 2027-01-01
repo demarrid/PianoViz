@@ -307,7 +307,7 @@ TSharedRef<SWidget> URecitalInterpretation::Controls()
 		+SHorizontalBox::Slot().FillWidth(1)[SNew(SBox)]
 		+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Undo changes"), [I]() { I->ResetAll(); })]];
 	// How the instrument itself sounds has a panel of its own.
-	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Button(TEXT("Piano, room and recording: the Sound panel   /   V"), [this]() { if (Menu.IsValid()) Menu->ShowSound(true); })];
+	Body->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Button(Vision::Hint(TEXT("Piano, room and recording: the Sound panel"), Vision::EAction::Sound), [this]() { if (Menu.IsValid()) Menu->ShowSound(true); })];
 	for (int32 g = 0; g < int32(Music::EGroup::Instrument); ++g)
 	{
 		const FString Name = UTF8_TO_TCHAR(Music::GroupNames[g]);
@@ -406,7 +406,7 @@ TSharedRef<SWidget> URecitalInterpretation::Take(const FStudiedRecording& R)
 			+SVerticalBox::Slot().AutoHeight().Padding(0, bDoubt ? 6 : 0, 0, 0)[Doubt]
 			+SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[!R.Profile ? StaticCastSharedRef<SWidget>(TextLabel(TEXT("Matched, but not studied yet."), 11, Mist)) :
 				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(R.bHere ? TEXT("Share in the performance") : TEXT("Borrow the manner"), 12, Mist)]
+				+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[TextLabel(R.bHere ? TEXT("How much of this recording to use") : TEXT("Borrow this pianist's style"), 12, Mist)]
 				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Track(0, 1, Weight, [I, Id](float V) { I->UseRecording(Id, V < .02f ? 0 : V); }, 190)]
 				+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(56).HAlign(HAlign_Right)
 					[SNew(STextBlock).Font(Recital::UI(12, true)).ColorAndOpacity(Brass).Text_Lambda([I, Id, Weight]()
@@ -621,7 +621,7 @@ TSharedRef<SWidget> URecitalInterpretation::Foot()
 		if (!NM->HasInterpreter()) return Say(TEXT("Only expression and freedom apply to other instruments."));
 		return Say(I->Book.bLockSeed ? FString::Printf(TEXT("Take %d, the same each time"), I->Book.Seed) : FString::Printf(TEXT("Take %d"), I->Book.Seed));
 	})];
-	if (!NM->UsesML() && NM->HasPerformance()) Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("Straight is playing. Use ML"), [this, NM]() { NM->SetMLPlayback(true); Refresh(); }, {}, true)];
+	if (!NM->UsesML() && NM->HasPerformance()) Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[Button(TEXT("As written is playing. Switch to Expressive"), [this, NM]() { NM->SetMLPlayback(true); Refresh(); }, {}, true)];
 	else
 	{
 		Row->AddSlot().AutoWidth().Padding(0, 0, 4, 0)[Button(TEXT("Another take"), [NM, I]()
@@ -653,7 +653,7 @@ void URecitalInterpretation::Refresh()
 	for (int32 Side : {0, 1})
 	{
 		auto Key = Button(Side ? TEXT("B") : TEXT("A"), [this, &I, Side]() { if (int32(I.Book.bOnB) != Side) { I.SwapSides(); Refresh(); } }, [&I, Side]() { return int32(I.Book.bOnB) == Side; });
-		Key->SetToolTipText(Say(TEXT("Compare two settings at the same place in the music   /   C\nThe other side starts as a copy")));
+		Key->SetToolTipText(Say(Vision::Hint(TEXT("Compare two settings at the same place in the music"), Vision::EAction::SwapSides) + TEXT("\nThe other side starts as a copy")));
 		Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, Side ? 14 : 3, 0)[Key];
 	}
 	Head->AddSlot().AutoWidth().VAlign(VAlign_Center)[Button(TEXT("  Done  "), [this]() { if (Menu.IsValid()) Menu->ShowInterpretation(false); }, {}, true)];

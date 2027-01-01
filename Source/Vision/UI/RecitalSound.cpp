@@ -111,9 +111,9 @@ TSharedRef<SWidget> URecitalSound::Sides()
 		Chip->SetToolTipText(Say(Tip));
 		Row->AddSlot().AutoWidth().Padding(0, 0, 5, 0)[Chip];
 	};
-	Add(TEXT("This sound"), 0, TEXT("What you chose here   /   Q goes round"));
-	Add(TEXT("Neutral"), 1, TEXT("The untouched piano, as loud as your sound   /   Q goes round"));
-	if (!Menu->Original().IsEmpty()) Add(TEXT("The recording"), 2, TEXT("The original recording at the same place in the music   /   Q goes round"));
+	Add(TEXT("This sound"), 0, *Vision::Hint(TEXT("What you chose here. Next"), Vision::EAction::CompareSound));
+	Add(TEXT("Neutral"), 1, *Vision::Hint(TEXT("The untouched piano, as loud as your sound. Next"), Vision::EAction::CompareSound));
+	if (!Menu->Original().IsEmpty()) Add(TEXT("The recording"), 2, *Vision::Hint(TEXT("The original recording at the same place in the music. Next"), Vision::EAction::CompareSound));
 	Row->AddSlot().FillWidth(1).VAlign(VAlign_Center).HAlign(HAlign_Right)[SNew(STextBlock).Font(Recital::UI(11)).ColorAndOpacity(Mist)
 		.Text_Lambda([S]() { return Say(S->IsWeighing() ? TEXT("Matching the loudness\u2026") : TEXT("Equal loudness")); })];
 	return Row;
