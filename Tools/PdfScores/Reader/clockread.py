@@ -612,8 +612,10 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     habit = C.pop('theory', True)
     found, spare = [], []
     import cv2
+    from heights import restore_screened
     for p, png in zip(pages, pngs):
         gray = lru_cache(1)(lambda png=png: cv2.imread(str(png), 0))
+        restore_screened(p, gray)
         cancelled(p, gray)
         crosses(p, gray)
     for p, tokens, _ in data:
