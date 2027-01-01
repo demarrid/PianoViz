@@ -62,8 +62,8 @@ bool FVisionLibrarySaveTest::RunTest(const FString&)
 	TestEqual(TEXT("Whole range keeps title"), Draft.Title, FString(TEXT("  Named whole score  ")));
 	TestEqual(TEXT("Whole range clears cuts"), Draft.StartAt, 0.f);
 	int32 Index = INDEX_NONE;
-	FString Error;
-	if (TestTrue(TEXT("Prepare named whole score"), FScoreSection::PrepareSave(Draft, INDEX_NONE, 8, Saved, Next, Index, Error)))
+	FString SaveProblem;
+	if (TestTrue(TEXT("Prepare named whole score"), FScoreSection::PrepareSave(Draft, INDEX_NONE, 8, Saved, Next, Index, SaveProblem)))
 	{
 		TestEqual(TEXT("One entry"), Next.Num(), 1);
 		TestEqual(TEXT("Saved custom title"), Next[Index].Title, FString(TEXT("Named whole score")));
@@ -76,12 +76,12 @@ bool FVisionLibrarySaveTest::RunTest(const FString&)
 	{
 		TestEqual(TEXT("Title survives reopening"), Saved[0].Title, FString(TEXT("Named whole score")));
 		TestEqual(TEXT("Folder survives reopening"), Saved[0].Folder, FString(TEXT("Piano")));
-		TestTrue(TEXT("Repeated save is idempotent"), FScoreSection::PrepareSave(Draft, INDEX_NONE, 8, Saved, Next, Index, Error));
+		TestTrue(TEXT("Repeated save is idempotent"), FScoreSection::PrepareSave(Draft, INDEX_NONE, 8, Saved, Next, Index, SaveProblem));
 		TestEqual(TEXT("No duplicate entries"), Next.Num(), 1);
 		Draft.FirstPage = 2; Draft.LastPage = 4; Draft.StartAt = .2f; Draft.EndAt = .8f;
-		TestFalse(TEXT("Do not overwrite other named score with a different range"), FScoreSection::PrepareSave(Draft, INDEX_NONE, 8, Saved, Next, Index, Error));
+		TestFalse(TEXT("Do not overwrite other named score with a different range"), FScoreSection::PrepareSave(Draft, INDEX_NONE, 8, Saved, Next, Index, SaveProblem));
 		Draft.Title = TEXT("Named span");
-		if (TestTrue(TEXT("Prepare selected span"), FScoreSection::PrepareSave(Draft, INDEX_NONE, 8, Saved, Next, Index, Error)))
+		if (TestTrue(TEXT("Prepare selected span"), FScoreSection::PrepareSave(Draft, INDEX_NONE, 8, Saved, Next, Index, SaveProblem)))
 		{
 			TestTrue(TEXT("Persist selected span"), FScoreSection::SaveLibrary(Next, Folders, Library));
 			FScoreSection::LoadScoreLibrary(Saved, Folders, Library);
@@ -93,9 +93,9 @@ bool FVisionLibrarySaveTest::RunTest(const FString&)
 			TestEqual(TEXT("Last page"), Saved[1].LastPage, 4);
 			TestTrue(TEXT("Trim preserved"), FMath::IsNearlyEqual(Saved[1].EndAt, .8f));
 			Draft.LastPage = 9;
-			TestFalse(TEXT("Reject out-of-bounds range"), FScoreSection::PrepareSave(Draft, 1, 8, Saved, Next, Index, Error));
+			TestFalse(TEXT("Reject out-of-bounds range"), FScoreSection::PrepareSave(Draft, 1, 8, Saved, Next, Index, SaveProblem));
 			Draft.Source = Base + TEXT("-missing.pdf");
-			TestFalse(TEXT("Reject missing source"), FScoreSection::PrepareSave(Draft, 1, 8, Saved, Next, Index, Error));
+			TestFalse(TEXT("Reject missing source"), FScoreSection::PrepareSave(Draft, 1, 8, Saved, Next, Index, SaveProblem));
 			// A file cannot be the parent directory of a library; saving must fail without modifying the source or actual library.
 			TestFalse(TEXT("Report write failure"), FScoreSection::SaveLibrary(Saved, Folders, Source / TEXT("cannot-write.json")));
 			TArray<FScoreSection> Reload;
