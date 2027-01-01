@@ -271,9 +271,8 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 		}
 	}
 #endif
-	// The reader card covers everything else until it is answered.
+	// The reader card covers everything else until it is answered. Only its own keys act.
 	const bool bAsking = ReaderCard->IsAsking() || bImporting;
-	const auto Pressed = [Player, bAsking](const FKey& Key) { return !bAsking && Player->WasInputKeyJustPressed(Key); };
 	if (bAsking)
 	{
 		LastMotion = FPlatformTime::Seconds();
@@ -284,9 +283,6 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 		else if (Player->WasInputKeyJustPressed(EKeys::Enter)) ReaderCard->Confirm();
 		else if (Player->WasInputKeyJustPressed(EKeys::Escape)) ReaderCard->Close();
 	}
-	const bool Ctrl = Player->IsInputKeyDown(EKeys::LeftControl) || Player->IsInputKeyDown(EKeys::RightControl);
-	if (Pressed(EKeys::F1)) OnShortcutsClicked();
-	if (Pressed(EKeys::F5)) OnPresetsClicked();
 	if (IsOpen(Interpretation) && !IsOpen(Preferences) && !IsOpen(Sections))
 	{
 		Interpretation->Update();
@@ -301,47 +297,7 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 		if (bWasTyping && !NM.bTyping) FSlateApplication::Get().SetAllUserFocusToGameViewport();
 		bWasTyping = NM.bTyping;
 	}
-	if (!NM.bTyping && !IsOpen(Sections))
-	{
-		if (Pressed(EKeys::I) && !NM.IsRecording()) OnInterpretationClicked();
-		if (Pressed(EKeys::V) && !Ctrl) OnSoundClicked();
-		if (Pressed(EKeys::Q)) CompareSound();
-		if (Pressed(EKeys::C) && !NM.IsRecording() && NM.HasPerformance())
-		{
-			NM.Interpreter.SwapSides();
-			if (IsOpen(Interpretation)) Interpretation->Refresh();
-		}
-		if (NM.Interpreter.bMap && NM.HasPerformance() && !NM.IsRecording() && (Pressed(EKeys::PageUp) || Pressed(EKeys::PageDown)))
-		{
-			// Back goes to the beginning of this piece first.
-			const auto& Mind = NM.Interpreter;
-			const int32 At = NM.GetSourceBar(), Piece = FMath::Max(0, Mind.Map.PieceAt(At));
-			const int32 To = Pressed(EKeys::PageDown) ? Piece + 1 : At > FMath::Max(Mind.Map.Pieces[Piece].Bar, Mind.FirstBar) ? Piece : Piece - 1;
-			if (Mind.Pieces().Contains(To)) NM.SeekSourceBar(FMath::Max(Mind.FirstBar, Mind.Map.Pieces[To].Bar));
-		}
-		if (Ctrl && Pressed(EKeys::S) && !bImporting) OnSaveClicked();
-		if (!IsOpen(Preferences))
-		{
-			if (!bImporting && !NM.IsRecording() && (Pressed(EKeys::F2) || (Ctrl && Pressed(EKeys::O)))) OnImportScoreClicked();
-			if (!bImporting && !NM.IsRecording() && Pressed(EKeys::F3)) OnSectionsClicked();
-			if (!bImporting && Pressed(EKeys::F4) && !Player->IsInputKeyDown(EKeys::LeftAlt) && !Player->IsInputKeyDown(EKeys::RightAlt))
-			{
-				if (NM.IsRecording()) OnStopRecordClicked();
-				else if (!NM.bMatching) OnStartRecordClicked();
-			}
-			if (Pressed(EKeys::BackSpace) && !NM.IsRecording()) OnLiveModeClicked();
-		}
-	}
-	if (Pressed(EKeys::F8)) ToggleSettings();
-	if (Pressed(EKeys::F9)) ToggleCinema();
-	if (Pressed(EKeys::Escape))
-	{
-		if (IsOpen(Sections)) ShowSections(false);
-		else if (IsOpen(Preferences)) ToggleSettings();
-		else if (IsOpen(Interpretation)) ShowInterpretation(false);
-		else if (IsOpen(SoundPanel)) ShowSound(false);
-		else if (NM.bCinema) ToggleCinema();
-	}
+	if (!bAsking) PollActions(NM, *Player);
 	BtnCinema->SetIsEnabled(!NM.IsRecording());
 	const double Now = FPlatformTime::Seconds();
 	const FVector2D Mouse = Geometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());

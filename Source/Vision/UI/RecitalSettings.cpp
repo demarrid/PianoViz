@@ -11,6 +11,7 @@
 #include "UI/MainMenuWidget.h"
 #include "UI/RecitalStyle.h"
 #include "UI/RecitalWidgets.h"
+#include "UI/VisionActions.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
@@ -435,37 +436,38 @@ void URecitalSettings::Refresh()
 	}
 	else
 	{
-		auto Group = [&](const TCHAR* Title,std::initializer_list<TPair<const TCHAR*,const TCHAR*>> Items)
+		// Written from the same table that reads the keys, so it cannot fall behind.
+		TArray<const TCHAR*> Groups;
+		for (const Vision::FActionInfo& Info : Vision::Actions()) if (!Groups.Contains(Info.Group)) Groups.Add(Info.Group);
+		for (const TCHAR* Group : Groups)
 		{
-			Body->AddSlot().AutoHeight().Padding(0,12,0,12)[Label(Title,20,Brass)];
-			TSharedPtr<SHorizontalBox> Pair;
-			int I=0;
-			for (auto Item : Items)
+			Body->AddSlot().AutoHeight().Padding(0,14,0,8)[Label(Group,20,Brass)];
+			for (const Vision::FActionInfo& Info : Vision::Actions())
 			{
-				if (I++%2==0)
-				{
-					Pair=SNew(SHorizontalBox);
-					Body->AddSlot().AutoHeight().Padding(0,0,0,9)[Pair.ToSharedRef()];
-				}
-				Pair->AddSlot().FillWidth(1)[SNew(SHorizontalBox)
-					+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(121)[TextLabel(Item.Key,12,Jade,true)]]
-					+SHorizontalBox::Slot().FillWidth(1)[TextLabel(Item.Value,12)]];
+				if (FCString::Strcmp(Info.Group, Group) != 0) continue;
+				Body->AddSlot().AutoHeight().Padding(0,0,0,8)[SNew(SHorizontalBox)
+					+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(190)[TextLabel(Vision::KeyText(Info.Id),13,Jade,true)]]
+					+SHorizontalBox::Slot().FillWidth(1)[TextLabel(Info.Name,13)]
+					+SHorizontalBox::Slot().AutoWidth().Padding(12,0,0,0)[SNew(SBox).WidthOverride(300)
+						[SNew(STextBlock).Font(Recital::UI(12)).ColorAndOpacity(Mist).AutoWrapText(true).Text(FText::FromString(Vision::Where(Info)))]]];
 			}
 			Body->AddSlot().AutoHeight().Padding(0,5)[Rule()];
-		};
-		Group(TEXT("Playback"),{{TEXT("Space"),TEXT("Play / pause")},{TEXT("Home"),TEXT("Beginning")},
-			{TEXT("Left / Right"),TEXT("Seek 5 seconds")},{TEXT("Up / Down"),TEXT("Change tempo")},
-			{TEXT("[   /   ]"),TEXT("Mark loop A / B")},{TEXT("R   /   \\"),TEXT("Repeat / clear loop")},
-			{TEXT("B"),TEXT("Straight / ML")},{TEXT("Backspace"),TEXT("Return to live")}});
-		Group(TEXT("Library & studio"),{{TEXT("F1"),TEXT("Shortcuts")},{TEXT("F2   /   Ctrl + O"),TEXT("Open file")},
-			{TEXT("F3"),TEXT("Sheets")},{TEXT("F4"),TEXT("Record / finish")},
-			{TEXT("Ctrl + S"),TEXT("Save MIDI & settings")},{TEXT("F5   /   1 to 6"),TEXT("Presets / apply")},
-			{TEXT("F6   /   F7"),TEXT("Lighting / sky")},{TEXT("F8   /   F9"),TEXT("Settings / cinema")},
-			{TEXT("P"),TEXT("Wait for notes")},{TEXT("Esc"),TEXT("Close panel / cinema")},
-			{TEXT("I   /   C"),TEXT("Interpretation / compare")},{TEXT("PgUp   /   PgDn"),TEXT("Previous / next piece")},
-			{TEXT("V   /   Q"),TEXT("Sound / compare with Neutral")},
-			{TEXT("N   /   M"),TEXT("Sheet or line / note display")},{TEXT("Z   /   X"),TEXT("Octave down / up")}});
-		Group(TEXT("Computer piano"),{{TEXT("A S D F G H J K L"),TEXT("White keys")},{TEXT("W E T Y U O"),TEXT("Black keys")}});
+		}
+		Body->AddSlot().AutoHeight().Padding(0,14,0,8)[Label(TEXT("Computer piano"),20,Brass)];
+		FString White, Black;
+		for (const Vision::FPianoKey& Piano : Vision::ComputerPianoKeys())
+		{
+			static const bool bBlack[12] = {false,true,false,true,false,false,true,false,true,false,true,false};
+			FString& KeysRow = bBlack[Piano.Offset % 12] ? Black : White;
+			KeysRow += (KeysRow.IsEmpty() ? TEXT("") : TEXT(" ")) + Piano.Key.GetDisplayName().ToString();
+		}
+		Body->AddSlot().AutoHeight().Padding(0,0,0,8)[SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(190)[TextLabel(White,13,Jade,true)]]
+			+SHorizontalBox::Slot().FillWidth(1)[TextLabel(TEXT("White keys, from C"),13)]];
+		Body->AddSlot().AutoHeight().Padding(0,0,0,8)[SNew(SHorizontalBox)
+			+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).WidthOverride(190)[TextLabel(Black,13,Jade,true)]]
+			+SHorizontalBox::Slot().FillWidth(1)[TextLabel(TEXT("Black keys"),13)]];
+		Hint(TEXT("The computer piano plays while \"Play with computer keys\" is on and no panel is open. Letters held with Ctrl, Alt or Shift are commands, not notes."));
 	}
 
 	Frame->SetContent(SNew(SBorder).BorderImage(&Scrim).Padding(28.f)
