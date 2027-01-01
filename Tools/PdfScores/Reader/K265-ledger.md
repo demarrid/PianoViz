@@ -165,4 +165,4 @@ with F#5). Porro 39 (F5 read G5), 53 (D#4 and E4 a step off), 77, 143, 170, 207,
 216 (the 8 under the bass is not read), 266 (D#4 read C#4). Siloti 50 and 51 (one tie missing in each). Checked and right: Porro 28, 29, 32, 43 to 46, 48, 89, 90, 94,
 130 and 199, Muzyka 278 and Siloti 39.
 
-Page geometry is stored in a new folder, `pages25`, so the first run after this measures every page again.
+Page geometry is stored in a new folder, `pages26`, so the first run after this measures every page again.

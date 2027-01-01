@@ -120,3 +120,96 @@ def refine(ink, page):
     level(keep, page)
     page.heads = keep
     return page
+
+
+def screened_candidates(page):
+    """Find confident recognized solid heads absent from geometry, but sharing
+    the measured endpoint of an already accepted stem.
+
+    This cheap screen does not read the image. The later ledger and line
+    checks decide whether the rejected symbol can really be a chord head.
+    """
+    if not page.systems:
+        return
+    from collections import defaultdict
+    existing = {tuple(h.box) for h in [*page.heads, *getattr(page, 'reserve', [])]}
+    sp = float(np.median([s.space for sy in page.systems for s in sy.staves]))
+    columns = defaultdict(list)
+    for h in page.heads:
+        if not h.grace and h.line and h.conf >= .75 and h.kind in ('quarter','eighth','16th','32nd','64th','128th'):
+            columns[round(h.x/sp)].append(h)
+    for d in page.dets:
+        if (d['conf'] < .75 or d['cls'] not in ('note_quarter','note_eighth','note_16th','note_32nd','note_64th','note_128th')
+                or tuple(d['xyxy']) in existing or d.get('twin')
+                or d.get('attrs', {}).get('grace', '<na>') != '<na>'):
+            continue
+        l,t,r,b = d['xyxy']
+        x,y = (l+r)/2, (t+b)/2
+        for a in (h for k in range(round(x/sp)-1,round(x/sp)+2) for h in columns[k]):
+            s = page.systems[a.system].staves[a.staff]
+            unit = s.at(x)[1]
+            line = a.line
+            if (a.kind != d['cls'][5:] or abs(x-a.x) > .28*unit
+                    or not 1.5*unit <= abs(y-a.y) <= 4.5*unit
+                    or not .32*unit <= (line.x-x)*line.way <= .92*unit
+                    or (y-a.y)*line.way <= 0
+                    or abs(y-(line.low if line.way > 0 else line.top)) > .65*unit
+                    or abs(s.pos(x,y)) < 7):
+                continue
+            yield d,a
+            break
+
+
+def restore_screened(page, gray):
+    """Two long beam strokes can look like a foreign staff in dense passages.
+
+    Re-admit a confidently detected ledger head only when the ink supports its
+    height, two (not a full set of) long rules were responsible for screening,
+    it shares an actual stem with a known head, and no nearby staff owns it.
+    Neither missing pitches nor noteheads are inferred from music context.
+    """
+    found = list(screened_candidates(page))
+    if not found:
+        return 0
+    from layout import Ink
+    from pitch import heads
+    import cv2
+    im = gray()
+    if im is None:
+        return 0
+    zoom = getattr(page,'zoom',1) or 1
+    if zoom != 1:
+        im = cv2.resize(im,None,fx=zoom,fy=zoom,interpolation=cv2.INTER_CUBIC)
+    ink = Ink(im)
+    others = {}
+    recovered = []
+    for d,a in found:
+        hs = heads(ink,page.systems,[d],floor=.75)
+        if not hs:
+            continue
+        h = hs[0]
+        if ((h.system,h.staff,h.bar) != (a.system,a.staff,a.bar) or h.grace or h.ledger < .95
+                or abs(h.off) > .3 or not 7 <= abs(h.pos) <= 14):
+            continue
+        st = page.systems[h.system].staves[h.staff]
+        sp = st.at(h.x)[1]
+        if any(s is not st and abs(s.pos(h.x,h.y)) < 7 for sy in page.systems for s in sy.staves+sy.ossia):
+            continue
+        key = h.system,h.staff
+        if key not in others:
+            others[key] = foreign(ink,st)
+        if sum(0 < k*np.sign(h.pos) <= abs(h.pos)+2 for k in others[key]) != 2:
+            continue
+        w,q = max(1.,.24*h.w),max(1.,.2*h.h)
+        core = ink.m[max(0,int(h.y-q)):int(h.y+q)+1,max(0,int(h.x-w)):int(h.x+w)+1]
+        if not core.size or core.mean() < .85:
+            continue
+        if any(abs(o.x-h.x)<.45*sp and abs(o.y-h.y)<.42*sp for o in page.heads+recovered):
+            continue
+        h.line = a.line
+        h.core = float(core.mean())
+        h.stem = 'up' if a.line.way>0 else 'down'
+        h.line.heads += 1
+        recovered.append(h)
+    page.heads = sorted(page.heads+recovered,key=lambda h:(h.system,h.bar,h.x))
+    return len(recovered)

@@ -51,6 +51,31 @@ class Groups(unittest.TestCase):
         notes[0].x -= SP
         self.assertIsNone(groups.nested(notes,SP,2))
 
+    def test_opposed_middle_needs_both_staves_and_overlapping_voices(self):
+        notes = []
+        for staff in (0,1):
+            line = [ev(40*k, value, staff=staff, stem=-1 if k==4 else 1,
+                       group=(staff*2+(k>=5),) if k in (0,1,2,5,6,7) else ())
+                    for k,value in enumerate((.25,.25,.25,1,.5,.125,.125,.125,.25))]
+            line[4].heads.extend(ev(160,.5,48,staff=staff).heads)
+            line[-1].heads.clear()
+            for e in line[:3]+line[5:8]:
+                e.tuplet = {'3/2':.9,'none':.1}
+            notes.extend(line)
+        placements = groups.opposed_middle(notes, SP, 2)
+        self.assertIsNotNone(placements)
+        for staff in (0,1):
+            self.assertEqual([(tick,ratio) for e,tick,ratio in placements if e.staff == staff],
+                             [(k*Q//6,'3/2') for k in range(3)] +
+                             [(Q//2,'none'), (Q,'none')] +
+                             [(3*Q//2+k*Q//12,'3/2') for k in range(3)] + [(7*Q//4,'none')])
+        notes[13].stem = 1
+        self.assertIsNone(groups.opposed_middle(notes,SP,2))
+        notes[13].stem = -1
+        notes[0].beams = frozenset()
+        self.assertIsNone(groups.opposed_middle(notes,SP,2))
+        self.assertIsNone(groups.opposed_middle(notes,SP,3))
+
     def test_octave_uses_heads_not_stem(self):
         line = [[ev(x,.5)] for x in (50,80,110,140)]
         for g in line:
