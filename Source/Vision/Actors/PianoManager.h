@@ -231,6 +231,9 @@ private:
 public:
 	bool IsSkyView() const { return bSkyView; }
 	int32 LightingMode() const { return RenderMode; }
+	/** The next of Lumen, ReSTIR, SSGI and SSAO. */
+	void CycleLighting() { ChangeLighting((RenderMode + 1) % NumModes); }
+	static const TCHAR* LightingName(int32 Mode);
 	void ToggleSky();
 	void ChangeLighting(int32 Mode);
 private:
@@ -248,7 +251,6 @@ private:
 	void BuildTempoGrid();
 	void UpdateTempoGrid();
 	void SyncRollView();
-	void PollTransportKeys(class APlayerController* PC);
 
 	// Computer-keyboard testing input
 	void PollKeyboardInput();

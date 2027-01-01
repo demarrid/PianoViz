@@ -6,6 +6,7 @@
 #include "Components/ComboBoxString.h"
 #include "Components/Slider.h"
 #include "Parsing/ScoreSection.h"
+#include "UI/VisionActions.h"
 #include "VisionTypes.h"
 #include "MainMenuWidget.generated.h"
 
@@ -116,6 +117,8 @@ public:
 	bool HasFilm() const { return !Film.Path.IsEmpty(); }
 	virtual void NativeTick(const FGeometry& MyGeometry, float DeltaTime) override;
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	/** Do what a key of the table of actions does. Buttons that stand for an action call it too, so both give the same feedback. */
+	void RunAction(Vision::EAction Action);
 
 protected:
 	// -----------------------------------------------------------------------
@@ -288,6 +291,12 @@ private:
 	void StartClip(FMediaClip& Clip, const FString& File);
 	FString MediaName() const;
 	void UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& Geometry);
+	/** Reads every key through the table of actions, so one rule decides whether a key is live. */
+	void PollActions(UNoteManagerSubsystem& NM, const APlayerController& Player);
+	uint16 ActionState(const UNoteManagerSubsystem& NM) const;
+	uint8 OpenPanels() const;
+	class APianoManager* GetStage();
+	TWeakObjectPtr<class APianoManager> Stage;
 
 	UPROPERTY(Transient) TObjectPtr<UWidget> Header;
 	UPROPERTY(Transient) TObjectPtr<UWidget> Transport;

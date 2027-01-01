@@ -136,19 +136,19 @@ void UMainMenuWidget::BuildUI()
 	TxtMode = Label(TEXT("LIVE"), 10, Recital::Jade);
 	TxtMode->SetMinDesiredWidth(99.f);
 	AddBtn(TxtMode, 25.f);
-	auto Action = [&](const TCHAR* Glyph, const TCHAR* Tip, float Gap = 6.f, UTextBlock** Out = nullptr)
+	auto Action = [&](const TCHAR* Glyph, const FString& Tip, float Gap = 6.f, UTextBlock** Out = nullptr)
 	{
 		auto* Btn = MakeButton(Glyph,Out);
 		Btn->SetToolTipText(FText::FromString(Tip));
 		AddBtn(Btn,Gap);
 		return Btn;
 	};
-	BtnLiveMode = Action(TEXT("\uE80F"),TEXT("Return to live piano   /   Backspace"));
-	BtnStartRecord = Action(TEXT("\uE7C8"),TEXT("Record a take   /   F4"));
-	BtnStopRecord = Action(TEXT("\uE71A"),TEXT("Finish recording   /   F4"));
-	BtnImportScore = Action(TEXT("\uE8B7"),TEXT("Open a PDF, MIDI or MusicXML file   /   F2"));
-	BtnSections = Action(TEXT("\uE8F1"),TEXT("Sheets and saved passages   /   F3"));
-	BtnSave = Action(TEXT("\uE74E"),TEXT("Save the current performance as MIDI and save settings   /   Ctrl+S"),23.f);
+	BtnLiveMode = Action(TEXT("\uE80F"),Vision::Hint(Vision::EAction::Live));
+	BtnStartRecord = Action(TEXT("\uE7C8"),Vision::Hint(TEXT("Record a take"), Vision::EAction::Record));
+	BtnStopRecord = Action(TEXT("\uE71A"),Vision::Hint(TEXT("Finish recording"), Vision::EAction::Record));
+	BtnImportScore = Action(TEXT("\uE8B7"),Vision::Hint(TEXT("Open a PDF, MIDI or MusicXML file"), Vision::EAction::Open));
+	BtnSections = Action(TEXT("\uE8F1"),Vision::Hint(Vision::EAction::Sheets));
+	BtnSave = Action(TEXT("\uE74E"),Vision::Hint(Vision::EAction::Save),23.f);
 	auto* Modes = WidgetTree->ConstructWidget<UBorder>();
 	Modes->SetBrush(FSlateRoundedBoxBrush(Recital::Panel, FVector4(2,19,2,19)));
 	Modes->SetPadding(FMargin(3.f));
@@ -156,24 +156,24 @@ void UMainMenuWidget::BuildUI()
 	Modes->AddChild(Choices);
 	BtnStraight = MakeButton(TEXT("Straight"));
 	BtnML = MakeButton(TEXT("ML"));
-	BtnStraight->SetToolTipText(FText::FromString(TEXT("Play original MIDI timing and touch, or the written rhythm, through Felt (B)")));
-	BtnML->SetToolTipText(FText::FromString(TEXT("Play and show an interpretation learned from pianists (B). Press I to shape it")));
+	BtnStraight->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Play original MIDI timing and touch, or the written rhythm, through Felt"), Vision::EAction::Style)));
+	BtnML->SetToolTipText(FText::FromString(Vision::Hint(TEXT("Play and show an interpretation learned from pianists"), Vision::EAction::Style)));
 	Choices->AddChildToHorizontalBox(BtnStraight);
 	Choices->AddChildToHorizontalBox(BtnML);
 	AddBtn(Modes);
-	BtnInterpretation = Action(TEXT("\uE9E9"),TEXT("Interpretation: styles, controls, recordings and pieces   /   I"));
-	BtnSound = Action(TEXT("\uE767"),TEXT("Sound: piano, lid, room, distance and recording   /   V\nCompare with Neutral   /   Q"),26.f);
+	BtnInterpretation = Action(TEXT("\uE9E9"),Vision::Hint(TEXT("Interpretation: styles, controls, recordings and pieces"), Vision::EAction::Interpretation));
+	BtnSound = Action(TEXT("\uE767"),Vision::Hint(TEXT("Sound: piano, lid, room, distance and recording"), Vision::EAction::Sound) + TEXT("\n") + Vision::Hint(Vision::EAction::CompareSound),26.f);
 	SelectedPerformance = -1;
 	TxtPiece = Label(TEXT(""),13,Recital::Ivory);
 	TxtPiece->SetFont(Recital::Font(16,true));
 	TxtPiece->SetMinDesiredWidth(266.f);
 	AddBtn(TxtPiece,30.f);
 	UTextBlock* CinemaLabel = nullptr;
-	BtnCinema = Action(TEXT("\uE714"),TEXT("Cinematic mode   /   F9"),6.f,&CinemaLabel);
+	BtnCinema = Action(TEXT("\uE714"),Vision::Hint(Vision::EAction::Cinema),6.f,&CinemaLabel);
 	TxtCinema = CinemaLabel;
-	BtnPresets = Action(TEXT("\uE790"),TEXT("Presets   /   F5"));
-	BtnKeys = Action(TEXT("\uE765"),TEXT("Keyboard shortcuts   /   F1"));
-	BtnSettings = Action(TEXT("\uE713"),TEXT("Settings   /   F8"),24.f);
+	BtnPresets = Action(TEXT("\uE790"),Vision::Hint(Vision::EAction::Presets));
+	BtnKeys = Action(TEXT("\uE765"),Vision::Hint(Vision::EAction::Help));
+	BtnSettings = Action(TEXT("\uE713"),Vision::Hint(Vision::EAction::Settings),24.f);
 	ImportStatus = Label(TEXT(""), 13, Mint);
 	ImportStatus->SetVisibility(ESlateVisibility::Collapsed);
 	ImportStatus->SetShadowOffset(FVector2D(1.f, 1.5f));
@@ -231,7 +231,7 @@ void UMainMenuWidget::BuildUI()
 		Cell->SetPadding(FMargin(0.f,0.f,Gap,0.f));
 		return Cell;
 	};
-	const auto Small = [&](const TCHAR* Text, const TCHAR* Tip, UTextBlock** OutLabel = nullptr)
+	const auto Small = [&](const TCHAR* Text, const FString& Tip, UTextBlock** OutLabel = nullptr)
 	{
 		UButton* Button = MakeButton(Text, OutLabel);
 		FButtonStyle Style = Button->GetStyle();
@@ -247,7 +247,7 @@ void UMainMenuWidget::BuildUI()
 		return Text;
 	};
 	UTextBlock* Text = nullptr;
-	BtnPlayPause = Small(TEXT("\uE768"), TEXT("Play or pause   /   Space"), &Text);
+	BtnPlayPause = Small(TEXT("\uE768"), Vision::Hint(Vision::EAction::PlayPause), &Text);
 	TxtPlayPause = Fixed(Text, 21.f);
 	Add(BtnPlayPause, 15.f);
 	TxtTime = Fixed(Label(TEXT("0:00 / 0:00"), 13, FLinearColor(.8f,.86f,.92f)), 104.f);
@@ -263,24 +263,24 @@ void UMainMenuWidget::BuildUI()
 	Rail.SetHoveredThumbImage(FSlateRoundedBoxBrush(Recital::Jade, FVector4(2,9,2,9), FVector2f(18.f)));
 	Rail.SetDisabledThumbImage(FSlateRoundedBoxBrush(FLinearColor(.07f,.09f,.11f), 6.f, FVector2f(12.f)));
 	Timeline->SetWidgetStyle(Rail);
-	Timeline->SetToolTipText(FText::FromString(TEXT("Drag to any point. Left and Right move five seconds")));
+	Timeline->SetToolTipText(FText::FromString(TEXT("Drag to any point. ") + Vision::Hint(Vision::EAction::Back) + TEXT(", ") + Vision::Hint(Vision::EAction::Forward)));
 	Add(Timeline, 10.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 	TxtBar = Fixed(Label(TEXT(""), 13, Muted), 104.f);
 	Add(TxtBar, 16.f);
-	BtnSlower = Small(TEXT("\uE738"), TEXT("Slower (Down)"));
-	BtnTempo = Small(TEXT("120 BPM"), TEXT("Tempo. Click to reset"), &Text);
+	BtnSlower = Small(TEXT("\uE738"), Vision::Hint(Vision::EAction::Slower));
+	BtnTempo = Small(TEXT("120 BPM"), FString(TEXT("Tempo. Click to reset")), &Text);
 	TxtTempo = Fixed(Text, 142.f);
-	BtnFaster = Small(TEXT("\uE710"), TEXT("Faster (Up)"));
+	BtnFaster = Small(TEXT("\uE710"), Vision::Hint(Vision::EAction::Faster));
 	Add(BtnSlower, 3.f);
 	Add(BtnTempo, 3.f);
 	Add(BtnFaster, 16.f);
-	BtnLoop = Small(TEXT("\uE8EE"),TEXT("Repeat   /   R      Mark start and end   /   [   ]"),&Text);
+	BtnLoop = Small(TEXT("\uE8EE"),Vision::Hint(Vision::EAction::LoopToggle) + TEXT("\n") + Vision::Hint(Vision::EAction::LoopStart) + TEXT("\n") + Vision::Hint(Vision::EAction::LoopEnd),&Text);
 	TxtLoop = Text;
 	Add(BtnLoop);
-	BtnSheet = Small(TEXT("\uE8A5"), TEXT("Show or hide the sheet music, or the moving line in the score view (N)"), &Text);
+	BtnSheet = Small(TEXT("\uE8A5"), Vision::Hint(Vision::EAction::ToggleSheet) + TEXT("\n") + Vision::Hint(Vision::EAction::ToggleLine), &Text);
 	TxtSheet = Text;
-	BtnReveal = Small(TEXT("\uE7B3"), TEXT("Change how notes are shown: printed, appearing when played, or faded until played (M)"), &Text);
+	BtnReveal = Small(TEXT("\uE7B3"), Vision::Hint(Vision::EAction::NoteDisplay), &Text);
 	TxtReveal = Text;
 	Add(BtnSheet);
 	Add(BtnReveal, 0.f);
@@ -390,6 +390,13 @@ void UMainMenuWidget::NativeConstruct()
 
 	PopulateDeviceList();
 #if !UE_BUILD_SHIPPING
+	// No two actions on one key where both could act, and no command on a letter of the computer piano.
+	{
+		const TArray<FString> Problems = Vision::Check();
+		for (const FString& Problem : Problems) UE_LOG(LogTemp, Error, TEXT("[Vision] Action table: %s"), *Problem);
+		UE_LOG(LogTemp, Display, TEXT("[Vision] Action table check %s: %d actions"), Problems.IsEmpty() ? TEXT("passed") : TEXT("failed"), Vision::Actions().Num());
+		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeActions"))) FPlatformMisc::RequestExit(false);
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeCinema"))) ToggleCinema();
