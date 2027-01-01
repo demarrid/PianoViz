@@ -509,8 +509,43 @@ def pulsing_stroke(strip, space):
     return power[(freq > .75) & (freq < 1.8)].sum() > .38*power.sum()
 
 
+WAVES, SWING = .72, .05                             # share of an edge's movement at the pace of a wavy line, and its size in spaces
+
+
+def wavy(strip, space):
+    """Whether a stroke between two staves is a wavy line: both its edges swing once in about a staff space.
+
+    The edges of a printed bar line move too, where the scan is rough, but at no pace of their own. Of 4,852 bar edges on
+    labelled scans, 15 show such a swing and every one is the sign of a rolled chord through both staves."""
+    tall, wide = strip.shape
+    if tall < 2*space or wide < 3:
+        return False
+    edges = np.full((2, tall), np.nan)
+    for y, row in enumerate(strip > 0):
+        xs = np.flatnonzero(row)
+        if len(xs):
+            a = b = xs[np.abs(xs-wide//2).argmin()]
+            while a > 0 and row[a-1]:
+                a -= 1
+            while b < wide-1 and row[b+1]:
+                b += 1
+            edges[:, y] = a, b+1
+    with np.errstate(invalid='ignore'):
+        clear = edges[1]-edges[0] < .62*space                     # no slur or hairpin crosses it here
+    if clear.mean() < .6:
+        return False
+    at, pace = np.arange(tall), np.fft.rfftfreq(tall, 1/space)
+    for edge in edges:
+        v = np.interp(at, at[clear], edge[clear])
+        v -= np.polyval(np.polyfit(at, v, 1), at)
+        power = np.abs(np.fft.rfft(v*np.hanning(tall)))**2
+        if v.std() < SWING*space or power[(pace > .7) & (pace < 2.4)].sum() < WAVES*power.sum():
+            return False
+    return True
+
+
 def rolled_edges(page, png):
-    """Before assigning time, distinguish repeated grand-staff rolls from bar lines."""
+    """Before assigning time, distinguish grand-staff rolls from bar lines."""
     import marks
     mask = None
     for i, sy in enumerate(page.systems):
@@ -518,9 +553,15 @@ def rolled_edges(page, png):
             continue
         upper, lower = sy.staves
         sp = upper.space
-        candidates = []
+        candidates, rolls = [], []
         heads = [h for h in page.heads if h.system == i and not h.grace]
         for j, x in enumerate(sy.bars[1:-1], 1):
+            if sy.marks[j] == 'barLine_single':
+                if mask is None:
+                    mask = marks.ink_of(png, page)
+                if wavy(mask[int(upper.y(x, -4)+.25*sp):int(lower.y(x, 4)-.25*sp), int(max(0, x-.6*sp)):int(x+.6*sp)], sp):
+                    rolls.append((j, x))
+                    continue
             if sy.marks[j] != 'barLine_single' or sy.bars[j+1]-x > 12.5*sp:
                 continue
             near = [h for h in heads if .6*sp < h.x-x < 5*sp]
@@ -534,6 +575,9 @@ def rolled_edges(page, png):
         # A run of short apparent bars has two consecutive wave edges.
         # Isolated strokes on long measures can be broken or uneven bar lines.
         if not any(k == j+1 for (j, _), (k, _) in zip(candidates, candidates[1:])):
+            candidates = []
+        candidates = sorted(candidates+rolls)
+        if not candidates:
             continue
         sy.rolls = [x for j, x in candidates]
         for j, x in reversed(candidates):

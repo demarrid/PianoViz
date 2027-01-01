@@ -239,6 +239,26 @@ class CutStaff(unittest.TestCase):
         self.assertEqual(self.kept(14, line=15, top=100), 1)      # not at the edge
 
 
+class WavyLine(unittest.TestCase):
+    """A long roll between the staves has the height and the place of a bar line, and only its edges tell them apart."""
+    def strip(self, path, width=6, tall=130):
+        m = np.zeros((tall, 24), np.uint8)
+        for y in range(tall):
+            a = int(round(12+path(y)-width/2)); m[y, a:a+width] = 1
+        return m
+
+    def test_a_wave(self):
+        self.assertTrue(clockread.wavy(self.strip(lambda y: 2.4*np.sin(2*np.pi*y/20)), SP))
+
+    def test_bar_lines(self):
+        rough = np.random.default_rng(3).normal(0, 1.2, 130)
+        for path in (lambda y: 0, lambda y: y/30, lambda y: 4*(y/130-.5)**2*3, lambda y: rough[y]):
+            self.assertFalse(clockread.wavy(self.strip(path), SP))
+
+    def test_a_short_piece_says_nothing(self):
+        self.assertFalse(clockread.wavy(self.strip(lambda y: 2.4*np.sin(2*np.pi*y/20), tall=30), SP))
+
+
 class LedgerLines(unittest.TestCase):
     """Heads above a staff whose ledger lines stand further apart than its own lines, as old plates have them."""
     def counted(self, lines, y, short=False, side=1, beside=None):
