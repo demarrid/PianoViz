@@ -166,7 +166,7 @@ void UMainMenuWidget::UpdateToasts(const UNoteManagerSubsystem& NM)
 	if (auto* Place = Cast<UCanvasPanelSlot>(ToastList->Slot))
 	{
 		const bool bStrip = IsOpen(SheetMusic) && !NM.bCinema;
-		Place->SetPosition(FVector2D(0.f, bStrip ? 150.f + USheetMusicWidget::PanelHeight * NM.Look.SheetScale : 146.f));
+		Place->SetPosition(FVector2D(0.f, bStrip ? 150.f + USheetMusicWidget::StripHeight(NM, GetCachedGeometry().GetLocalSize().Y) : 146.f));
 	}
 }
 
