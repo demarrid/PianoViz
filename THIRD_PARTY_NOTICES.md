@@ -9,7 +9,7 @@ Vision uses Unreal® Engine. Unreal® is a trademark or registered trademark of 
 | Part | What it is for | From | Licence |
 | --- | --- | --- | --- |
 | Unreal Engine 5.9 | The engine, with the libraries it brings | Epic Games | [Unreal Engine EULA](https://www.unrealengine.com/eula). Its own third-party notices: `Engine/Source/ThirdParty/Licenses` of the engine |
-| Microsoft Visual C++ runtime, D3D12 Agility SDK | Needed by the engine, copied beside the game by it | Microsoft | Microsoft's redistribution terms |
+| Microsoft Visual C++ runtime, Microsoft Agility SDK (Direct3D 12) | Needed by the engine, copied beside the game by it | Microsoft | Microsoft's redistribution terms |
 | Velopack 1.2.161 | Installing and updating | [velopack/velopack](https://github.com/velopack/velopack) | MIT |
 | JUCE 8.0.6 | The sound program, `PianoHost.exe` and `Felt.vst3` | [juce-framework/JUCE](https://github.com/juce-framework/JUCE) | GNU AGPL 3.0. So is the whole sound program, whose source is in `Instrument/` |
 | VST 3 SDK (inside JUCE) | How the two halves of the sound program talk | Steinberg Media Technologies | GNU GPL 3.0. VST is a trademark of Steinberg Media Technologies GmbH |
