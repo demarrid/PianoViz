@@ -93,20 +93,20 @@ struct SampleHead {
 // compiler would like to do with the code around them.
 #pragma float_control(precise, on, push)
 // Octaves from semitones and cents.
-__declspec(noinline) inline float octaves(float semitones, float cents) { return std::fma(cents, .01f * (1.f / 12), semitones * (1.f / 12)); }
+FELT_APART inline float octaves(float semitones, float cents) { return std::fma(cents, .01f * (1.f / 12), semitones * (1.f / 12)); }
 // The same for a pitch that is synthesised. It rounds the other way, as it always did.
-__declspec(noinline) inline float height(float semitones, float cents) { return std::fma(semitones, 1.f / 12, cents * (.01f * (1.f / 12))); }
+FELT_APART inline float height(float semitones, float cents) { return std::fma(semitones, 1.f / 12, cents * (.01f * (1.f / 12))); }
 // Cents with a vibrato on top.
-__declspec(noinline) inline float sway(float cents, float depth, float fade, float much, float wave) { return std::fma(depth * (fade * much), wave, cents); }
+FELT_APART inline float sway(float cents, float depth, float fade, float much, float wave) { return std::fma(depth * (fade * much), wave, cents); }
 // Speed of a sample against its recording.
-__declspec(noinline) inline float speed(float a4, float bend, float own = 1) { return (a4 * (1.f / 440.f)) * (bend * own); }
+FELT_APART inline float speed(float a4, float bend, float own = 1) { return (a4 * (1.f / 440.f)) * (bend * own); }
 // Strength of a struck voice: its patch, the soft pedal, the register and the hand.
-__declspec(noinline) inline float strength(float touch, float gain, float una, float tilt, float hand) {
+FELT_APART inline float strength(float touch, float gain, float una, float tilt, float hand) {
     const float g = touch * gain;
     return std::pow(10.f, std::fma(tilt, .05f / 12, hand * (.45f * .05f))) * std::fma(g, .34f, -(g * una * (.34f * .3f)));
 }
 // More or less treble: what lies above a one-pole filter at `low`, times `up`. Four samples share the filter they began with.
-__declspec(noinline) inline void shelf(float* x, int n, float k, float up, float& low) {
+FELT_APART inline void shelf(float* x, int n, float k, float up, float& low) {
     int s = 0;
     for (; s < n - 3; s += 4) {
         const float from = low; float sum = 0;

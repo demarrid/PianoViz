@@ -11,6 +11,7 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Layout/SWrapBox.h"
+#include "VisionDialogs.h"
 #include "VisionPaths.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -70,8 +71,12 @@ FString URecitalInterpretation::OpenFile(const TCHAR* Filter, bool bSave, const 
 	Dialog.lpstrDefExt = bSave ? L"interpretation" : nullptr;
 	Dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (bSave ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
 	if (bSave ? GetSaveFileNameW(&Dialog) : GetOpenFileNameW(&Dialog)) return Path;
-#endif
 	return FString();
+#else
+	FString Path = VisionDialogs::File(Filter, bSave, bSave ? Name + TEXT(".interpretation") : Name);
+	if (bSave && !Path.IsEmpty() && FPaths::GetExtension(Path).IsEmpty()) Path += TEXT(".interpretation");
+	return Path;
+#endif
 }
 
 void URecitalInterpretation::SetScope(EScope Scope)

@@ -78,7 +78,7 @@ struct Place {
     void clear() { std::fill(buf.begin(), buf.end(), 0.f); w = 0; fade = 1; for (auto& a : at) { a.ll = a.lr = 0; std::fill(&a.lp[0][0], &a.lp[0][0] + 2 * (Taps + 1), 0.f); } }
 
     // The usual seat, written exactly as it always was: even a regrouped sum would change the last bit.
-    static __declspec(noinline) void usual(std::array<Tap, Taps>& taps, float x, float y, double sr) {
+    static FELT_APART void usual(std::array<Tap, Taps>& taps, float x, float y, double sr) {
         if (sr == 48000) for (const auto& seat : seatTable) if (std::abs(seat.x - x) < 1e-4f && std::abs(seat.y - y) < 1e-4f) {
             for (int i = 0; i < 8; ++i) taps[i] = {seat.taps[i][0], seat.taps[i][1], seat.taps[i][2], seat.taps[i][3]};
             return;
