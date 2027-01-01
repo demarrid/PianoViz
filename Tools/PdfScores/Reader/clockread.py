@@ -184,10 +184,10 @@ def cancelled(page, gray):
 
 
 def crosses(page, gray):
-    """A fingering 2 taken for a double sharp. Only an unsure sign that is not its own mirror image goes."""
+    """A fingering taken for a double sharp. Only an unsure sign that is not its own mirror image goes."""
     zoom = getattr(page, 'zoom', 1) or 1
     for d in page.dets:
-        if (d['cls'] == 'accid_dsharp' and .2 < d['conf'] < .75
+        if (d['cls'] == 'accid_dsharp' and .2 < d['conf'] < .9
                 and not twins.crossed(gray(), [v/zoom for v in d['xyxy']])):
             d['conf'] = 0.                                # kept in its place: curves are known by their number
 
