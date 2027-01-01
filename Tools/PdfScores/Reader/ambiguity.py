@@ -145,7 +145,7 @@ def candidate_pitches(page,h):
         candidates.update(12*(step//7+1)+SEMI[step%7]+v+12*shift for v in signs)
     return candidates
 
-def capture(reading,index,replay=True):
+def capture(reading,index,replay=True,k=3):
     import clockread as R
     page_no,sy,bar=bar_location(reading,index)
     info=reading['info'];page=info['pages'][page_no];system=page.systems[sy]
@@ -188,15 +188,16 @@ def capture(reading,index,replay=True):
             q=box if replay else [x*zoom for x in box]
             if q[2]<bounds[0] or q[0]>bounds[2] or q[3]<bounds[1] or q[1]>bounds[3]: continue
             scale.append(dict(pass_index=k,box=q,family=fam,real_proxy=real,attributes=attrs))
+    search=clock.decode_alternatives(events,round(reading['L'][index]*clock.Q),sp,k=k,max_offers=200000) if k else None
     return json_value(dict(schema=SCHEMA, page=page_no,system=sy,bar=bar,read_index=index,
         source_page_name=png.name,zoom=zoom,bounds=bounds,geometry='pages32',
         probability_status='uncalibrated scores; missing detector-logit/scale box histories cannot be reconstructed',
         note='Geometry replay records upstream decisions; final event options are recomputed from retained event distributions, not the full historical search.',
         optical_trace=trace.records,trace_omitted=trace.omitted,scale_evidence=scale[:MAX_RECORDS],scale_omitted=max(0,len(scale)-MAX_RECORDS),
         candidate_heads=candidates,event_alternatives=alternatives,chosen=final,
-        chosen_cost=info['cost'][index],meter_quarters=reading['L'][index],
+        chosen_cost=info['cost'][index],meter_quarters=reading['L'][index],nbest_final_events=search,
         edits=info.get('edits',{}).get(index),habits=info.get('habits',{}).get(index),
-        limitations=['No calibrated probability','Legacy search leaked distinct histories before export','Note existence/staff/pitch alternatives are not jointly searched in this baseline']))
+        limitations=['No calibrated probability','N-best is a bounded re-search of final event candidates; the original winner remains exported','Note existence/staff/pitch alternatives are not jointly searched in this baseline']))
 
 def overlay(png,trace,out):
     """Annotate original scan with observed boxes, not a synthesized score."""
