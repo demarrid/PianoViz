@@ -120,8 +120,9 @@ void UMainMenuWidget::UpdateToasts(const UNoteManagerSubsystem& NM)
 	const int32 Before = Toasts.Num();
 	Toasts.RemoveAll([Now](const FToast& One) { return Now - One.Born > VisionToastLife(One.Kind); });
 	if (Toasts.Num() != Before) for (int32& Shown : ToastShown) Shown = FMath::Min(Shown, -2);
-	const bool bError = Toasts.ContainsByPredicate([](const FToast& One) { return One.Kind == EVisionToast::Error; });
-	// With the controls hidden in cinematic mode only an error stays on the picture.
+	static const FName CinemaHint(TEXT("CinemaHint"));
+	const bool bError = Toasts.ContainsByPredicate([](const FToast& One) { return One.Kind == EVisionToast::Error || One.Topic == CinemaHint; });
+	// With the controls hidden in cinematic mode only an error, or the hint about the hidden controls, stays on the picture.
 	ToastList->SetVisibility(bCursorHidden && !bError ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 	for (int32 Row = 0; Row < VisionToastRows; ++Row)
 	{

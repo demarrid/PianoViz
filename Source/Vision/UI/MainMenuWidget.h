@@ -409,6 +409,26 @@ private:
 	FVector2D LastMouse = FVector2D::ZeroVector;
 	double LastMotion = 0.;
 	bool bCursorHidden = false;
+	/** The hint about bringing the hidden controls back has been shown this session. */
+	bool bHideExplained = false;
+
+	/** What to do first, in live mode with nothing open: connect a piano, open a score, or play the computer keys. */
+	void BuildEmptyState(class UCanvasPanel* Root);
+	void UpdateEmptyState(UNoteManagerSubsystem& NM);
+	bool IsReaderBusy() const;
+	UFUNCTION() void OnEmptyKeysClicked();
+	UPROPERTY(Transient) TObjectPtr<UWidget> EmptyCard;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtEmptyPiano;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnEmptyOpen;
+	UPROPERTY(Transient) TObjectPtr<UButton> BtnEmptyKeys;
+	UPROPERTY(Transient) TObjectPtr<UWidget> KeyMap;
+	UPROPERTY(Transient) TObjectPtr<UWidget> KeyMapRow;
+	/** A note was played live this session, so the card has done its work. */
+	bool bPlayedLive = false;
+	/** -ProbeEmpty shows the card in an offscreen render, for a screenshot. */
+	bool bProbeEmpty = false;
+	/** In the transport when there is nothing to play, in place of a disabled play button and 0:00 / 0:00. */
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> TxtNothingToPlay;
 	/** A part of the interface that slides and fades. It is Visible from the moment it opens and stops taking clicks when it closes. */
 	struct FPart { TWeakObjectPtr<UWidget> Widget; FVector2D Away; float Shown = 0.f; bool bOpen = false; };
 	TArray<FPart> Parts;

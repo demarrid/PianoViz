@@ -315,6 +315,12 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 	{
 		Player->CurrentMouseCursor = Hide ? EMouseCursor::None : EMouseCursor::Default;
 		bCursorHidden = Hide;
+		// The first time the controls leave, say how to bring them back. Once a session is enough.
+		if (Hide && !bHideExplained && !FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
+		{
+			bHideExplained = true;
+			Toast(TEXT("Move the mouse to show the controls."), EVisionToast::Info, Vision::Hint(TEXT("Leave cinematic mode"), Vision::EAction::Close), TEXT("CinemaHint"));
+		}
 	}
 	SuppressPracticeView(NM.bCinema);
 	SheetMusic->UpdateScene(NM);
