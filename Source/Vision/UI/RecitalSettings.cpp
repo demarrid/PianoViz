@@ -1,10 +1,11 @@
 #include "UI/RecitalSettings.h"
 #include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/Compression.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Notation/Harmony.h"
-#include "Notation/ScoreText.h"
+#include "Notation/ScorePdf.h"
 
 #include "Actors/PianoManager.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -133,20 +134,10 @@ void URecitalSettings::ExportSheetPDF(UNoteManagerSubsystem* NM, bool bAnnotated
 		Refresh();
 		return;
 	}
-	const FString Python = VisionPaths::ReaderPython();
-	const FString Tool = VisionPaths::App(TEXT("Tools/PdfScores/Reader/score_pdf.py"));
-	if (!FPaths::FileExists(Python) || !FPaths::FileExists(Tool))
-	{
-		PdfStatus = TEXT("PDF export requires the local Vision PDF reader setup.");
-		Refresh();
-		return;
-	}
 	const FString Folder = VisionPaths::Data(TEXT("SheetExports"));
 	IFileManager::Get().MakeDirectory(*Folder, true);
 	const FString Stem = Folder / (FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S")) +
 		(bAnnotated ? TEXT("_analysis_") : TEXT("_score_")) + FGuid::NewGuid().ToString().Left(6));
-	const FString Args = FString::Printf(TEXT("\"%s\" \"%s.items\" \"%s.pdf\" --consume --paper %s%s"),
-		*Tool, *Stem, *Stem, bLetter ? TEXT("letter") : TEXT("a4"), bPdfNumbers ? TEXT("") : TEXT(" --no-numbers"));
 	// Snapshot on the game thread so switching pieces cannot change the export.
 	const auto* Printed = NM->GetPrinted();
 	Performer::FScore Snapshot;
@@ -156,25 +147,43 @@ void URecitalSettings::ExportSheetPDF(UNoteManagerSubsystem* NM, bool bAnnotated
 	bExporting = true;
 	PdfStatus = TEXT("Writing PDF...");
 	Refresh();
-	Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<URecitalSettings>(this), Score = MoveTemp(Snapshot), Detail, Python, Stem, Args]()
+	Async(EAsyncExecution::ThreadPool, [Weak = TWeakObjectPtr<URecitalSettings>(this), Score = MoveTemp(Snapshot), Detail, Stem, bPaper = bLetter, bBarNumbers = bPdfNumbers]()
 	{
 		auto Systems = Engraver::Layout(Score, 126.f);
 		static const int Shows[] = {0, Harmony::Numerals, Harmony::Numerals | Harmony::Symbols, Harmony::Numerals | Harmony::Symbols | Harmony::Rhythm};
 		if (Detail) Harmony::Annotate(Systems, Harmony::Analyse(Score.Sheet, Score.Bars), Shows[FMath::Clamp(Detail, 0, 3)]);
-		const FString Items = UTF8_TO_TCHAR(ScoreText::Items(Systems).c_str());
-		int32 Result = -1;
-		FString Errors;
-		if (!Items.IsEmpty() && FFileHelper::SaveStringToFile(Items, *(Stem + TEXT(".items")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
-			FPlatformProcess::ExecProcess(*Python, *Args, &Result, nullptr, &Errors);
-		const bool bOk = Result == 0 && FPaths::FileExists(Stem + TEXT(".pdf"));
-		if (!bOk) UE_LOG(LogTemp, Warning, TEXT("PDF export failed (%d) %s"), Result, *Errors);
+		const auto Font = [](const TCHAR* Name)
+		{
+			TArray<uint8> Bytes;
+			FFileHelper::LoadFileToArray(Bytes, *(VisionPaths::Content(TEXT("Fonts")) / Name));
+			return std::string(reinterpret_cast<const char*>(Bytes.GetData()), size_t(Bytes.Num()));
+		};
+		ScorePdf::FFonts Fonts;
+		Fonts.Music = Font(TEXT("Bravura.otf"));
+		const TCHAR* Names[] = {TEXT("Tinos-Regular.ttf"), TEXT("Tinos-Italic.ttf"), TEXT("Tinos-Bold.ttf"), TEXT("SourceSerif4-Regular.ttf"), TEXT("SourceSerif4-Semibold.ttf")};
+		for (int32 I = 0; I < 5; ++I) Fonts.Faces[I] = Font(Names[I]);
+		ScorePdf::FOptions Options;
+		if (bPaper) { Options.Width = 612; Options.Height = 792; }
+		Options.bNumbers = bBarNumbers;
+		Options.Deflate = [](const std::string& Data)
+		{
+			int32 Size = FCompression::CompressMemoryBound(NAME_Zlib, int32(Data.size()));
+			std::string Packed(size_t(Size), 0);
+			if (!FCompression::CompressMemory(NAME_Zlib, Packed.data(), Size, Data.data(), int32(Data.size()))) return std::string();
+			Packed.resize(size_t(Size));
+			return Packed;
+		};
+		const std::string Pdf = ScorePdf::Write(Systems, Fonts, Options);
+		TArray<uint8> Bytes;
+		Bytes.Append(reinterpret_cast<const uint8*>(Pdf.data()), int32(Pdf.size()));
+		const bool bOk = !Pdf.empty() && FFileHelper::SaveArrayToFile(Bytes, *(Stem + TEXT(".pdf")));
+		if (!bOk) UE_LOG(LogTemp, Warning, TEXT("PDF export failed. %s"), Pdf.empty() ? TEXT("There is no music, or a font is missing.") : TEXT("The file could not be written."));
 		AsyncTask(ENamedThreads::GameThread, [Weak, Stem, bOk]()
 		{
 			if (auto* Self = Weak.Get())
 			{
 				Self->bExporting = false;
-				Self->PdfStatus = bOk ? TEXT("Saved to Saved/SheetExports/") + FPaths::GetCleanFilename(Stem) + TEXT(".pdf") :
-					TEXT("Export failed. Check the Vision log and the local PDF reader setup.");
+				Self->PdfStatus = bOk ? TEXT("Saved as ") + Stem + TEXT(".pdf") : FString(TEXT("Could not save the PDF. Check that the disk has room, then try again."));
 				Self->Refresh();
 			}
 		});
