@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
         felt::Sound sound; const bool moving = what.sound == "*";
         sound.parse(moving ? "1 age=1 room=1 era=1" : what.sound);
         e.prepare(sr); e.sound(sound); e.control(0, 64, 127);
+        for (int i = 0; i < 400; ++i) e.render(l.data(), r.data(), 256);    // the sound glides to its place before the keys go down
         for (int k = 21; k < 109; ++k) e.noteOn(0, k, 110);
         if (band) for (int c = 1; c < 7; ++c) { e.program(c, 48); e.control(c, 104, 16); for (int k = 0; k < 4; ++k) e.noteOn(c, 48 + k * 4, 80); }
         auto t = std::chrono::steady_clock::now(); std::vector<double> took;

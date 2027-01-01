@@ -1,0 +1,10 @@
+{
+ "name": "Him, Étude Op. 25 No. 5",
+ "note": "28% closer than Neutral. The lid is a guess",
+ "recording": "op25no5him",
+ "order": 103,
+ "guessed": "the lid",
+ "recording_loudness": -17.22,
+ "felt_loudness": -17.47,
+ "sound": "1 hammers=-0.181 singing=0.0815 dampers=-0.0973 strings=0.0125 brightness=0.417 lid=0.683 size=0.114 level=7.17 tone=-0.129 warmth=0.357 distance=1.25 spacing=0.407 width=-0.246 bass=-4.3 air=-5.39 noise=0.412 drive=0.00882 levelling=0.313 a4=440.7 length=0.102 drift=0.097 trim=2.90"
+}
