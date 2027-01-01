@@ -13,7 +13,7 @@ How a version gets from the source code to a player. The real build needs the ma
 | `Launcher/` | `Vision.exe`. Installs, updates, fetches extras, checks the PC, and starts the game |
 | `.github/workflows/checks.yml` | Python tests, launcher tests and links on GitHub, for every pull request |
 
-**Why Velopack.** One tool makes the installer and the updates for Windows, macOS and Linux, its updates hold only what changed, it needs no administrator, and GitHub Releases is all the server it needs. It wants to run first in the program it updates, which Unreal does not allow, so the launcher stands in front of the game. In a test on Linux on 1 January 2027, version 0.9.0 of a small stand-in found 0.9.1, fetched 12 KB instead of 6.5 MB, waited for the game to close, replaced itself and started again, and the player's folder was untouched (`Launcher/Tests`). The same has to be seen on Windows with the real game, below.
+**Why Velopack.** One tool makes the installer and the updates for Windows, macOS and Linux, its updates hold only what changed, it needs no administrator, and GitHub Releases is all the server it needs. It wants to run first in the program it updates, which Unreal does not allow, so the launcher stands in front of the game. In a test on Linux on 1 January 2027, version 0.9.0 of a small stand-in found 0.9.1, fetched 12 KB instead of 6.5 MB, waited for the game to close, replaced itself and started again, and the player's folder was untouched (`Launcher/Tests`). On Windows, `Launcher/Tests/Windows.ps1` installs the stand-in, updates it, removes it and checks that the saved work stays, on every pull request. The real game still has to go through it on a PC, below.
 
 **Where things lie on a player's PC.**
 
