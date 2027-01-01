@@ -184,3 +184,62 @@ A first version of the corrections made six bars of the first four editions wors
 5. **Grace notes.** The evidence model decides their size alone. Heads next to ledger lines lose their height.
 6. **Flags.** The stroke count above, once more pieces with 32nd upbeats are labelled.
 7. **The small print in `bench.py`.**
+
+## Round two: reproducible yardstick and head-matched ceilings (1 January 2027)
+
+The untouched PR #8 reader (5cc55b5) was reproduced on the owner's Windows PC using all 112 existing scores, 1,551 cached page pictures and matching detector evidence; the isolated pages31 geometry was built fresh. No model inference or reference edit was needed. The legacy result is exactly 6,097/7,508, with the same pitch (97.9%), strict onset (93.6%), duration conditional on correct onset (97.5%), ties (93.2%), grace (66.6%) and voice (90.9%) metrics reported above.
+
+The owner chose the union of the original census split and the five works in HANDOFF.md. It is not a blind split, given prior inspection/tuning. All five are kept out of round-two rule selection, along with the original holdout. The historical split remains available for legacy reporting.
+
+| Split | Scores | Legacy exact | Legacy bars | Round-two exact | Eligible bars | Silent excluded |
+|---|---:|---:|---:|---:|---:|---:|
+| All | 112 | 6,097 | 7,508 | 6,207 | 7,431 | 77 |
+| Development | 70 | 3,691 | 4,392 | 3,706 | 4,335 | 57 |
+| Held out | 42 | 2,406 | 3,116 | 2,501 | 3,096 | 20 |
+
+These are **scoring corrections, not reader improvements**: 110 previously failed bars are now exact, none previously exact became wrong. Op. 13 no. 8 contributes 86; S. 139 no. 4 contributes 14, no. 5 contributes 1 and no. 11 contributes 9 (24 rather than the preliminary estimate of 20). No. 9 is unchanged. The reader's actual decoded tremolo starts/stops may count either as written or as the app's expanded strokes in a single order-preserving bar alignment; only a fully exact expanded alternative replaces the written reading. An inconsistent cue marker on one member of a measured chord no longer moves the other members to the preceding attack; completely cue-only groups and grace notes remain optional. Silent reference bars are ineligible for the exact bar count; extra read attacks still count in note metrics. All reference files remain untouched.
+
+Run both yardsticks from the same frozen readings:
+
+```text
+python census.py read RUN --data DATA --workers 4
+python census.py report RUN --yardstick legacy
+python census.py report RUN --yardstick round2
+python census.py report RUN --yardstick round2 --set learn
+python census.py report RUN --yardstick round2 --set held
+python census.py compare OLD NEW --yardstick round2
+python ceiling.py RUN
+```
+
+The versioned reports are census.json (legacy) and census-round2.json. Do not compare old and new yardsticks as if they were two readers. The combined split applies to round-two report/show/compare; compare rejects unequal coverage.
+
+### Ceilings, not proposed production rules
+
+Only 1,203 failed, one-to-one non-silent alignments could be considered. The tie oracle toggles an attack only when a uniquely matched observed head and reference share the onset and pitch. The accidental oracle changes alteration only where the observed head and uniquely matched reference share onset and diatonic step; the timing oracle matches existing attacks by pitch, then assigns reference onsets while preserving all unmatched attacks. The timing oracle covers meter, voices, flags, tuplets, dots and rests in combination, not meter in isolation. These optimistic figures depend on the edition and alignment; they cannot fix a completely missing head, a wrong diatonic height, or a missing reference bar. The oracle never enters the reader or produces a corrected score.
+
+| Potential recovered bars | All | Development | Held out |
+|---|---:|---:|---:|
+| Unique-head tie status | 156 | 76 | 80 |
+| Unique-head accidental | 95 | 56 | 39 |
+| Same-pitch onset | 244 | 120 | 124 |
+| Combined | 494 | 252 | 242 |
+
+### Rejected tie experiments
+
+The predeclared diagnostic gate: abandon a candidate if there is no development gain or if an already-exact bar is lost. Any surviving candidate must run all 112 under both split reports, with every lost bar inspected against the scan; require zero losses before shipping. Neither of the following reached that gate.
+
+* Joint assignment, using curve/outgoing-head/incoming-head conflicts and a bounded exact maximum of positive confidence margins: three positive and negative fixtures passed. Eight tie-heavy development scores (including ol:5026077 and ol:6425381) fell from 506/659 to 505/659, zero gains, one lost. On the supplied scan of ol:5026077, line 19, bar 1 (printed p5-s4), the three lower heads are visibly tied while the top head lies under an outer slur leading to another note. The global assignment wrongly held that top note; a correct matching objective requires a better explanation of both ends, not merely summed scores.
+* Cross-line incoming arcs matched to the outgoing bow direction (with both alternatives only for an ambiguous arc): two synthetic fixtures passed. Eight development scores enriched for ties at line starts remained 395 exact, zero gains/losses. No point shipping a non-improvement.
+
+Both candidates were reverted. No rule was selected from held-out results.
+
+### Rejected accidental experiments
+
+* Independent gap search: strong, co-located correlations with the page's certain median sign and a separate engraved glyph, with conflict abstention and no octave requirement. Two synthetic fixtures passed; eight accidental-heavy development scores remained 617 exact, zero wins/losses. The stronger ink constraint is not sufficient to recover signs on these scans.
+* Joint assignment: retain distinct nearest heads, reconsider collisions only for physically staggered members of the same chord with similarly plausible height, one sign per head, and abstain where shape centres are not distinguishable. Three synthetic fixtures passed; the same eight development scores remained 617 exact, zero gains/losses.
+
+The candidates were reverted before a full-corpus trial under the diagnostic stop rule. No real reader change has been accepted yet. Neither geometry nor the application reader release token changes in this scoring-only revision.
+
+### Additional editions, before any reader changes
+
+All five supplied K. 265 editions and the Russian (Muzgiz) Mazeppa were read independently, using their existing local detector evidence with isolated geometry. K. 265 bar counts, by edition from the earlier table: Breitkopf 325, Peters 325, Muzyka 325, Porro 269, Siloti 276. Muzgiz Mazeppa repeats the previous legacy 83/206 exactly; under the corrected yardstick it is 101/202. The corpus's collected Mazeppa (S. 139 no. 4) is 93/206 on the legacy yardstick and gains 14 scoring-only bars. There is no accepted reader change to compare on these scans yet; no claim of changed printed accuracy or K. 265 improvement is made. Rejected development candidates do not justify changing the reader release or clearing the app's cached readings.

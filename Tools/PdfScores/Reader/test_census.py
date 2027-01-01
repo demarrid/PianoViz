@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 import census, clockread, evidence
 from test_exact_bars import Song
+from test_yardstick import Yardstick
 
 SCALE = [0, 2, 4, 5, 7, 9, 11]
 
@@ -110,9 +111,10 @@ class Parts(unittest.TestCase):
 
     def test_held_out_scores_are_fixed_by_name(self):
         names = ['op25no5', 'op13no8', 's139_4', 's139_1']+[f'ol:{k}' for k in range(10, 22)]
-        held = census.held_out(names)
+        held = census.held_out(names, combined=False)
         self.assertEqual(held, {'op13no8', 's139_1', 'ol:10', 'ol:13', 'ol:16', 'ol:19'})
-        self.assertEqual(held, census.held_out(names[::-1]))
+        self.assertEqual(held, census.held_out(names[::-1], combined=False))
+        self.assertEqual(census.held_out(names), held | {'op25no5'})
 
 
 class SmallPrint(unittest.TestCase):
