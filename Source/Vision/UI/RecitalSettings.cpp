@@ -291,7 +291,7 @@ void URecitalSettings::Refresh()
 			[&Look](){return Look.Practice;},[&Look,Apply](int32 I){Look.Practice=I; Apply();}));
 		Hint(TEXT("In guided practice, only your keys sound. Play all the indicated notes to continue."));
 		Toggle(TEXT("Count-in before falling notes"), Look.bLead);
-		Row(TEXT("ML interpretation     I"), Button(TEXT("Open"), [HUD](){ HUD->ShowInterpretation(true); }));
+		Row(*Vision::Hint(TEXT("How Expressive plays"), Vision::EAction::Interpretation), Button(TEXT("Open Interpretation"), [HUD](){ HUD->ShowInterpretation(true); }));
 		Row(TEXT("Tempo"), SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("  -  "), [NM](){NM->StepTempo(-1);})]
 			+SHorizontalBox::Slot().AutoWidth().Padding(10,0).VAlign(VAlign_Center)
@@ -310,7 +310,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth().Padding(6,0)[Button(TEXT("Set B"),[NM](){NM->SetLoopPoint(true);})]
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear"),[NM](){NM->ClearLoop();})]);
 		Toggle(TEXT("Visual metronome"),Look.bPulse);
-		Hint(TEXT("Straight keeps the original timing and touch. ML plays the way you choose under Interpretation."));
+		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) plays the way pianists play, shaped under Interpretation. Switch with B or in the header."));
 	}
 	else if (Page==6)
 	{
@@ -377,10 +377,11 @@ void URecitalSettings::Refresh()
 			[NM](){return NM->Look.Room;}, [NM,Select](int32 I){NM->Look.Room = I; Select(0);}));
 		auto Pick = Button(TEXT("Video or audio"), [HUD](){HUD->ChooseMedia(false);});
 		Pick->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return !NM->IsRecording() && !NM->bMatching;}));
-		auto Match = Button(TEXT("Match performance"), [HUD](){HUD->ChooseMedia(true);});
+		auto Match = Button(TEXT("Follow a recording"), [HUD](){HUD->ChooseMedia(true);});
+		Match->SetToolTipText(FText::FromString(TEXT("Choose a video or audio recording of this piece. The notes then follow its timing (matching a performance).")));
 		Match->SetEnabled(TAttribute<bool>::CreateLambda([NM](){return NM->HasPerformance() && !NM->bMatching && !NM->IsRecording();}));
 		auto Clear = Button(TEXT("Clear"), [HUD](){HUD->RemoveMedia();});
-		Clear->SetToolTipText(FText::FromString(TEXT("Remove video and audio, restore the original timing and unlock Straight / ML.")));
+		Clear->SetToolTipText(FText::FromString(TEXT("Remove the video and audio, go back to the timing of the file and unlock As written and Expressive.")));
 		Clear->SetEnabled(TAttribute<bool>::CreateLambda([HUD,NM](){return !NM->IsRecording() && (HUD->HasMedia() || NM->IsMatched() || NM->bMatching);}));
 		Row(TEXT("Local media"), SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth()[Pick]
@@ -391,7 +392,7 @@ void URecitalSettings::Refresh()
 			{
 				if (!HUD->MediaStatus.IsEmpty()) return FText::FromString(HUD->MediaStatus);
 				if (NM->Look.Scene) return FText::FromString(TEXT("Play live or press Space for playback. Score view restores notation and its background."));
-				return FText::FromString(NM->HasPerformance() ? TEXT("A file is heard instead of the piano. Use Match performance for a recording of this piece, so that the notes follow it.") :
+				return FText::FromString(NM->HasPerformance() ? TEXT("A file is heard instead of the piano. Use Follow a recording for a recording of this piece, so that the notes follow it.") :
 					TEXT("A file is heard instead of the piano. Import a score first to match a performance."));
 			})]];
 		Row(TEXT("Sound with a file"), Choices({TEXT("File only"), TEXT("File and piano"), TEXT("Piano only")},
