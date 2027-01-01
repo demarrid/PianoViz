@@ -292,6 +292,36 @@ class Signs(unittest.TestCase):
         self.assertEqual(len(self.found(s)), 1)
 
 
+class WornSigns(unittest.TestCase):
+    """Two hands an octave apart, and a natural of which the lower one has kept only a part."""
+    def read(self, trace, mate=0, conf=.98):
+        s = Sheet()
+        for k in range(3):
+            s.sign(0, 150+220*k-1.45*SP, 0, NATURAL, 'natural')
+        x, y = 900, s.y(1, 0)
+        box = s.glyph(x-1.45*SP, y, NATURAL)
+        if trace < 1:                                        # worn away from the top down, or never there
+            s.d.rectangle((box[0]-1, box[1]-1, box[2]+1, box[1]+(box[3]-box[1])*(1-trace)), fill=245)
+            for k in range(5):
+                s.d.line((box[0]-4, TOPS[1]+k*SP, box[2]+4, TOPS[1]+k*SP), fill=40, width=2)
+        def h(staff, step, printed, conf=.99):
+            return NS(x=float(x), y=float(s.y(staff, 0)), w=1.25*SP, system=0, staff=staff, bar=0, grace=False, conf=conf, printed=printed,
+                      step=step, alter=1 if printed is None else printed)
+        page = NS(heads=[h(0, 35, mate, conf), h(1, 28, None)], dets=s.dets, zoom=1, systems=[NS(staves=[NS(space=SP)]*2)])
+        return [d['cls'] for d in twins.seconded(s.gray, page)]
+
+    def test_what_is_left_of_a_sign_is_enough(self):
+        self.assertEqual(self.read(1.), ['accid_natural'])
+        self.assertEqual(self.read(.75), ['accid_natural'])
+
+    def test_nothing_is_taken_over_without_a_trace(self):
+        self.assertEqual(self.read(0.), [])
+
+    def test_the_other_hand_has_to_be_sure(self):
+        self.assertEqual(self.read(1., conf=.6), [])
+        self.assertEqual(self.read(1., mate=None), [])
+
+
 class Crosses(unittest.TestCase):
     def page(self, dets, zoom=1):
         return NS(dets=dets, zoom=zoom, systems=[NS(staves=[NS(space=SP*zoom)])])

@@ -186,6 +186,57 @@ def missed_signs(gray, page):
     return out
 
 
+GLYPHS = {1: ('sharp', '\ue262', 2.75), 0: ('natural', '\ue261', 2.75), -1: ('flat', '\ue260', 2.3)}     # drawn height in spaces
+SECOND = .94                                         # likeness to the page's own sign and to a drawn one, added up
+
+
+def seconded(gray, page):
+    """Detections for worn signs that an octave bears out.
+
+    Where the other hand strikes the same note in another octave with a certain sign, what is left of a sign in front of
+    this head is enough. Without any such trace the head keeps its reading. Needs the names of pitch.name_all."""
+    zoom = getattr(page, 'zoom', 1) or 1
+    groups = {}
+    for h in page.heads:
+        if not h.grace:
+            groups.setdefault((h.system, h.bar), []).append(h)
+    asked = []
+    for hs in groups.values():
+        for h in hs:
+            if h.printed is not None or getattr(h, 'echo', None) is not None:
+                continue
+            sp = page.systems[h.system].staves[h.staff].space
+            said = {o.printed for o in hs if o is not h and o.printed is not None and o.conf > .9 and abs(o.x-h.x) < .8*sp
+                    and (o.step-h.step) % 7 == 0}
+            if len(said) == 1 and next(iter(said)) in GLYPHS and next(iter(said)) != h.alter:
+                asked.append((h, next(iter(said)), sp))
+    if not asked:
+        return []
+    g = smooth(gray(), asked[0][2]/zoom)
+    out = []
+    for h, alter, sp in asked:
+        kind, char, height = GLYPHS[alter]
+        tall, wide, rise = SIGNS[kind]
+        sp, x, y = sp/zoom, (h.x-h.w/2)/zoom, (h.y+rise*sp)/zoom
+        H, W = int(tall*sp), int(wide*sp)
+        own = [tuple(int(round(v/zoom)) for v in middle(d)) for d in page.dets if d['cls'] == 'accid_'+kind and d['conf'] > .9]
+        own = [g[b-H:b+H+1, a-W:a+W+1] for a, b in own if b >= H and a >= W]
+        own = [q for q in own if q.shape == (2*H+1, 2*W+1)]
+        figure = 255-255*np.pad(drawn(char, 'Bravura.otf', height*sp), int(.1*sp))
+        if not own:
+            continue
+        score = []
+        for t in (np.median(np.array(own), 0), figure):
+            th, tw = t.shape
+            part = g[max(0, int(y-.3*sp-th/2)):int(y+.3*sp+th/2), max(0, int(x-2.1*sp-tw/2)):int(x-.1*sp+tw/2)]
+            score.append(float(cv2.matchTemplate(part, t.astype(np.float32), cv2.TM_CCOEFF_NORMED).max())
+                         if part.shape[0] >= th and part.shape[1] >= tw else -1.)
+        if max(score) > .58 and sum(score) > SECOND:
+            box = [v*zoom for v in (x-1.1*sp-W, y-H, x-1.1*sp+W, y+H)]
+            out.append(dict(cls='accid_'+kind, conf=.9, xyxy=box, votes={'accid_'+kind: .9}, attrs={}, twin=True))
+    return out
+
+
 def mirrored(q, axis):
     """How much a picture is like its own mirror image. The box may sit a little to one side."""
     q = np.moveaxis(q, axis, 0)

@@ -779,6 +779,13 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     for p in pages:
         grace_tail(p)
     name_all(pages, *naming)
+    borne = False
+    for p, png in zip(pages, pngs):
+        more = twins.seconded(lru_cache(1)(lambda png=png: cv2.imread(str(png), 0)), p)
+        p.dets = p.dets+more
+        borne = borne or bool(more)
+    if borne:
+        name_all(pages, *naming)
     for p, kept in zip(pages, placed_signs):
         p.meters = kept
     # The piece's own habits: a section in continuous triplets, a staff that plays one line (theory_repair.py).
