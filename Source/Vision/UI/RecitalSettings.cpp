@@ -112,7 +112,7 @@ void URecitalSettings::Refresh()
 	static const FSlateRoundedBoxBrush Left(Panel, FVector4(19,0,0,19));
 	static const FSlateColorBrush Scrim(FLinearColor(.001f,.002f,.006f,.62f));
 	const TCHAR* Pages[] = { TEXT("Piano roll"), TEXT("Sheet music"), TEXT("Playback"), TEXT("Cinematic"),
-		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Sound & saving"),TEXT("Shortcuts") };
+		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Hands & takes"),TEXT("Shortcuts") };
 	const TCHAR* Icons[] = {TEXT("\uE9D2"),TEXT("\uE8A5"),TEXT("\uE768"),TEXT("\uE714"),
 		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9")};
 	const TCHAR* Help[] = {
@@ -123,12 +123,12 @@ void URecitalSettings::Refresh()
 		TEXT("Choose a starting point or save your own. Use 1 to 6 while playing."),
 		TEXT("Label the keys and ribbons independently. Fit follows the range of the current piece."),
 		TEXT("Tune the light cast by the notes and the spark at each strike."),
-		TEXT("Adjust how hard Felt plays each hand. Set either to zero to practise that part."),
+		TEXT("How loud each hand plays back, and where your takes are kept."),
 		TEXT("Use these while playing. Press Escape to close a panel or leave cinema.")
 	};
 
 	auto Nav = SNew(SVerticalBox);
-	Nav->AddSlot().AutoHeight().Padding(13,0,0,4)[TextLabel(TEXT("VISION"),10,Brass,true,180)];
+	Nav->AddSlot().AutoHeight().Padding(13,0,0,4)[TextLabel(TEXT("VISION"),12,Brass,true,180)];
 	Nav->AddSlot().AutoHeight().Padding(12,0,0,24)[Label(TEXT("Settings"),31,Ivory)];
 	for (int32 Index : {4,0,5,6,1,2,7,3,8})
 	{
@@ -147,16 +147,21 @@ void URecitalSettings::Refresh()
 		+SHorizontalBox::Slot().FillWidth(1)[SNew(STextBlock).Font(Recital::UI(11)).ColorAndOpacity(Jade)
 			.Text_Lambda([NM](){return FText::FromString(NM->bSavePending ? 
 				(NM->SaveStatus.Contains(TEXT("failed")) ? NM->SaveStatus : FString(TEXT("Saving..."))) : FString(TEXT("Autosave on")));})]];
-	Nav->AddSlot().AutoHeight()[Button(bRestore ? TEXT("Confirm reset") : TEXT("Reset preset settings"), [this,NM,Apply]()
+	// This goes back to the factory look, not to a preset, so it says so. It asks twice and can be undone.
+	auto Restore = Button(bRestore ? TEXT("Reset? Press again") : TEXT("Reset all look settings"), [this,NM,Apply,HUD]()
 	{
 		if (bRestore)
 		{
+			HUD->RememberLook(TEXT("reset of all look settings"));
 			NM->Look = FPianoPreferences();
 			Apply();
+			HUD->Toast(TEXT("All look settings are back to the factory look"), EVisionToast::Success, Vision::Hint(TEXT("Undo"), Vision::EAction::UndoLook), TEXT("Preset"));
 		}
 		bRestore = !bRestore;
 		Refresh();
-	})];
+	});
+	Restore->SetToolTipText(FText::FromString(TEXT("Puts the roll, keyboard, sheet, light and cinematic settings back to how Vision comes. Your presets, files and sounds stay.")));
+	Nav->AddSlot().AutoHeight()[Restore];
 
 	auto Content = SNew(SVerticalBox);
 	Content->AddSlot().AutoHeight()[SNew(SHorizontalBox)
@@ -209,9 +214,10 @@ void URecitalSettings::Refresh()
 	{
 		const auto Heading = [&](const TCHAR* Name) { Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(Name,20,Brass))]; };
 		Heading(TEXT("Cinematic score view"));
-		Row(TEXT("Notes     M"), Choices({TEXT("Appear when played"), TEXT("Faded, then lit"), TEXT("Always shown")},
-			[&Look](){return Look.ScoreNotes;}, [&Look,Apply](int32 I){Look.ScoreNotes = I; Apply();}));
-		Row(TEXT("Moving position line     N"), Switch([&Look](){return Look.bScoreLine;}, [&Look,Apply](){Look.bScoreLine = !Look.bScoreLine; Apply();}));
+		// Shown in the same order as on the strip. ScoreNotes keeps its saved values: 0 appear, 1 faded, 2 always.
+		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
+			[&Look](){return (Look.ScoreNotes + 1) % 3;}, [&Look,Apply](int32 I){Look.ScoreNotes = (I + 2) % 3; Apply();}));
+		Row(*Vision::Hint(TEXT("Moving line"), Vision::EAction::ToggleLine), Switch([&Look](){return Look.bScoreLine;}, [&Look,Apply](){Look.bScoreLine = !Look.bScoreLine; Apply();}));
 		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
 		Toggle(TEXT("Show piece title"), Look.bTitle);
 		Heading(TEXT("Light on the page"));
@@ -268,9 +274,11 @@ void URecitalSettings::Refresh()
 	}
 	else if (Page == 1)
 	{
-		Toggle(TEXT("Show score     N"), Look.bSheet);
-		Row(TEXT("Notation     M"), Choices({TEXT("Follow line"), TEXT("Reveal on strike"), TEXT("Faded, then lit")},
+		Toggle(*Vision::Hint(TEXT("Show the sheet music"), Vision::EAction::ToggleSheet), Look.bSheet);
+		// The one order and the one set of names of the note display, as in UI_TEXT.md.
+		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
 			[&Look](){return !Look.bReveal ? 0 : Look.bFaded ? 2 : 1;}, [&Look,Apply](int32 I){Look.bReveal = I > 0; Look.bFaded = I == 2; Apply();}));
+		Hint(TEXT("Always shown prints every note and moves a line along them. The other two hide or fade each note until it is played."));
 		Row(TEXT("Paper"), Choices({TEXT("Parchment"), TEXT("Midnight")},
 			[&Look](){return int32(Look.bDarkSheet);}, [&Look,Apply](int32 I){Look.bDarkSheet = I == 1; Apply();}));
 		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));

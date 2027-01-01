@@ -124,7 +124,7 @@ TSharedRef<SWidget> URecitalSound::Places()
 	auto* S = Book();
 	auto Row = SNew(SHorizontalBox);
 	Row->AddSlot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("All music"), [this, S]() { S->bPieceOnly = false; Refresh(); }, [S]() { return !S->bPieceOnly; })];
-	if (S->HasPiece()) Row->AddSlot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("This piece only"), [this, S]() { S->bPieceOnly = true; Refresh(); }, [S]() { return S->bPieceOnly; })];
+	if (S->HasPiece()) Row->AddSlot().AutoWidth().Padding(0, 0, 5, 0)[Button(TEXT("This piece"), [this, S]() { S->bPieceOnly = true; Refresh(); }, [S]() { return S->bPieceOnly; })];
 	Row->AddSlot().FillWidth(1).VAlign(VAlign_Center)[SNew(STextBlock).Font(Recital::UI(11)).ColorAndOpacity(Jade).AutoWrapText(true).Text_Lambda([S]()
 	{
 		if (!S->bPieceOnly && S->HasOwn()) return Say(TEXT("This piece has its own sound and keeps it."));
@@ -187,7 +187,7 @@ TSharedRef<SWidget> URecitalSound::Knob(int32 k)
 				[SNew(STextBlock).Font(Recital::UI(12, true)).ColorAndOpacity(Brass).Text_Lambda([S, k]() { return Say(Words(k, S->Get(k))); })]]
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(30).HAlign(HAlign_Right)
 				[SNew(SBox).Visibility_Lambda([Changed]() { return Changed() ? EVisibility::Visible : EVisibility::Hidden; })
-					[Tool(TEXT("\uE7A7"), TEXT("Back to where it was"), [S, k]() { S->Undo(k); }, {}, 11)]]]];
+					[Tool(TEXT("\uE7A7"), TEXT("Undo changes to this control"), [S, k]() { S->Undo(k); }, {}, 11)]]]];
 }
 
 TSharedRef<SWidget> URecitalSound::Details()
@@ -198,7 +198,7 @@ TSharedRef<SWidget> URecitalSound::Details()
 		+SHorizontalBox::Slot().AutoWidth()[Button(S->Book.bDetails ? TEXT("Fewer controls") : TEXT("All controls"), [this, S]() { S->Book.bDetails = !S->Book.bDetails; S->Touch(); Refresh(); }, [S]() { return S->Book.bDetails; })]
 		+SHorizontalBox::Slot().FillWidth(1)[SNew(SBox)]
 		+SHorizontalBox::Slot().AutoWidth()[SNew(SBox).Visibility_Lambda([S]() { return S->Current().Own.IsEmpty() ? EVisibility::Hidden : EVisibility::Visible; })
-			[Button(TEXT("Undo my changes"), [this, S]() { S->Undo(); Refresh(); })]]];
+			[Button(TEXT("Undo changes"), [this, S]() { S->Undo(); Refresh(); })]]];
 	if (!S->Book.bDetails) return Body;
 	static const FSlateRoundedBoxBrush Base(Panel, FVector4(2, 14, 2, 14));
 	FString Open;
@@ -228,7 +228,7 @@ TSharedRef<SWidget> URecitalSound::Card(const FPianoSound& Sound)
 	if (Sound.bMine)
 	{
 		Tools->AddSlot().AutoWidth()[Tool(TEXT("\uE8AC"), TEXT("Rename"), [this, Id, Name]() { Renaming = Id; NewName = Name; Refresh(); }, {}, 11)];
-		Tools->AddSlot().AutoWidth()[Tool(TEXT("\uE74D"), Doomed == Id ? TEXT("Press again to delete") : TEXT("Delete"), [this, S, Id]()
+		Tools->AddSlot().AutoWidth()[Tool(TEXT("\uE74D"), Doomed == Id ? TEXT("Delete? Press again") : TEXT("Delete"), [this, S, Id]()
 		{
 			if (Doomed == Id) { S->Remove(Id); Doomed.Reset(); }
 			else Doomed = Id;

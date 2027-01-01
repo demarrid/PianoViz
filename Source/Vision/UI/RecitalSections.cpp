@@ -328,7 +328,7 @@ TSharedRef<SWidget> URecitalSections::Library()
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Edit"), [this, i]() { Edit(FScoreSection(Sheets[i])); })]
-			+SHorizontalBox::Slot().AutoWidth().Padding(5, 0, 0, 0)[Button(Doomed == i ? TEXT("Delete it?") : TEXT("Delete"), [this, i]()
+			+SHorizontalBox::Slot().AutoWidth().Padding(5, 0, 0, 0)[Button(Doomed == i ? TEXT("Delete? Press again") : TEXT("Delete"), [this, i]()
 			{
 				if (Doomed != i) { Doomed = i; Refresh(); return; }
 				TArray<FScoreSection> Next = Sheets;
@@ -482,7 +482,7 @@ void URecitalSections::Refresh()
 	Body->AddSlot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
-		+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Label(bSource ? FPaths::GetBaseFilename(Draft.Source) : FString(TEXT("Sections")), 30, Ivory)]
+		+SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Label(bSource ? FPaths::GetBaseFilename(Draft.Source) : FString(TEXT("Sheets")), 30, Ivory)]
 		+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Another]
 		+SHorizontalBox::Slot().AutoWidth().Padding(6, 0, 0, 0).VAlign(VAlign_Center)[Button(TEXT("Close"), [HUD]() { HUD->ShowSections(false); })]
 	];
@@ -551,7 +551,7 @@ void URecitalSections::Refresh()
 	}
 
 	const TSharedRef<SWidget> Side = SNew(SVerticalBox)
-		+SVerticalBox::Slot().AutoHeight()[Label(TEXT("P I A N O V I Z"), 11, Brass, false, 110)]
+		+SVerticalBox::Slot().AutoHeight()[Label(TEXT("V I S I O N"), 12, Brass, false, 110)]
 		+SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 18)[Label(TEXT("Sheets"), 31, Ivory)]
 		+SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 16)[Rule()]
 		+SVerticalBox::Slot().FillHeight(1)[Library()];
