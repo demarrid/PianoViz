@@ -277,6 +277,7 @@ void UMainMenuWidget::BuildUI()
 	BtnSettings = Tool(TEXT("\uE713"), TEXT("Settings"), Vision::Hint(Vision::EAction::Settings), 0.f);
 	// What just happened, below the transport.
 	BuildToasts(Root);
+	BuildEmptyState(Root);
 
 
 	// --- Transport -----------------------------------------------------------
@@ -331,6 +332,11 @@ void UMainMenuWidget::BuildUI()
 	Timeline->SetWidgetStyle(Rail);
 	Timeline->SetToolTipText(FText::FromString(TEXT("Drag to any point. ") + Vision::Hint(Vision::EAction::Back) + TEXT(", ") + Vision::Hint(Vision::EAction::Forward)));
 	Add(Timeline, 10.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	TxtNothingToPlay = Label(TEXT(""), 13, Muted);
+	TxtNothingToPlay->SetText(FText::FromString(FString::Printf(TEXT("Nothing to play yet. Open a score (%s) or record a take (%s)."),
+		*Vision::KeyText(Vision::EAction::Open), *Vision::KeyText(Vision::EAction::Record))));
+	TxtNothingToPlay->SetVisibility(ESlateVisibility::Collapsed);
+	Add(TxtNothingToPlay, 10.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 	TxtBar = Fixed(Label(TEXT(""), 13, Muted), 104.f);
 	Add(TxtBar, 16.f);
@@ -452,6 +458,8 @@ void UMainMenuWidget::NativeConstruct()
 	BtnPlaybackMode->OnClicked.AddDynamic(this, &UMainMenuWidget::OnPlaybackModeClicked);
 	BtnStartRecord->OnClicked.AddDynamic(this, &UMainMenuWidget::OnRecordClicked);
 	BtnRescan->OnClicked.AddDynamic(this, &UMainMenuWidget::OnRescanClicked);
+	BtnEmptyOpen->OnClicked.AddDynamic(this, &UMainMenuWidget::OnImportScoreClicked);
+	BtnEmptyKeys->OnClicked.AddDynamic(this, &UMainMenuWidget::OnEmptyKeysClicked);
 	BtnLoop->OnClicked.AddDynamic(this, &UMainMenuWidget::OnLoopClicked);
 	BtnSave->OnClicked.AddDynamic(this, &UMainMenuWidget::OnSaveClicked);
 	BtnPresets->OnClicked.AddDynamic(this, &UMainMenuWidget::OnPresetsClicked);
@@ -484,6 +492,15 @@ void UMainMenuWidget::NativeConstruct()
 		for (const FString& Problem : Problems) UE_LOG(LogTemp, Error, TEXT("[Vision] Action table: %s"), *Problem);
 		UE_LOG(LogTemp, Display, TEXT("[Vision] Action table check %s: %d actions"), Problems.IsEmpty() ? TEXT("passed") : TEXT("failed"), Vision::Actions().Num());
 		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeActions"))) FPlatformMisc::RequestExit(false);
+	}
+	// -ProbeEmpty shows the first-run card, and -ProbeToasts one message of each kind, for screenshots.
+	bProbeEmpty = FParse::Param(FCommandLine::Get(), TEXT("ProbeEmpty"));
+	if (FParse::Param(FCommandLine::Get(), TEXT("ProbeToasts")))
+	{
+		Toast(TEXT("Preset Nocturne applied"), EVisionToast::Success, Vision::Hint(TEXT("Undo"), Vision::EAction::UndoLook));
+		Toast(TEXT("Loop starts at bar 5"), EVisionToast::Info);
+		Toast(TEXT("The notes were read from a picture of the page, so a few may be wrong."), EVisionToast::Warning);
+		Toast(TEXT("Could not open Etude.pdf. The file is damaged."), EVisionToast::Error);
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")))
 	{
@@ -650,6 +667,7 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 		}
 		UpdateCinema(*NM, MyGeometry);
 		UpdateTransport(*NM);
+		UpdateEmptyState(*NM);
 		Animate(*NM, DeltaTime);
 	}
 
@@ -768,6 +786,14 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	};
 	BtnPlayPause->SetIsEnabled(Ready);
 	BtnLoop->SetIsEnabled(Ready);
+	// With nothing to play the transport says so, instead of showing a play button that does nothing.
+	const ESlateVisibility WithScore = Ready || NM.IsRecording() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
+	BtnPlayPause->SetVisibility(WithScore);
+	TxtTime->SetVisibility(WithScore);
+	Timeline->SetVisibility(WithScore);
+	TxtBar->SetVisibility(WithScore);
+	BtnLoop->SetVisibility(WithScore);
+	TxtNothingToPlay->SetVisibility(Ready || NM.IsRecording() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	BtnSave->SetIsEnabled(!bImporting);
 	// The title is only ever the title. What is going on with it is a badge beside it.
 	const FString Piece = !Loaded.Source.IsEmpty() ? Loaded.GetName() : NM.HasPerformance() ? FString(TEXT("Recorded take")) : FString(TEXT("No score open"));
