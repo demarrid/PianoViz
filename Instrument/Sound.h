@@ -31,6 +31,7 @@ enum SoundId {
     Distance, Side, Height, Spacing, Width, Bass, Air,
     Era, Noise, Flutter, Drive, Narrow, Mono, Levelling,
     Trim,
+    PianoVoicing,
     SoundCount
 };
 
@@ -70,6 +71,8 @@ inline const std::array<SoundParam, SoundCount>& soundParams() {
         {"levelling", "Levelling", "Lifts quiet passages and the room between notes", "Recording", -1, 1, 0, false, ""},
         // Not a control: what makes this sound as loud as Neutral. PianoHost --weigh finds it.
         {"trim", "Loudness", "", "", -12, 12, 0, false, "dB"},
+        // Which piano, rather than how it is set. Anything at Neutral stays Neutral in either of them.
+        {"voicing", "Voicing", "The piano as it always was, or with even keys, a touch without steps and finer pedals", "Instrument", 0, 1, 0, false, "voicing"},
     }};
     return table;
 }
@@ -81,7 +84,8 @@ struct Sound {
     float& operator[](int i) { return v[i]; }
     bool operator==(const Sound& o) const { return v == o.v; }
     bool operator!=(const Sound& o) const { return v != o.v; }
-    bool neutral() const { return *this == Sound{}; }
+    /** Nothing changed about the piano. Which of the two it is does not count. */
+    bool neutral() const { Sound s; s.v[PianoVoicing] = v[PianoVoicing]; return *this == s; }
 
     void set(int i, float x) {
         const auto& p = soundParams()[i];

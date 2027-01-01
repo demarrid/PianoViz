@@ -52,6 +52,16 @@ A sound is one line of numbers such as `1 age=0.4 lid=0.2 room=0.5`. The 1 is th
 | Plugin | Every control is a parameter, and the same line is the saved state |
 | `PianoHost.exe --weigh "1 age=1" "1 room=1"` | How much louder each sound is than Neutral, in LU. The game puts the opposite into `trim` so that sounds compare at equal loudness |
 
+`voicing=1` is a second grand made of the same recordings. `voicing=0`, the default, is the earlier one. `Piano.h` holds what is different:
+
+* One recording sounds at a time, and three gentle shelves take it towards the next strength. The earlier piano fades between two recordings whose strings are not in step, so some notes get softer when they are struck harder.
+* Every recording is brought in line with its neighbours in loudness, colour, tuning and how fast it dies. `python Tools/Performance/voice_bank.py` measures that from `Felt.bank` and writes `Voicing.h`.
+* An eight-point interpolation in place of a straight line. It leaves 13 to 20 dB less of what does not belong above the recordings' 16 kHz.
+* The dampers follow the whole travel of the pedal, take the treble first and let go of a note that the pedal catches. The open strings answer as far as the pedal is down, and the soft pedal acts by degrees.
+* A voice is given up only when it is the quietest at that moment, and it fades in a few milliseconds. 112 voices sound and 16 stay free.
+
+`python Tools/Performance/test_piano.py` checks these with a made-up bank, `-bank` with the real one. `python Tools/Performance/keyboard.py` measures all 88 keys at eight touches.
+
 `trim` corrects loudness only. No control changes a note, its strength, its time or the pedal.
 
 ## Windows build and tests

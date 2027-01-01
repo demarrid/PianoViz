@@ -11,5 +11,6 @@ Newest first. The part for a version is what players read before they update, so
 * Scores are saved as PDF without any extra software.
 * No written note is lost any more. Grace notes, very fast notes and the same key struck twice in quick succession all sound, and trills, turns and mordents are played on short notes too.
 * A small note without a stroke through its stem leans on the beat, as in Mozart. **Long appoggiaturas** under **Interpretation** sets how much.
+* A second voicing of the grand, to try beside the first: **Voicing** under the sound's controls. Its keys are even, a harder touch is always louder, and the pedal can be half down. The piano you know stays the one you hear until you change it.
 * Jumping or looping to a bar starts with its grace notes.
 * The sheet is calmer. Equal rhythms are beamed alike, a tuplet is numbered once, and its number keeps clear of slurs, beams and notes.
