@@ -210,7 +210,8 @@ class Heights(unittest.TestCase):
             return row[1].pos
         self.assertEqual(moved((100, 130, 160)), 7)
         self.assertEqual(moved((100, 190, 130)), 8)               # both on its left
-        self.assertEqual(moved((100, 130, 160), 3.), 8)           # they do not agree
+        self.assertEqual(moved((100, 130, 160), 2.7), 7)          # K. 265, Breitkopf 69
+        self.assertEqual(moved((100, 130, 160), 3.5), 8)           # they do not agree
 
 
 class Signs(unittest.TestCase):

@@ -135,11 +135,21 @@ def missed_signs(gray, page):
     return out
 
 
+def mirrored(q, axis):
+    """How much a picture is like its own mirror image. The box may sit a little to one side."""
+    q = np.moveaxis(q, axis, 0)
+    parts = [q[k:] if k >= 0 else q[:k] for k in range(-5, 6)]
+    return max((float(np.corrcoef(v.ravel(), v[::-1].ravel())[0, 1]) for v in parts if v.std() > 1e-3), default=None)
+
+
 def crossed(gray, box):
-    """Whether the ink in a box is its own mirror image, as a double sharp is and the fingering 2 is not."""
+    """Whether the ink in a box is its own mirror image both ways, as a double sharp is and a fingering is not.
+
+    Left to right 18 printed double sharps reach .76 to .97, and 22 fingerings .31 to .75. A 2 that comes close is
+    not itself upside down. Staff lines and neighbours spoil the second likeness, so it only counts for half."""
     l, t, r, b = (int(round(v)) for v in box)
     q = gray[max(0, t):b+1, max(0, l):r+1].astype(np.float32)
-    if min(q.shape) < 6:
+    if min(q.shape) < 7:
         return True
-    parts = [q[:, k:] if k >= 0 else q[:, :k] for k in range(-3, 4)]          # the box may sit a little to one side
-    return any(float(v.std()) < 1e-3 or np.corrcoef(v.ravel(), v[:, ::-1].ravel())[0, 1] > .5 for v in parts)
+    across, down = mirrored(q, 1), mirrored(q, 0)
+    return across is None or down is None or across > .745 and across+down/2 > 1.03
