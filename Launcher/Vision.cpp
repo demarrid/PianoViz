@@ -76,8 +76,10 @@ int Goodbye()
 
 int Play(const std::vector<std::string>& Words)
 {
+#ifndef VISION_TEST    // the computers of GitHub have no graphics card, and nobody to answer
 	if (const std::string Lacks = Missing(); !Lacks.empty() &&
 		!Ask("Vision", "This PC may not be able to run Vision. It looks like it needs " + Lacks + ".\n\nTry to start it anyway?", false)) return 1;
+#endif
 	if (!Become(Game(), Words, Here()))
 	{
 		Tell("Vision", "Vision could not start. Some of its files are missing. Install it again over this one. Your saved work stays.");
