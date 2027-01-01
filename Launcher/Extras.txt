@@ -1,0 +1,41 @@
+# The optional downloads, in the order Settings shows them. The game reads what a player sees, and the launcher the steps.
+#
+#   get <sha256> <bytes> <https address> <file>   fetched and checked before anything uses it
+#   unpack <file> <folder>, msi <file> <folder>   "msi" only unpacks and installs nothing
+#   pip <python> <lock file>                      every package has its own address and SHA-256 (Tools/Release/lock_extras.py)
+#   copy <file> <file>, run <program> <words>     a place starts in the folder of the extra, or in {app}
+#   also <folder>                                 inside the player's folder, removed with the extra
+#
+# An extra that names a lock file which is missing is not offered.
+
+extra basic-pdf
+name Basic PDF reader
+for Opens PDF sheet music on any PC. It makes more mistakes than the accurate reader.
+from Audiveris 5.11.0, under the AGPL 3.0 licence, from its makers on GitHub
+disk 700000000
+get 5f1b4e96a12c53c7da426814b76e599363c4181e291855996e0a6878dda95f71 85062430 https://github.com/Audiveris/audiveris/releases/download/5.11.0/Audiveris-5.11.0-windowsConsole-x86_64.msi audiveris.msi
+msi audiveris.msi .
+
+extra accurate-pdf
+name Accurate PDF reader
+for Opens PDF sheet music with fewer mistakes. It is large and needs an NVIDIA graphics card.
+from Python, PyTorch and other open packages, from GitHub, pypi.org and pytorch.org
+needs nvidia
+disk 9000000000
+get 51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da 22404750 https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz python.tar.gz
+unpack python.tar.gz .
+pip python/python.exe {app}/Launcher/Extras/accurate-pdf.lock
+run python/python.exe {app}/Tools/PdfScores/Reader/setup_reader.py
+run python/python.exe {app}/Launcher/Extras/check.py torch cv2 scipy numba pypdfium2
+also Saved/Omr/runtime-9d7583f
+
+extra matcher
+name Recording matcher
+for Lines a recording of yours up with the notes, so that they follow its timing. Also reads the sound of videos.
+from Python, NumPy, SciPy and FFmpeg, from GitHub and pypi.org
+disk 600000000
+get 51ce1061f62891598a63d3adefd55d4e6381ac82f2d2dbc7fe352511789831da 22404750 https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz python.tar.gz
+unpack python.tar.gz .
+pip python/python.exe {app}/Launcher/Extras/matcher.lock
+copy python/Lib/site-packages/imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v9.0.2.exe ffmpeg/ffmpeg.exe
+run python/python.exe {app}/Launcher/Extras/check.py numpy scipy

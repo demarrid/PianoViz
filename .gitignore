@@ -26,6 +26,9 @@
 /Tools/Audiveris/
 /Tools/*.msi
 
+# Built by Tools/Release/Package.ps1 from clocksearch.cpp
+/Tools/PdfScores/Reader/clocksearch.dll
+
 # Local
 __pycache__/
 *.pyc
