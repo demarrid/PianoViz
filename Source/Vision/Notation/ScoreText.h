@@ -13,8 +13,8 @@ namespace ScoreText
 inline std::string Write(const Performer::FScore& Score)
 {
 	std::string Out;
-	char Line[512];
-	const auto Add = [&](const char* Format, auto... Values) { std::snprintf(Line, sizeof(Line), Format, Values...); Out += Line; Out += '\n'; };
+	char Buffer[512];
+	const auto Add = [&](const char* Format, auto... Values) { std::snprintf(Buffer, sizeof(Buffer), Format, Values...); Out += Buffer; Out += '\n'; };
 	Add("page %d", int(Score.bPage));
 	for (const auto& B : Score.Bars)
 		Add("bar %.5f %.5f %d %d %.4f %d %d %d %u %d %d %d %d %d %d %.2f %d %d", B.Beat, B.Length, B.BeatType, B.Fifths, B.Meter, int(B.bRepeatStart), int(B.bRepeatEnd),
@@ -36,22 +36,22 @@ inline Performer::FScore Read(std::istream& In)
 	std::string Row;
 	while (std::getline(In, Row))
 	{
-		std::istringstream Line(Row);
+		std::istringstream Fields(Row);
 		std::string Kind;
-		Line >> Kind;
-		const auto Flag = [&](bool& Into) { int Value = 0; Line >> Value; Into = Value != 0; };
+		Fields >> Kind;
+		const auto Flag = [&](bool& Into) { int Value = 0; Fields >> Value; Into = Value != 0; };
 		if (Kind == "page") Flag(Score.bPage);
 		else if (Kind == "bar")
 		{
 			auto& B = Score.Bars.emplace_back();
 			int Jump = 0, Edge = 0, Sign = 0, Blank = 0;
-			Line >> B.Beat >> B.Length >> B.BeatType >> B.Fifths >> B.Meter;
+			Fields >> B.Beat >> B.Length >> B.BeatType >> B.Fifths >> B.Meter;
 			Flag(B.bRepeatStart); Flag(B.bRepeatEnd);
-			Line >> B.Times >> B.Ending;
+			Fields >> B.Times >> B.Ending;
 			Flag(B.bEndingStart); Flag(B.bEndingStop); Flag(B.bEndingOpen);
-			Line >> Jump >> Edge;
+			Fields >> Jump >> Edge;
 			Flag(B.bSystem);
-			Line >> B.Width >> Sign >> Blank;
+			Fields >> B.Width >> Sign >> Blank;
 			B.Blank = uint8_t(Blank);
 			B.Sign = Performer::FBar::ESign(Sign);
 			B.Jump = uint8_t(Jump); B.Line = Performer::FBar::ELine(Edge); B.Written = int(Score.Bars.size()) - 1;
@@ -60,25 +60,25 @@ inline Performer::FScore Read(std::istream& In)
 		{
 			auto& N = Score.Sheet.emplace_back();
 			int Tuplet = 0;
-			Line >> N.Beat >> N.Length >> N.Pitch >> N.Step >> N.Octave >> N.Alter >> N.Staff >> N.Voice >> N.Hand >> N.Type >> N.Dots >> N.Actual >> N.Normal;
+			Fields >> N.Beat >> N.Length >> N.Pitch >> N.Step >> N.Octave >> N.Alter >> N.Staff >> N.Voice >> N.Hand >> N.Type >> N.Dots >> N.Actual >> N.Normal;
 			Flag(N.bRest); Flag(N.bGrace); Flag(N.bWholeBar); Flag(N.bTie); Flag(N.bContinued);
-			Line >> N.Source >> N.Bar >> N.Stem >> N.Beam >> N.BeamLeft >> N.BeamRight >> N.Marks >> N.MarksAbove >> N.Tremolo >> N.Shake;
+			Fields >> N.Source >> N.Bar >> N.Stem >> N.Beam >> N.BeamLeft >> N.BeamRight >> N.Marks >> N.MarksAbove >> N.Tremolo >> N.Shake;
 			Flag(N.bPrinted); Flag(N.bSlash);
-			Line >> N.Shift >> N.Order >> Tuplet >> N.Place;
+			Fields >> N.Shift >> N.Order >> Tuplet >> N.Place;
 			N.Tuplet = uint8_t(Tuplet);
-			Line >> N.RollNumber;
+			Fields >> N.RollNumber;
 		}
-		else if (Kind == "slur") { auto& S = Score.SheetSlurs.emplace_back(); Line >> S.First >> S.Last >> S.Above; }
-		else if (Kind == "clef") { auto& C = Score.SheetClefs.emplace_back(); Line >> C.Beat >> C.Bar >> C.Staff >> C.Clef; }
+		else if (Kind == "slur") { auto& S = Score.SheetSlurs.emplace_back(); Fields >> S.First >> S.Last >> S.Above; }
+		else if (Kind == "clef") { auto& C = Score.SheetClefs.emplace_back(); Fields >> C.Beat >> C.Bar >> C.Staff >> C.Clef; }
 		else if (Kind == "sign")
 		{
 			auto& S = Score.SheetSigns.emplace_back();
 			int Shape = 0;
-			Line >> Shape >> S.Beat >> S.End >> S.Bar >> S.Staff;
+			Fields >> Shape >> S.Beat >> S.End >> S.Bar >> S.Staff;
 			Flag(S.bAbove);
-			Line >> S.Height;
-			Line.ignore(1);
-			std::getline(Line, S.Text);
+			Fields >> S.Height;
+			Fields.ignore(1);
+			std::getline(Fields, S.Text);
 			S.Kind = Performer::FSheetSign::EKind(Shape);
 		}
 	}
@@ -89,17 +89,17 @@ inline Performer::FScore Read(std::istream& In)
 inline std::string Items(const std::vector<Engraver::FSystem>& Systems)
 {
 	std::string Out;
-	char Line[256];
+	char Buffer[256];
 	for (size_t i = 0; i < Systems.size(); ++i)
 	{
 		const auto& S = Systems[i];
-		std::snprintf(Line, sizeof(Line), "system %d %.4f %.4f %d %d %.3f %.3f %.3f %.3f %.3f\n", int(i), S.Start, S.End, S.First, S.Last, double(S.Width), double(S.Top), double(S.Bottom), double(S.Treble), double(S.Bass));
-		Out += Line;
-		for (const auto& Column : S.Columns) { std::snprintf(Line, sizeof(Line), "column %.4f %.3f\n", Column.Beat, double(Column.X)); Out += Line; }
+		std::snprintf(Buffer, sizeof(Buffer), "system %d %.4f %.4f %d %d %.3f %.3f %.3f %.3f %.3f\n", int(i), S.Start, S.End, S.First, S.Last, double(S.Width), double(S.Top), double(S.Bottom), double(S.Treble), double(S.Bass));
+		Out += Buffer;
+		for (const auto& Column : S.Columns) { std::snprintf(Buffer, sizeof(Buffer), "column %.4f %.3f\n", Column.Beat, double(Column.X)); Out += Buffer; }
 		for (const auto& I : S.Items)
 		{
-			std::snprintf(Line, sizeof(Line), "item %d %d %x %.3f %.3f %.3f %.3f %.3f %.3f %d %d ", int(I.Kind), I.Note, I.Code, double(I.X), double(I.Y), double(I.X2), double(I.Y2), double(I.Size), double(I.Size2), int(I.bHead), int(I.Style));
-			Out += Line;
+			std::snprintf(Buffer, sizeof(Buffer), "item %d %d %x %.3f %.3f %.3f %.3f %.3f %.3f %d %d ", int(I.Kind), I.Note, I.Code, double(I.X), double(I.Y), double(I.X2), double(I.Y2), double(I.Size), double(I.Size2), int(I.bHead), int(I.Style));
+			Out += Buffer;
 			if (I.Kind == Engraver::FItem::Words) Out += S.Words[I.Code];
 			Out += '\n';
 		}

@@ -3,10 +3,14 @@
 A plate repeats its own punches. A solid head standing on a stem, or a sign directly beside its head, that looks just
 like the certain ones of its page is the same symbol. Nothing is taken from another bar: the ink at the place itself
 has to match, and the stem or the head has to be there already."""
+from functools import lru_cache
+from pathlib import Path
 import cv2
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 from pitch import iou
 
+FONTS = Path(__file__).resolve().parents[3]/'Content/Fonts'
 SOLID = ('quarter', 'eighth', '16th', '32nd')
 HEAD, SIGN = .87, .78                                # likeness asked of a head, and of an accidental
 SURE, FEW = .9, 20                                   # what counts as a certain head, and how many a page must show
@@ -71,8 +75,12 @@ def missed_heads(gray, mask, systems, dets):
     seen = [middle(d) for d in notes]
     held = [middle(d) for d in notes if d['conf'] > .3]
     other = [d['xyxy'] for d in dets if d['conf'] > .3 and d['cls'].startswith(('accid_', 'keySig', 'clef', 'meter', 'rest', 'dyn'))]
+    # The thick line of a repeat sign is as wide as a head, and its foot on the last staff line looks like one.
+    bands = cv2.morphologyEx((mask > 0).astype(np.uint8), cv2.MORPH_OPEN, np.ones((int(2.4*sp), int(.7*sp)), np.uint8))
     out = []
     for y, x in zip(*np.nonzero(peaks)):
+        if bands[y, x]:
+            continue
         if any(abs(a-x) < sp and abs(b-y) < .42*sp for a, b in seen):
             continue
         if any(l-.1*sp < x < r+.1*sp and t-.1*sp < y < b+.1*sp for l, t, r, b in other):
@@ -80,8 +88,9 @@ def missed_heads(gray, mask, systems, dets):
         stroke = next((s for s in strokes if holds(s, x, y, held, sp)), None)
         if stroke is None:
             continue
-        # Written value and direction come from the nearest certain head, a mate on the same stem before any other.
-        near = min(sure, key=lambda d: (abs(middle(d)[0]-x)+2*abs(middle(d)[1]-y)*(abs(middle(d)[0]-x) > .5*sp)))
+        # The written value comes from a certain head on the same stem, or else from the nearest one.
+        mates = [d for d in sure if .3*sp < abs(stroke.x-middle(d)[0]) < .95*sp and stroke.top-.6*sp < middle(d)[1] < stroke.low+.6*sp]
+        near = min(mates or sure, key=lambda d: abs(middle(d)[0]-x)+2*abs(middle(d)[1]-y))
         box = [float(x-.625*sp), float(y-.6*sp), float(x+.625*sp), float(y+.6*sp)]
         attrs = {**near['attrs'], 'dots': '<na>', 'grace': '<na>', 'stem_dir': 'up' if stroke.x > x else 'down'}
         new = dict(cls=near['cls'], conf=float(best[y, x])-.3, xyxy=box, votes={near['cls']: 1.}, attrs=attrs, twin=True)
@@ -113,6 +122,9 @@ def missed_signs(gray, page):
             if not part.size or part.max() < SIGN:
                 continue
             j, i = np.unravel_index(part.argmax(), part.shape)
+            # Only a natural is printed before another sign. Anything else there is a stem crossing a staff line.
+            if kind != 'natural' and any(x0+i < (l+r)/2 < left and t < h.y < b for l, t, r, b in known):
+                continue
             found.append((float(part[j, i]), x0+int(i), y0+int(j), kind))
     out = []
     for v, x, y, kind in sorted(found, reverse=True):
@@ -127,11 +139,55 @@ def missed_signs(gray, page):
     return out
 
 
-def crossed(gray, box):
-    """Whether the ink in a box is its own mirror image, as a double sharp is and the fingering 2 is not."""
+def mirrored(q, axis):
+    """How much a picture is like its own mirror image. The box may sit a little to one side."""
+    q = np.moveaxis(q, axis, 0)
+    parts = [q[k:] if k >= 0 else q[:k] for k in range(-5, 6)]
+    return max((float(np.corrcoef(v.ravel(), v[::-1].ravel())[0, 1]) for v in parts if v.std() > 1e-3), default=None)
+
+
+def drawn(sign, font, height):
+    """A character of one of the game's fonts, this many pixels high."""
+    f = ImageFont.truetype(str(FONTS/font), 200)
+    l, t, r, b = f.getbbox(sign)
+    im = Image.new('L', (r-l+40, b-t+40))
+    ImageDraw.Draw(im).text((20-l, 20-t), sign, font=f, fill=255)
+    k = height/(b-t)
+    small = cv2.resize(np.array(im, np.float32)/255, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    return cv2.GaussianBlur(small, (0, 0), max(.3, .04*height))
+
+
+def saltire(n):
+    """The double sharp of old plates: four blunt arms and paper between them."""
+    a = (np.arange(n)+.5)/n*2-1
+    x, y = np.meshgrid(a, a)
+    arm = (np.minimum(abs(x-y), abs(x+y)) < .28) | (np.maximum(abs(abs(x)-.72), abs(abs(y)-.72)) < .27)
+    return cv2.GaussianBlur(arm.astype(np.float32), (0, 0), .05*n)
+
+
+@lru_cache(4)
+def shapes(sp):
+    """What a double sharp looks like at this size of staff, and what the fingerings 1 to 5 look like."""
+    digits = [(chr(0xED10+d), 'Bravura.otf') for d in range(1, 6)]+[(str(d), 'SourceSerif4-Semibold.ttf') for d in range(1, 6)]
+    return ([saltire(max(8, round(k*sp))) for k in (.55, .65, .75, .85, .95, 1.05, 1.15, 1.25)]
+            + [drawn('\ue263', 'Bravura.otf', max(8., k*sp)) for k in (.7, .85, 1., 1.15)],
+            [drawn(c, f, k*sp) for c, f in digits for k in (1., 1.2, 1.4)])
+
+
+def crossed(gray, box, sp):
+    """How sure the ink in a box is a double sharp and not a fingering, above zero for a double sharp.
+
+    It is nearer to one shape than to the other, and it is its own mirror image. Measured on 148 double sharps and 41
+    fingerings in Chopin op. 25 nos. 5 and 6, Mazeppa and K. 265: 37 of the fingerings fall below zero and no sign does."""
     l, t, r, b = (int(round(v)) for v in box)
     q = gray[max(0, t):b+1, max(0, l):r+1].astype(np.float32)
-    if min(q.shape) < 6:
-        return True
-    return max(float(np.corrcoef(q[:, k:].ravel(), q[:, k:][:, ::-1].ravel())[0, 1]) if k >= 0 else
-               float(np.corrcoef(q[:, :k].ravel(), q[:, :k][:, ::-1].ravel())[0, 1]) for k in range(-3, 4)) > .5
+    if min(q.shape) < 7:
+        return 1.
+    across, down = mirrored(q, 1), mirrored(q, 0)
+    if across is None or down is None:
+        return 1.
+    m = int(.35*sp)
+    wide = 255-gray[max(0, t-m):b+m+1, max(0, l-m):r+m+1].astype(np.float32)
+    cross, digit = (max((float(cv2.matchTemplate(wide, s, cv2.TM_CCOEFF_NORMED).max()) for s in kind
+                         if s.shape[0] <= wide.shape[0] and s.shape[1] <= wide.shape[1]), default=-1.) for kind in shapes(round(float(sp), 1)))
+    return cross-digit+.3*across+.1*down-.29

@@ -63,6 +63,14 @@ def holes(lab, k, box):
     x, y, w, h = box; m = np.pad((lab[y:y+h, x:x+w] == k + 1).astype(np.uint8), 1); n, L, s, c = cv2.connectedComponentsWithStats(1 - m, connectivity=4)
     return sorted((c[i][1] / (h + 2), c[i][0] / (w + 2)) for i in range(1, n) if L[0, 0] != i and s[i, 4] >= 3)
 
+def lettered(st, ids, sp):
+    """Whether most marks of a short row stand right on top of other ink: the dots of i and j in a printed line."""
+    x, y = st[:, 0], st[:, 1]; on = 0
+    for k in ids:
+        mid, low = x[k] + st[k, 2] / 2, y[k] + st[k, 3]
+        on += bool(np.any((x <= mid) & (x + st[:, 2] >= mid) & (y >= low) & (y < low + .5 * sp) & (st[:, 3] > .5 * sp) & (st[:, 3] < 2.5 * sp)))
+    return on > len(ids) / 2
+
 def eight(lab, st, x, y, sp, m):
     """How much the ink just left of (x, y) looks like an 8. Returns (score, left edge)."""
     best = (0., x)
@@ -111,7 +119,7 @@ def octave_lines(ink, systems, dets, H, raw=None):
         for d in ends:
             a, b, c, e = d['xyxy']
             if abs((a + c) / 2 - x1) < 1.2 * sp and b - .5 * sp < y1 < e + .5 * sp: turn = 1 if d['cls'].endswith('tr') else -1 if d['cls'].endswith('br') else turn; x1 = max(x1, c)
-        if few and (s8 < .9 or not turn): continue                # a short one has to show both its 8 and its hook
+        if few and (s8 < .9 or not turn or lettered(st, ids, sp)): continue     # a short one has to show both its 8 and its hook
         # the staff it governs: the nearest one below a line that turns down, above one that turns up
         c = []
         for i, sy in enumerate(systems):

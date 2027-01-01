@@ -73,7 +73,7 @@ def level(heads, page):
                  and abs(o.x-h.x) < 8*sp and abs(abs(o.pos)-abs(h.pos)) <= 2]
         near = [raw(o)-o.pos for o in mates]
         # Two will do when they stand on either side and agree closely.
-        flanked = len(near) == 2 and abs(near[0]-near[1]) < .2 and (mates[0].x-h.x)*(mates[1].x-h.x) < 0
+        flanked = len(near) == 2 and abs(near[0]-near[1]) < .3 and (mates[0].x-h.x)*(mates[1].x-h.x) < 0
         if len(near) < 3 and not flanked or np.median(np.abs(np.array(near)-np.median(near))) > .25:
             continue
         rest = raw(h)-h.pos-float(np.median(near))

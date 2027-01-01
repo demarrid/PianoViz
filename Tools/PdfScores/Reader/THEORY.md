@@ -70,15 +70,20 @@ The previous rule of this reader, pitch from the image and never from what is pl
 ## Checks
 
 ```
-python test_theory.py             # 24 textbook checks
-python test_theory_repair.py      # 14 checks; needs the clock search library: python build_clock.py
-python test_engraving.py          # 18 checks of the engraving rules and the beam arithmetic
+python build_clock.py             # the clock search library, once
+python test_theory.py             # 36 textbook checks
+python test_theory_repair.py      # 14 checks of the prior
+python test_engraving.py          # 43 checks of the engraving rules and the beam arithmetic
+python test_twins.py              # 15 checks of heads and signs found as copies, on drawn pages
+python test_beam_groups.py        # 6 checks of groups under repeated beams
+python test_reflow.py             # 10 checks of the game's engraver and the PDF export
 python test_soundness.py
-python harmony_parity.py          # C++ against Python, 9 passages, 0 differences at release
+python test_exact_bars.py
+python harmony_parity.py          # C++ against Python, 19 passages, 0 differences
 python test_clock.py              # the Clock reader's own 62 tests
 ```
 
-`build_clock.py` and `clock.py` now also build and load the search library on Linux and macOS (`libclocksearch.so`), so the reader's tests and these run there.
+`build_clock.py` and `clock.py` now also build and load the search library on Linux and macOS (`libclocksearch.so`), so the reader's tests and these run there. `engrave_view.py` and `route_test.py` build there too.
 
 ### What was verified, and what was not
 
