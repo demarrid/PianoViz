@@ -99,6 +99,53 @@ def missed_heads(gray, mask, systems, dets):
     return out
 
 
+VOUCHED, UNLIKE, ENOUGH = .7, .8, 5                  # likeness asked of a place the detector did point to, if it may be a rest, and certain heads
+
+
+def resemblance(gray, heads, sp, zoom=1):
+    """How much every point of a page looks like its certain solid heads, or None where it has too few. The heads may be
+    given on an enlarged page."""
+    sure = [h for h in heads if h.conf > SURE and h.kind in SOLID and not h.grace]
+    if len(sure) < ENOUGH:
+        return None
+    groups = {}
+    for h in sure:                                   # on a line, in a space and off the staff they have other surroundings
+        for k in ('all', h.pos % 2 if abs(h.pos) < 5 else 2):
+            groups.setdefault(k, []).append((int(round(h.x/zoom)), int(round(h.y/zoom))))
+    g = smooth(gray, sp/zoom)
+    return np.max([likeness(g, v, int(.85*sp/zoom), int(.62*sp/zoom), ENOUGH) for v in groups.values()], 0)
+
+
+def vouched(gray, ink, systems, heads, reserve):
+    """The heads of a reserve that look just like the certain ones of the page, moved to where they look so.
+
+    The detector sometimes sees a plain head at one scale only, or draws far too wide a box around it, most often on the
+    middle line. Its doubt says little there. The ink does."""
+    from pitch import place
+    faint = [h for h in reserve if h.conf > .1 and h.kind in SOLID and not h.grace]
+    if not faint:
+        return []
+    sp = float(np.median([s.space for y in systems for s in y.staves]))
+    look = resemblance(gray, heads, sp)
+    if look is None:
+        return []
+    out, r = [], int(round(.3*sp))
+    for h in faint:
+        x, y = max(0, int(round(h.x))-r), max(0, int(round(h.y))-r)
+        near = look[y:y+2*r+1, x:x+2*r+1]
+        # the bar of an old quarter rest comes close to a quarter's head
+        if not near.size or near.max() < (UNLIKE if h.kind == 'quarter' else VOUCHED):
+            continue
+        dy, dx = np.unravel_index(int(near.argmax()), near.shape)
+        h.x, h.y, h.w, h.h, h.look = float(x+dx), float(y+dy), 1.25*sp, sp, float(near.max())
+        c = place(ink, systems[h.system], h)
+        if c:
+            cost, h.staff, h.pos, h.off, h.ledger = c[0]
+            h.others = [(q[1], q[2], q[0]-cost) for q in c[1:]]
+            out.append(h)
+    return out
+
+
 def missed_signs(gray, page):
     """Detections for accidentals directly beside a head, where the page's own signs show what they look like."""
     if not page.systems:

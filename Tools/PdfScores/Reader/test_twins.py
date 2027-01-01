@@ -164,6 +164,47 @@ class Heads(unittest.TestCase):
         self.assertTrue(twins.holds(stem, 88., 178., [], SP))
 
 
+class VouchedHeads(unittest.TestCase):
+    """Heads the detector saw at one scale only, or with a far too wide box."""
+    def read(self, change):
+        s = Sheet()
+        s.rows()
+        change(s)
+        with TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            cv2.imwrite(str(tmp/'001.png'), s.gray())
+            cache = tmp/'evidence/drawn/001.pkl'
+            evidence.save(cache, dict(shape=s.gray().shape, dets=s.dets, tokens=[]))
+            with patch.object(clockread, 'GEOMETRY', tmp/'pages'), patch.object(clockread, 'CACHE', tmp/'evidence'):
+                page, _, _ = clockread.page_of(tmp/'001.png', cache)
+        return page, s
+
+    def doubt(self, s, conf=.15, wide=1.):
+        """Make the detector doubt one plain head, and return its place."""
+        d = next(d for d in s.dets if d['cls'].startswith('note_'))
+        x, y = centre(d)
+        w, h = (d['xyxy'][2]-d['xyxy'][0])*wide/2, (d['xyxy'][3]-d['xyxy'][1])*(1+(wide-1)/2)/2
+        d.update(conf=conf, xyxy=[x-w, y-h, x+w, y+h], votes={d['cls']: conf})
+        self.at = x, y
+
+    def there(self, page):
+        return sum(abs(h.x-self.at[0]) < .5*SP and abs(h.y-self.at[1]) < .3*SP for h in page.heads)
+
+    def test_a_plain_head_counts_whatever_the_detector_thinks(self):
+        for conf, wide in ((.15, 1.), (.15, 1.7), (.25, 1.7)):
+            self.assertEqual(self.there(self.read(lambda s: self.doubt(s, conf, wide))[0]), 1, (conf, wide))
+
+    def test_doubt_about_bare_paper_stays(self):
+        def blank(s):
+            x, y = 760, s.y(0, 0)
+            new = dict(next(d for d in s.dets if d['cls'].startswith('note_')))
+            new.update(conf=.15, xyxy=[x-12, y-10, x+12, y+10], votes={new['cls']: .15})
+            s.dets.append(new)
+            self.at = x, y
+        page, _ = self.read(blank)
+        self.assertEqual(self.there(page), 0)
+
+
 class ScreenedLedgerHeads(unittest.TestCase):
     def fixture(self, foreign_count=2, ledger=True, confidence=.9, shift=0):
         s = Sheet()

@@ -13,7 +13,7 @@ from pitch import name_all, signs as page_signs
 import second_look, twins
 from evidence import CACHE, ROOT, OLIMPIC
 
-GEOMETRY = ROOT/'Saved/Omr/clock/pages27'
+GEOMETRY = ROOT/'Saved/Omr/clock/pages28'
 WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
 
 
@@ -250,8 +250,13 @@ def page_of(png, cache):
     # Measure reserves separately so their boxes cannot displace a stronger head or turn its stem.
     faint = [h for h in heads(ink, systems, data['dets'], floor=.08) if h.conf < FAINT and not h.grace]
     reserve = refine(ink, Page(systems, faint, [], page.dets)).heads
+    plain = refine(ink, Page(systems, twins.vouched(gray, ink, systems, page.heads, reserve+[h for h in page.heads if h.conf < .3]), [], page.dets)).heads
     attach(ink.m, refine(ink, page), gray, reserve)
     across(ink, page)
+    back = [h for h in plain if h.line and h.core > .9 and not any(
+        o is h or o.system == h.system and abs(o.x-h.x) < .6*o.w and abs(o.y-h.y) < .6*o.h for o in page.heads)]
+    page.heads = sorted(page.heads+back, key=lambda h: (h.system, h.bar, h.x))
+    reserve = [h for h in reserve if not any(h is b for b in back)]
     page.reserve = reserve + [h for h in page.heads if not h.grace and not standing(h, page.dets)]
     page.heads = [h for h in page.heads if standing(h, page.dets)]
     page.dets = page.dets+twins.missed_signs(gray, page)
