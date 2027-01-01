@@ -12,7 +12,7 @@
   Engine/Config/**                                    | Unreal Engine
   Manifest_*.txt                                      | List of files, written by Unreal
 ! Vision/Binaries/Win64/Vision-Win64-Shipping.exe     | The game
-  Vision/Binaries/Win64/*.dll                         | Unreal Engine and Microsoft Visual C++ runtime
+  Vision/Binaries/Win64/*.dll                         | Unreal Engine, Microsoft Visual C++ runtime
   Vision/Binaries/Win64/D3D12/**                      | Microsoft Agility SDK
 ! Vision/Content/Paks/*.pak                           | The game's cooked content
   Vision/Content/Paks/*.ucas                          | The game's cooked content
