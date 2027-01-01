@@ -19,6 +19,12 @@ Use the output directory printed by `verify.py`. It checks for failed pages, inv
 
 `score.py` accepts one or more reference movements in order. It aligns bars by pitch content, then measures pitch and onset F1 within each aligned bar. Each onset matches at most once, within one step on a 16-step-per-quarter grid. Simultaneous unisons count once. Grace notes and tied continuations are excluded from the reference. Unmatched notes count against the score. This measures written pitch and beat placement. It does not assess duration, expression, tempo or audio quality.
 
+## Checking the drawn sheet
+
+`python Tools/PdfScores/Reader/test_clutter.py` lays out passages after K. 265 and Mazeppa with the game's own engraver, without the game. It fails if a tuplet number, bracket, beam, sign or word lies over something else, if one group is numbered twice, or if bars with the same rhythm are beamed or numbered differently. The passages are in `notation_cases.py`. They were written by hand to carry the figures of the pieces, and are not copied from an edition.
+
+`python Tools/PdfScores/Reader/clutter.py a.sheet b.sheet show` counts the same things in any score written by the importer's `-Sheet` diagnostic. `beams_differ` is not always a fault: a slur, a change of clef or a turn of the stems may part a beam. `engrave_test in.sheet out.sheet 0 played` writes the notes down afresh, as the game does with a performance or a MIDI file.
+
 ## Studio regression checks
 
 In a silent offscreen game run with the editor closed, use `-game -RenderOffscreen -PreviewFrame -nosound -NoMIDI` and one of the following combinations. The game captures the frame at five seconds and exits at nine. Studio writes go to `Saved/Tests/VisionStudio`.

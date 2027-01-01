@@ -143,6 +143,8 @@ def read(path):
             bars.append([float(x) for x in w[1:]])
         elif w and w[0] == 'note':
             notes.append(dict(zip(FIELDS, map(float, w[1:]))))
+            if notes[-1]['bar'] < 0:                     # a performance leaves it to the beat
+                notes[-1]['bar'] = max(0, sum(b[0] < notes[-1]['beat']+.01 for b in bars)-1)
     return bars, notes
 
 
@@ -150,8 +152,8 @@ def twice(system):
     """Tuplet numbers over or under one place of one staff."""
     numbers = [i for i in system['items'] if i['kind'] == 0 and 0xE880 <= i['code'] <= 0xE889]
     middle = (system['treble']+system['bass'])/2
-    numbers = sorted((i['y'] > middle, i['x']) for i in numbers)
-    return sum(a[0] == b[0] and abs(a[1]-b[1]) < .7 for k, a in enumerate(numbers) for b in numbers[k+1:])
+    numbers = sorted((i['y'] > middle, i['x'], i['y']) for i in numbers)
+    return sum(a[0] == b[0] and abs(a[1]-b[1]) < .7 and abs(a[2]-b[2]) < 7 for k, a in enumerate(numbers) for b in numbers[k+1:])
 
 
 def uneven(path, systems):

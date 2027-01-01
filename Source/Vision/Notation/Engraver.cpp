@@ -511,27 +511,27 @@ private:
 			for (FChord& First : Plans[b].Chords)
 			{
 				if (!IsShort(First) || Used.count(&First)) continue;
-				std::vector<FChord*> Notes = {&First};
+				std::vector<FChord*> Line = {&First};
 				Used.insert(&First);
 				for (bool bMore = true; bMore;)
 				{
 					FChord* Next = nullptr;
 					for (FChord& C : Plans[b].Chords)
-						if (C.Staff == First.Staff && C.Voice == First.Voice && IsShort(C) && !Used.count(&C) && Follows(*Notes.back(), C)
-							&& (!Next || (C.Beam >= 0 && C.Beam == Notes.back()->Beam))) Next = &C;
+						if (C.Staff == First.Staff && C.Voice == First.Voice && IsShort(C) && !Used.count(&C) && Follows(*Line.back(), C)
+							&& (!Next || (C.Beam >= 0 && C.Beam == Line.back()->Beam))) Next = &C;
 					bMore = Next != nullptr;
-					if (Next) { Notes.push_back(Next); Used.insert(Next); }
+					if (Next) { Line.push_back(Next); Used.insert(Next); }
 				}
-				if (Notes.size() < 2) continue;
+				if (Line.size() < 2) continue;
 				char Buffer[32];
 				std::snprintf(Buffer, sizeof(Buffer), "%.3f ", First.Beat - Bar.Beat + Skipped);
 				FRun Run;
 				Run.Rhythm = Meter + Buffer;
-				for (const FChord* C : Notes) Run.Rhythm += Name(*C);
+				for (const FChord* C : Line) Run.Rhythm += Name(*C);
 				bool bFree = true;
-				for (size_t i = 0; i + 1 < Notes.size(); ++i)
+				for (size_t i = 0; i + 1 < Line.size(); ++i)
 				{
-					FChord &A = *Notes[i], &B = *Notes[i + 1];
+					FChord &A = *Line[i], &B = *Line[i + 1];
 					const double In = (B.Beat - Bar.Beat + Skipped) / Unit, Off = In - std::floor(In + .004);
 					// Thirty-seconds and shorter are often parted at the half beat.
 					const bool bHalf = std::abs(Off - .5) < .004 && std::min(A.Type, B.Type) >= 5;
@@ -2131,6 +2131,8 @@ private:
 						It = std::get<2>(*It) == T.bInner && *It != std::make_tuple(T.Number, T.Type, T.bInner) ? Known.erase(It) : std::next(It);
 					if (!Known.emplace(T.Number, T.Type, T.bInner).second) continue;
 				}
+				// After a mixed group the next even one is counted again.
+				else if (T.Type >= 3) Known.erase(std::make_tuple(T.Number, T.Type, T.bInner));
 				if (!bHidden) Show.push_back(M.Tuplet);
 			}
 		}
@@ -2422,7 +2424,7 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 			if (Lines[v].empty()) return .2 + .01 * v;
 			const FGroup& Last = Lines[v].back();
 			if (Last.End >= Group.Beat + .5 || Last.Beat > Group.Beat - 1e-4) return 1e3;
-			return std::abs(Last.End - Group.Beat) * (Last.End > Group.Beat ? 4 : 1) + std::abs(Height(Last) - Height(Group)) * .02;
+			return std::abs(Last.End - Group.Beat) + std::abs(Height(Last) - Height(Group)) * .03;
 		};
 		for (auto& Moment : Moments)
 		{
@@ -2449,12 +2451,13 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 				Lines[Voice].push_back(Group);
 			}
 		}
-		// The second voice alone is the first.
+		// The second voice alone is the first, but it changes over only where a beat begins or after a silence.
 		for (size_t i = 0; i < Lines[1].size();)
 		{
 			const FGroup Group = Lines[1][i];
 			const auto At = std::lower_bound(Lines[0].begin(), Lines[0].end(), Group.Beat, [](const FGroup& A, double Beat) { return A.Beat < Beat; });
-			if ((At != Lines[0].end() && At->Beat < Group.End - 1e-3) || (At != Lines[0].begin() && (At - 1)->End > Group.Beat + 1e-3)) { ++i; continue; }
+			if ((At != Lines[0].end() && At->Beat < Group.End - 1e-3) || (At != Lines[0].begin() && (At - 1)->End > Group.Beat + 1e-3)
+				|| (i && std::abs(Lines[1][i - 1].End - Group.Beat) < 1e-3 && std::floor(Lines[1][i - 1].Beat + 1e-3) == std::floor(Group.Beat + 1e-3))) { ++i; continue; }
 			Lines[0].insert(At, Group);
 			Lines[1].erase(Lines[1].begin() + i);
 		}

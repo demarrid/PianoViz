@@ -9,3 +9,4 @@ Newest first. The part for a version is what players read before they update, so
 * Extras, such as the two readers for PDF sheet music, are downloaded from inside Vision when you want them.
 * Expressive playing is worked out from the score alone. Nothing in Vision was learned from recordings of pianists.
 * Scores are saved as PDF without any extra software.
+* The sheet is calmer. Equal rhythms are beamed alike, a tuplet is numbered once, and its number keeps clear of slurs, beams and notes.
