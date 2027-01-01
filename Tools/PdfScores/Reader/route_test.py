@@ -5,7 +5,7 @@ HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parents[2]/'Source/Vision'
 
 
-FILES = [HERE/'route_test.cpp', SOURCE/'Performance/ScorePerformer.cpp', SOURCE/'Performance/ScoreRoute.cpp']
+FILES = [HERE/'route_test.cpp', SOURCE/'Performance/ScorePerformer.cpp', SOURCE/'Performance/ScoreRoute.cpp', SOURCE/'Performance/Strokes.cpp']
 
 
 def run():

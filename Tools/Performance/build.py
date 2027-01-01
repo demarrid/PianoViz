@@ -1,17 +1,28 @@
-"""Compile the interpreter as a command line program, for training and tests. Output stays under Saved."""
+"""Compile the interpreter as a command line program, for training and tests. Output stays under Saved.
+On Windows with Visual C++, elsewhere with the C++ compiler named by CXX, or c++."""
 import os, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/'Saved/Performance/bin'
-EXE = Path(os.environ.get('VISION_PERFORM', OUT/'perform.exe'))      # another name keeps a build apart from the one in use
+EXE = Path(os.environ.get('VISION_PERFORM', OUT/('perform.exe' if sys.platform == 'win32' else 'perform')))      # another name keeps a build apart from the one in use
 
 
 def build():
     OUT.mkdir(parents=True, exist_ok=True)
     src = ROOT/'Source/Vision'
-    files = [ROOT/'Tools/Performance/Perform.cpp']+[src/f'Performance/{n}.cpp' for n in ('Interpretation', 'InterpretationScore', 'InterpretationStyles', 'ScoreMap', 'ScorePerformer', 'ScoreRoute')]
+    files = [ROOT/'Tools/Performance/Perform.cpp']+[src/f'Performance/{n}.cpp' for n in ('Interpretation', 'InterpretationScore', 'InterpretationStyles', 'Strokes', 'ScoreMap', 'ScorePerformer', 'ScoreRoute')]
     if EXE.exists() and EXE.stat().st_mtime > max(f.stat().st_mtime for f in files+list((src/'Performance').glob('*.h'))) and '-force' not in sys.argv:
         return 0
+    if sys.platform != 'win32':
+        with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(4) as pool:
+            cxx = os.environ.get('CXX', 'c++')
+            objects = [Path(tmp)/f'{f.stem}.o' for f in files]
+            made = list(pool.map(lambda q: subprocess.run([cxx, '-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror', f'-I{src}', '-c', str(q[0]), '-o', str(q[1])], capture_output=True, text=True), zip(files, objects)))
+            made.append(subprocess.run([cxx, *map(str, objects), '-o', str(EXE)], capture_output=True, text=True)) if not any(r.returncode for r in made) else None
+            for r in made:
+                print(r.stdout[-6000:]+r.stderr[-6000:], end='')
+            return max(r.returncode for r in made)
     vswhere = 'C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe'
     vs = subprocess.check_output([vswhere, '-latest', '-products', '*', '-property', 'installationPath'], text=True).strip()
     with tempfile.TemporaryDirectory() as tmp:

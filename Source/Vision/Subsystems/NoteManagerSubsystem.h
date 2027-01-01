@@ -276,6 +276,8 @@ public:
 	/** Changes on load and whenever the active performance changes. */
 	int32 GetSheetRevision() const { return SheetRevision; }
 	double BeatToTime(double Beat) const;
+	/** Where playing begins so that everything from this beat on is struck: at a bar line, its grace notes and a melody that comes early too. */
+	double StartOf(double Beat) const;
 	double TimeToBeat(double Seconds) const;
 	/** Zero-based printed bar at a beat of the performance. */
 	int32 GetBarAt(double Beat) const;

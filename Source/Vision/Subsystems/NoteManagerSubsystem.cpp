@@ -528,6 +528,15 @@ double UNoteManagerSubsystem::BeatToTime(double Beat) const
 	return A.Time + (Beat - A.Beat) * (After->Time - A.Time) / FMath::Max(1e-9, After->Beat - A.Beat);
 }
 
+double UNoteManagerSubsystem::StartOf(double Beat) const
+{
+	const double Time = BeatToTime(Beat);
+	const int32 Visit = GetVisitAt(Beat);
+	if (Beat <= 0. || !VisitOn.IsValidIndex(Visit) || Visit >= int32(Page.Visits.size()) || FMath::Abs(Page.Visits[Visit].Beat - Beat) > 1e-3) return Time;
+	// What sounds exactly at the place of a jump counts as played, so it begins a moment before.
+	return FMath::Max(0., FMath::Clamp(VisitOn[Visit] - .002, Time - 1., Time));
+}
+
 int32 UNoteManagerSubsystem::GetVisitAt(double Beat) const
 {
 	const auto After = std::upper_bound(Page.Visits.begin(), Page.Visits.end(), Beat + 1e-3,
@@ -562,7 +571,7 @@ void UNoteManagerSubsystem::SeekSheet(double Beat)
 	for (const Performer::FVisit& Visit : Page.Visits)
 	{
 		if (Visit.Bar != Bar) continue;
-		const double Time = BeatToTime(Visit.Beat + Beat - Page.Written.Bars[Bar].Beat);
+		const double Time = StartOf(Visit.Beat + Beat - Page.Written.Bars[Bar].Beat);
 		if (Best < 0. || FMath::Abs(Time - Position) < FMath::Abs(Best - Position)) Best = Time;
 	}
 	if (Best >= 0.) Seek(Best);
@@ -1300,12 +1309,12 @@ int32 UNoteManagerSubsystem::PlaybackVelocity(const FRecordedEvent& E) const
 // Keep markers in beats, so switching performance or matching a video keeps the passage.
 double UNoteManagerSubsystem::LoopStart() const
 {
-	return LoopA < 0 ? 0. : FMath::Clamp(BeatToTime(LoopA),0.,FMath::Max(0.,Duration-.1));
+	return LoopA < 0 ? 0. : FMath::Clamp(StartOf(LoopA),0.,FMath::Max(0.,Duration-.1));
 }
 
 double UNoteManagerSubsystem::LoopEnd() const
 {
-	return LoopB < 0 ? Duration : FMath::Min(Duration, FMath::Max(LoopStart()+.1,BeatToTime(LoopB)));
+	return LoopB < 0 ? Duration : FMath::Min(Duration, FMath::Max(LoopStart()+.1,StartOf(LoopB)));
 }
 
 void UNoteManagerSubsystem::SetLoopPoint(bool bEnd)

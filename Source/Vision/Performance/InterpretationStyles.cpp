@@ -51,6 +51,7 @@ const FKnob Knobs[KnobCount] =
 	{"ornament_speed", "Ornament speed", G::Articulation, 50, 200, 100, 1, "%", false, "Speed of trills, turns, mordents and grace notes."},
 	{"ornament_level", "Ornament emphasis", G::Articulation, -100, 150, 0, 1, "%", false, "Weight of ornaments against the notes they decorate."},
 	{"grace_time", "Grace notes", G::Articulation, 0, 100, 0, 1, "%", false, "At 0 they come before the beat, at 100 they start on it."},
+	{"appoggiatura", "Long appoggiaturas", G::Articulation, 0, 100, 100, 1, "%", false, "How much of its printed length a small note without a stroke takes from its main note, a step away. At 0 it is as short as any other grace note."},
 
 	{"pedal_depth", "Pedal depth", G::Pedal, 0, 100, 100, 1, "%", true, "How far the sustain pedal goes down."},
 	{"pedal_length", "Pedal length", G::Pedal, 0, 100, 92, 1, "%", false, "How much of each harmony is held by the pedal."},

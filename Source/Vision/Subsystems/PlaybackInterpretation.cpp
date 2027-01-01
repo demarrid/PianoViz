@@ -191,8 +191,8 @@ void UNoteManagerSubsystem::SeekSourceBar(int32 Bar)
 {
 	const double Beat = SourceBeat(Bar);
 	// Whoever goes to another piece has finished repeating this one.
-	if (bLoop && (BeatToTime(Beat) < LoopStart() - .01 || BeatToTime(Beat) >= LoopEnd())) ReleaseLoop();
-	Seek(Beat <= 0 ? 0. : BeatToTime(Beat));
+	if (bLoop && (StartOf(Beat) < LoopStart() - .01 || StartOf(Beat) >= LoopEnd())) ReleaseLoop();
+	Seek(Beat <= 0 ? 0. : StartOf(Beat));
 }
 
 void UNoteManagerSubsystem::ReleaseLoop()
@@ -211,7 +211,7 @@ void UNoteManagerSubsystem::PlaySourceBars(int32 First, int32 End, bool bRepeat)
 	bLoop = bRepeat;
 	LoopA = bRepeat ? A : -1.;
 	LoopB = bRepeat && !bLast ? B : -1.;
-	Seek(A <= 0 ? 0. : BeatToTime(A));
+	Seek(A <= 0 ? 0. : StartOf(A));
 	StopBeat = bRepeat || bLast ? -1. : B;
 	StartPlayback();
 }

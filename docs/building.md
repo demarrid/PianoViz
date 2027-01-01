@@ -67,6 +67,7 @@ Source/Vision/
 │   ├── ScoreMap.h/.cpp          Pieces, movements and sections of a score, and corrections
 │   ├── Interpreter.h/.cpp       What the player chose, profiles, import and export
 │   ├── PreparedPlayback.h/.cpp  A performance with its ribbons and page, made in the background
+│   ├── Strokes.cpp              Grace notes, ornaments and repeated keys, so that every written note is struck
 │   ├── ScoreRoute.cpp           From the printed page to the order it is played in: repeats, endings, jumps
 │   └── PlaybackPlan.h/.cpp      Events and clock of one performance
 ├── Components/

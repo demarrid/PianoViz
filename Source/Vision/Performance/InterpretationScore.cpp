@@ -516,6 +516,7 @@ FAnalysisPtr Analyse(const FScore& Score, const ScoreMap::FMap* Map, int FirstBa
 			auto& First = A.Notes[It->second];
 			First.Length = std::max(First.Length, Note.Length); First.Marks |= Note.Marks;
 			if (First.Slur < 0) First.Slur = Note.Slur;
+			A.Same.push_back({i, First.Id});
 			continue;
 		}
 		A.Notes.push_back(Note);

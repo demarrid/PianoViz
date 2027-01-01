@@ -17,7 +17,7 @@ enum EKnob : int
 {
 	Strength, Rubato, RubatoScale, Breath, Elasticity, Cadence, Momentum, Micro, Precision, Hands, MelodyLead, ChordSpread, Rolling, Pause, Hold,
 	Range, Contrast, PhraseShape, Crescendo, Accents, Melody, Bass, Softness, Inner, Voicing, Repeats, Touch,
-	Legato, Shortness, NoteLength, Overlap, Release, PhraseGap, RepeatGap, OrnamentSpeed, OrnamentLevel, GraceTime,
+	Legato, Shortness, NoteLength, Overlap, Release, PhraseGap, RepeatGap, OrnamentSpeed, OrnamentLevel, GraceTime, Appoggiatura,
 	PedalDepth, PedalLength, PedalTiming, PedalClear, HalfPedal, Harmony, Blur, SoftPedal,
 	Learned, Reference, Markings, Structure, Freedom, Consistency, Variation,
 	Brightness, Hammer, Resonance, Sympathy, Damper, Noise, Width, Ambience, Reverb, Distance,
@@ -127,6 +127,7 @@ struct FAnalysis
 	double End = 0;
 	float Grid = 1;                              // 1 for notation, less for a MIDI file that was really played
 	bool bPlayed = false;
+	std::vector<std::pair<int, int>> Same;       // unisons between voices: the silent note and the one that sounds for it
 	std::shared_ptr<const struct FLevels> Levels;
 	std::shared_ptr<struct FForesight> Foresight; // the model's predictions, kept between changes of the settings
 	double Seconds(double Beat) const;
@@ -155,6 +156,8 @@ struct FPerformance
 	std::vector<Performer::FEvent> Events;
 	std::vector<Performer::FBeatPoint> Clock;
 	int Pedals = 0, Rolls = 0;
+	std::vector<std::pair<int, int>> Same;       // unisons: a note that is not struck, and the one that sounds for it
+	std::vector<int> Plain;                      // ornamented notes with no room for their ornament
 	float ReferenceShare = 0;                    // how much of the music a chosen recording covers
 };
 

@@ -1,5 +1,6 @@
 #include "Performance/Interpretation.h"
 #include "Performance/InterpretationParts.h"
+#include "Performance/Strokes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -494,6 +495,16 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			Extra[Last] += (Part(e, Pause) - 1) * std::min(Rest, 2.5) * .8;
 		}
 	}
+	std::vector<FGraceGroup> Small;
+	{
+		std::vector<FGraceNote> Graces;
+		for (const auto& G : A.Graces) Graces.push_back({G.Part, G.Voice, G.Hand, G.GraceOrder, A.bPlayed ? 0 : A.Text.Score.Notes[G.Id].Bar, G.Beat});
+		Small = GroupGraces(Graces);
+		// Time that the score puts in for small notes stands just before their beat.
+		for (const auto& G : Small) for (const auto& Place : G.Places)
+			if (const float Beats = A.bPlayed ? 0 : A.Text.Score.Notes[A.Graces[Place[0]].Id].MakeTime; Beats > 0 && G.Beat > Hair)
+				Extra[std::max(0, Cell(G.Beat) - 1)] += Beats * (A.Seconds(G.Beat) - A.Seconds(std::max(0., G.Beat - .5))) / std::min(.5, G.Beat);
+	}
 	for (size_t p = 1; p + 1 < A.Pieces.size(); ++p)
 	{
 		// One piece ends, the hall falls silent, the next begins.
@@ -723,67 +734,129 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 	}
 
 	// --- Ornaments -------------------------------------------------------------------------------------------------------------
-	struct FStroke { double On, Off; int Pitch; float Level; int Channel, Note, Event; };
 	std::vector<FStroke> Strokes;
 	Strokes.reserve(Notes.size() + 64);
 	const auto ChannelOf = [&](int Part) { return A.bPlayed ? Part : ChannelFor(Part); };
-	for (const auto& G : A.Graces)
+	std::vector<double> Slot(Notes.size());         // where each note would stand without expression
+	for (size_t i = 0; i < Notes.size(); ++i) Slot[i] = At(Notes[i].Beat);
+	struct FDoor { int Part, Voice; double Beat, Time; };
+	std::vector<FDoor> Doors;                       // where small notes begin. What sounds before them has to be over
+	for (const auto& G : Small)
 	{
-		auto It = std::lower_bound(Events.begin(), Events.end(), G.Beat - Hair, [](const FEventInfo& X, double B) { return X.Beat < B; });
+		const auto& Lead = A.Graces[G.Places[0][0]];
+		const auto It = std::lower_bound(Events.begin(), Events.end(), G.Beat - Hair, [](const FEventInfo& X, double B) { return X.Beat < B; });
 		const int e = It == Events.end() ? Count - 1 : int(It - Events.begin());
-		int Main = Events[e].First;
-		for (int i = Events[e].First; i < Events[e].First + Events[e].Count; ++i) if (Notes[i].Hand == G.Hand) Main = i;
-		const double Room = At(Events[e].Beat + Events[e].Gap) - At(Events[e].Beat);
-		int Many = 1;
-		for (const auto& Other : A.Graces) if (&Other >= &A.Graces.front() && std::abs(Other.Beat - G.Beat) < Hair && Other.Part == G.Part && Other.Hand == G.Hand) Many = std::max(Many, Other.GraceOrder);
-		double Late = Part(e, GraceTime), Each = std::min(.072 / (Knob(e, OrnamentSpeed) / 100), Late > .5 ? Room * .4 / Many : .2);
-		// They must not run into the note before. What has no room ahead of the beat falls on it.
-		double Before = .5;
-		for (int k = Events[e].Beat < G.Beat - Hair ? e : e - 1; k >= 0 && k > e - 12; --k)
+		const bool bHere = std::abs(Events[e].Beat - G.Beat) < 2 * Hair;
+		const double Moment = At(G.Beat);
+		// The main note is in their own voice. Where a page names voices differently, any note of that hand stands in for it.
+		const auto Voice = [&](int i) { return Notes[i].Part == G.Part && Notes[i].Voice == Lead.Voice; };
+		const auto Hand = [&](int i) { return Notes[i].Part == G.Part && Notes[i].Hand == G.Hand; };
+		const auto Find = [&](int k, const auto& Mine) { std::vector<int> Out_; for (int i = Events[k].First; i < Events[k].First + Events[k].Count; ++i) if (Mine(i)) Out_.push_back(i); return Out_; };
+		std::vector<int> Mains, Last;
+		if (bHere) { Mains = Find(e, Voice); if (Mains.empty()) Mains = Find(e, Hand); }
+		const int Back = Events[e].Beat < G.Beat - Hair ? e : e - 1;
+		for (int k = Back; k >= 0 && k > Back - 12 && Last.empty(); --k) Last = Find(k, Voice);
+		for (int k = Back; k >= 0 && k > Back - 12 && Last.empty(); --k) Last = Find(k, Hand);
+		FGraceRoom Room;
+		Room.Usual = .072 / (Knob(e, OrnamentSpeed) / 100);
+		Room.Late = Mains.empty() ? 0 : Part(e, GraceTime);
+		if (!Last.empty()) Room.Before = std::max(.01, Moment - Slot[Last[0]]);
+		float Level = Mains.empty() ? (Last.empty() ? 4.f : Plays[Last[0]].Level) : Plays[Mains.back()].Level;
+		double Base = Moment;
+		if (!Mains.empty())
 		{
-			bool bHand = false;
-			for (int i = Events[k].First; i < Events[k].First + Events[k].Count; ++i) bHand |= Notes[i].Hand == G.Hand;
-			if (bHand) { Before = std::max(.01, At(G.Beat) - At(Events[k].Beat)); break; }
+			double Next = At(Notes[Mains[0]].Beat + Notes[Mains[0]].Length);
+			for (int k = e + 1; k < Count && At(Events[k].Beat) < Next; ++k) if (!Find(k, Voice).empty()) Next = At(Events[k].Beat);
+			Room.After = Next - Moment;
+			double Sooner = 1e9;
+			for (int i : Mains) Sooner = std::min(Sooner, Plays[i].On);
+			Base = Sooner;
 		}
-		if (Each * Many * (1 - Late) > Before * .6)
+		else if (e + 1 <= Count) Room.After = std::max(.02, At(Events[e].Beat + Events[e].Gap) - Moment);
+		if (!A.bPlayed)
 		{
-			Each = std::min(Each, (Before * .6 + Room * .4) / Many);
-			Late = std::max(Late, 1 - Before * .6 / (Each * Many));
+			const auto& Page = A.Text.Score.Notes;
+			double Early = -1, Later = -1;
+			for (const auto& Place : G.Places)
+			{
+				const FNote& N = Page[A.Graces[Place[0]].Id];
+				if (N.StealBefore >= 0 && !Last.empty()) Early = std::max(0., Early) + N.StealBefore * (At(Notes[Last[0]].Beat + Notes[Last[0]].Length) - Slot[Last[0]]);
+				if (N.StealAfter >= 0 && !Mains.empty()) Later = std::max(0., Later) + N.StealAfter * (At(G.Beat + Notes[Mains[0]].Length) - Moment);
+				if (N.MakeTime > 0) Early = std::max(0., Early) + N.MakeTime * (A.Seconds(G.Beat + .5) - A.Seconds(std::max(0., G.Beat - .5))) / (.5 + std::min(.5, G.Beat));
+			}
+			Room.Previous = Early; Room.Following = Later;
+			if (Early < 0 && Later < 0 && G.Many() == 1 && G.Places[0].size() == 1 && Mains.size() == 1)
+				if (const double Beats = LongAppoggiatura(Page[Lead.Id], Page[Notes[Mains[0]].Id]) * Part(e, Appoggiatura); Beats > 0)
+					Room.Lean = std::max(0., At(G.Beat + Beats) - Moment);
+			if (Room.Lean <= Room.Usual) Room.Lean = 0;
 		}
-		const double On = At(G.Beat) - Each * std::max(1, G.GraceOrder) + Late * Each * Many;
-		Strokes.push_back({On, On + Each * 1.05, G.Pitch, Plays[Main].Level - .5f + Knob(e, OrnamentLevel) / 100, ChannelOf(G.Part), G.Id, e});
+		FGraceTiming T = FitGraces(Room, G.Many());
+		// The note before may come late by expression, or wait for small notes of its own.
+		if (!Last.empty())
+		{
+			double Later = 0;
+			for (int i : Last) Later = std::max(Later, Plays[i].On);
+			HoldBack(T, Later + .25 * Room.Before - Base, Room.After, G.Many());
+			if (Later + .02 < Base + T.First) for (int i : Last) Plays[i].Off = std::max(Plays[i].On + .02, std::min(Plays[i].Off, Base + T.First + .03));
+		}
+		Doors.push_back({G.Part, Lead.Voice, G.Beat, Base + T.First});
+		for (int k = 0; k < G.Many(); ++k)
+			for (const int g : G.Places[k])
+			{
+				const double On = Base + T.First + k * T.Each;
+				Strokes.push_back({On, On + T.Each * (Room.Lean > 0 ? 1.02 : 1.05), A.Graces[g].Pitch, Level + (Room.Lean > 0 ? .1f : -.5f) + Knob(e, OrnamentLevel) / 100, ChannelOf(G.Part), A.Graces[g].Id, e, Moment + T.First + k * T.Each});
+			}
 		// On the beat, the main note waits until its grace notes are over.
-		if (Late > 0 && G.GraceOrder <= 1) for (int i = Events[e].First; i < Events[e].First + Events[e].Count; ++i)
-			if (Notes[i].Hand == G.Hand) { const double New = At(G.Beat) + Late * Each * Many; Plays[i].Off = std::max(Plays[i].Off, New + .05); Plays[i].On = std::max(Plays[i].On, New); }
+		if (T.Main > 0) for (int i : Mains)
+		{
+			Plays[i].On += T.Main; Slot[i] += T.Main;
+			Plays[i].Off = std::max(Plays[i].Off, Plays[i].On + .05);
+			if (Room.Lean > 0) Plays[i].Level -= .35f;
+		}
 	}
 	for (int i = 0; i < int(Notes.size()); ++i)
 	{
 		const auto& N = Notes[i];
 		FPlay Play = Plays[i];
+		const bool bSign = (N.Marks & (Trill | Mordent | InvertedMordent | Turn)) != 0;
 		// An ornament stays inside its own note, or its last stroke would take the key from the next one.
-		if (N.Tremolo > 0 || (N.Marks & (Trill | Mordent | InvertedMordent | Turn))) Play.Off = std::max(Play.On + .05, std::min(Play.Off, At(N.Beat + N.Length) - .045));
+		double End = At(N.Beat + N.Length);
+		if (bSign || N.Tremolo > 0)
+		{
+			End -= std::min(.045, .15 * (End - Slot[i]));
+			for (const auto& D : Doors) if (D.Part == N.Part && D.Voice == N.Voice && D.Beat > N.Beat + Hair && D.Beat < N.Beat + N.Length + Hair) End = std::min(End, D.Time);
+			Play.Off = std::max(Play.On + .05, std::min(Play.Off, End));
+		}
 		const int e = N.Event, Fifths = A.Text.Score.Bars.empty() ? 0 : A.Text.Score.Bars[A.BarAt(N.Beat)].Fifths;
 		const double Length = Play.Off - Play.On, Speed = Knob(e, OrnamentSpeed) / 100;
 		const float Extra_ = Knob(e, OrnamentLevel) / 100;
-		const auto Put = [&](double On, double Off, int Pitch, float Level) { Strokes.push_back({On, Off, Pitch, Level, ChannelOf(N.Part), N.Id, e}); };
+		bool bFirst = true;
+		const auto Put = [&](double On, double Off, int Pitch, float Level)
+		{
+			Strokes.push_back({On, Off, Pitch, Level, ChannelOf(N.Part), N.Id, e, Slot[i] + On - Play.On, bFirst && Pitch == N.Pitch ? N.Beat : -1.});
+			bFirst = false;
+		};
 		const int Above = Neighbour(N.Pitch, Fifths, 1), Below = Neighbour(N.Pitch, Fifths, -1);
+		bool bDone = false;
 		if ((N.Marks & Trill) && Length > .18)
 		{
 			double T = Play.On, Step = .098 / Speed;
 			std::vector<double> Starts;
 			while (T < Play.Off - .05) { Starts.push_back(T); T += Step * (1 + .06 * Bell(Seed, uint32_t(N.Id), uint32_t(Starts.size())) * Loose(e)); Step = std::max(.071 / Speed, Step * .93); }
 			if (Starts.size() % 2 == 0 && Starts.size() > 1) Starts.pop_back();
-			for (size_t k = 0; k < Starts.size(); ++k)
+			bDone = Starts.size() > 2;
+			if (bDone) for (size_t k = 0; k < Starts.size(); ++k)
 				Put(Starts[k], k + 1 < Starts.size() ? Starts[k+1] : Play.Off, k % 2 ? Above : N.Pitch, Play.Level - (k ? .45f - Extra_ : 0) + .3f * k / Starts.size());
 		}
-		else if ((N.Marks & (Mordent | InvertedMordent)) && Length > .15)
+		else if (!(N.Marks & Trill) && (N.Marks & (Mordent | InvertedMordent)) && Length > .15)
 		{
 			const double Step = std::min(.068 / Speed, Length / 4);
 			Put(Play.On, Play.On + Step, N.Pitch, Play.Level + Extra_ * .5f);
 			Put(Play.On + Step, Play.On + 2 * Step, N.Marks & Mordent ? Below : Above, Play.Level - .35f + Extra_);
 			Put(Play.On + 2 * Step, Play.Off, N.Pitch, Play.Level - .05f);
+			bDone = true;
 		}
-		else if ((N.Marks & Turn) && Length > .24)
+		else if (!(N.Marks & (Trill | Mordent | InvertedMordent)) && (N.Marks & Turn) && Length > .24)
 		{
 			// Printed after its note, the turn leads into the next one.
 			const bool bLate = (N.Marks & DelayedTurn) != 0, bBelow = (N.Marks & InvertedTurn) != 0;
@@ -791,36 +864,35 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 			const int Order[4] = {bBelow ? Below : Above, N.Pitch, bBelow ? Above : Below, N.Pitch};
 			if (bLate) Put(Play.On, From, N.Pitch, Play.Level);
 			for (int k = 0; k < 4; ++k) Put(From + k * Step, k == 3 ? Play.Off : From + (k + 1) * Step, Order[k], Play.Level - (k || bLate ? .25f : 0) + Extra_ * .6f);
+			bDone = true;
 		}
-		else if (N.Tremolo > 0 && Length > .1)
+		else if (!bSign && N.Tremolo > 0)
 		{
-			const double Beat = At(N.Beat + 1) - At(N.Beat), Step = std::max(.078, Beat / (1 << N.Tremolo));
-			const int Many = std::max(1, int(std::lround(Length / Step)));
-			for (int k = 0; k < Many; ++k) Put(Play.On + k * Length / Many, Play.On + (k + .85) * Length / Many, N.Pitch, Play.Level - (k % 2 ? .22f : .05f));
+			const double Whole = End - Play.On;
+			const int Many = TremoloCount(N.Tremolo, N.Length, (At(N.Beat + N.Length) - At(N.Beat)) / N.Length);
+			if (Whole > Many * .02) for (int k = 0; k < Many; ++k) { Put(Play.On + k * Whole / Many, Play.On + (k + .85) * Whole / Many, N.Pitch, Play.Level - (k % 2 ? .22f : .05f)); bDone = true; }
 		}
-		else Put(Play.On, Play.Off, N.Pitch, Play.Level);
+		// Too short for its usual speed, the sign takes the whole written note. A dot shortens the last stroke only.
+		if (!bDone && bSign)
+		{
+			FNote Sign;
+			Sign.Pitch = N.Pitch; Sign.Marks = N.Marks;
+			const auto Signs = Squeeze(Sign, Play.On, End - Play.On, Above, Below);
+			for (const auto& S : Signs) Put(S.On, S.Off, S.Pitch, Play.Level + (S.Index ? Extra_ - .25f : Extra_ * .5f));
+			bDone = !Signs.empty();
+			if (!bDone) Out.Plain.push_back(N.Id);
+		}
+		if (!bDone) Put(Play.On, Play.Off, N.Pitch, Play.Level);
 	}
 
 	// A key must come up before it can be struck again.
-	std::stable_sort(Strokes.begin(), Strokes.end(), [](const FStroke& X, const FStroke& Y) { return X.On < Y.On; });
-	std::map<int, size_t> Down;
-	std::vector<bool> Skip(Strokes.size(), false);
-	for (size_t i = 0; i < Strokes.size(); ++i)
+	Out.Same = A.Same;
+	Strokes = Separate(std::move(Strokes), [&](const FStroke& Now, double Gap)
 	{
-		FStroke& Now = Strokes[i];
-		auto It = Down.find(Now.Channel * 128 + Now.Pitch);
-		if (It != Down.end())
-		{
-			FStroke& Last = Strokes[It->second];
-			const double Gap = Now.On - Last.On;
-			if (Gap < (A.bPlayed ? .004 : .028)) { Last.Off = std::max(Last.Off, Now.Off); Last.Level = std::max(Last.Level, Now.Level); Skip[i] = true; continue; }
-			// A MIDI file brings its own lengths, and without expression it keeps them.
-			const double Air = std::min<double>(Knob(Now.Event, RepeatGap) / 1000, Gap * (.1 + .24 * Knob(Now.Event, RepeatGap) / 90));
-			Last.Off = std::min(Last.Off, Now.On - Air * (A.bPlayed ? std::min(1.f, Part(Now.Event, Strength)) : 1.f));
-			Last.Off = std::max(Last.Off, Last.On + .015);
-		}
-		Down[Now.Channel * 128 + Now.Pitch] = i;
-	}
+		// A MIDI file brings its own lengths, and without expression it keeps them.
+		const double Air = std::min<double>(Knob(Now.Event, RepeatGap) / 1000, Gap * (.1 + .24 * Knob(Now.Event, RepeatGap) / 90));
+		return Air * (A.bPlayed ? std::min(1.f, Part(Now.Event, Strength)) : 1.f);
+	}, A.bPlayed, &Out.Same);
 
 	// --- Pedal ------------------------------------------------------------------------------------------------------------------
 	std::vector<FEvent> Control;
@@ -987,10 +1059,9 @@ FPerformance Perform(const FAnalysis& A, const std::vector<FRegion>& Given, cons
 		for (const auto& N : A.Notes) Programs[ChannelOf(N.Part)] = N.Part < int(A.Text.Score.Programs.size()) ? A.Text.Score.Programs[N.Part] : 0;
 		for (const auto& [C, P] : Programs) Out.Events.push_back({0, uint8_t(0xC0 | C), uint8_t(P), 0, -1});
 	}
-	for (size_t i = 0; i < Strokes.size(); ++i)
+	for (const auto& S : Strokes)
 	{
-		const auto& S = Strokes[i];
-		if (Skip[i] || S.Pitch < 0 || S.Pitch > 127) continue;
+		if (S.Pitch < 0 || S.Pitch > 127) continue;
 		const int V = std::clamp(int(std::lround(ToVelocity(S.Level))), 6, 127);
 		Out.Events.push_back({S.On + Lead, uint8_t(0x90 | S.Channel), uint8_t(S.Pitch), uint8_t(V), S.Note});
 		Out.Events.push_back({S.Off + Lead, uint8_t(0x80 | S.Channel), uint8_t(S.Pitch), 0, S.Note});
