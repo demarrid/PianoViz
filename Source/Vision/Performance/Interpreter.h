@@ -2,8 +2,8 @@
 
 #include "Performance/Interpretation.h"
 #include "Performance/PlaybackPlan.h"
-#include "Interpreter.generated.h"
 #include "VisionPaths.h"
+#include "Interpreter.generated.h"
 
 /** One way of playing: where it started from, what was changed, and which recordings it listens to. */
 USTRUCT()

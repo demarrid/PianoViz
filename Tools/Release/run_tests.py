@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = ['Tools/Release/test_release.py', *(f'Tools/PdfScores/Reader/test_{name}.py' for name in
-         ('beam_groups', 'clock', 'engraving', 'pdfpages', 'reader', 'score_pdf', 'signs', 'soundness', 'theory_repair'))]
+         ('beam_groups', 'clock', 'engraving', 'exact_bars', 'twins', 'census', 'pdfpages', 'reader', 'score_pdf', 'signs', 'soundness', 'theory_repair'))]
 
 
 def run(test):
