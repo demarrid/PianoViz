@@ -670,7 +670,11 @@ class Stems(unittest.TestCase):
         heads[1].box = [36, 172, 162, 188]
         staff = NS(space=self.SP, mid=lambda: 180, x0=0, x1=260, y=lambda x, k: 180-10*k)
         stemlines.attach(m, NS(heads=heads, systems=[NS(staves=[staff], bars=[0, 259])], dets=[]))
+        page = NS(heads=heads, systems=[NS(staves=[staff], bars=[0, 259])], dets=[])
         self.assertEqual([round(h.line.x) for h in heads], [61, 111, 161])
+        heads.append(NS(x=52, y=170, w=14, h=9, box=[45, 165, 59, 175], kind='quarter', grace=True, system=0, staff=0, bar=0, conf=1.))
+        stemlines.attach(m, page)
+        self.assertNotEqual(round(heads[1].line.x), 111)             # Mazeppa 130: a grace note shares the box
 
     def test_worn_stem_still_reaches_its_beam(self):
         a, b = (h.line for h in self.page(1, gap=6).heads)
