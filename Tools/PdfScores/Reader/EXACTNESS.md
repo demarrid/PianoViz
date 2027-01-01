@@ -111,3 +111,20 @@ quarter note**, not exact note duration, notation, grace notes, ties,
 staff/voice, or visual engraving. Check those separately. Do not alter the
 score reference to make a reader correction look successful, or use
 agreement with a reference edition in place of evidence from the scan.
+
+## Combined integration (1 January 2027)
+
+Integrated the outstanding reader, release, platform and census branches.
+The merger keeps the PDFium-compatible image loader and the ledger-head
+recovery in the same path. Windows Unreal Editor Development built after
+correcting the generated-header ordering. All 13 public release test
+suites passed (one Windows-only standalone PDF test skipped because a
+GCC-style compiler was unavailable; the PDF writer compiled in Unreal).
+Document-link checks passed.
+
+A full 112-score run on an isolated copy of the existing pages25 geometry
+produced **5,727/7,508** exact bars: seven won and zero lost against the
+previous main benchmark (5,720). On fresh pages26 geometry, S.141 no.6
+reproduced 176/220 exact bars, including the three earlier fixes. The full
+corpus has not been regenerated from scratch with pages26, and no game
+installer or Mac/Linux Unreal package has been published.
