@@ -1,4 +1,4 @@
-# PianoViz — UE5 MIDI Piano Visualizer
+# Vision — UE5 MIDI Piano Visualizer
 
 Real-time 3D piano visualizer for Unreal Engine 5.9.
 See [Rendering and controls](Rendering.md) for the local launcher, lighting modes and GPU checks.
@@ -41,7 +41,7 @@ Synthesia-style falling/rising note bars.
 - **Audiveris**, used for PDF import. Run `Tools\Setup-Pdf.ps1` to download it.
 - **Visual Studio project files.** Generate them as described below.
 
-`Play-PianoViz.ps1` expects the engine in `$HOME\Epic Games\UE_5.9`. Edit the path there if yours is elsewhere.
+`Play-Vision.ps1` expects the engine in `$HOME\Epic Games\UE_5.9`. Edit the path there if yours is elsewhere.
 
 ---
 
@@ -49,25 +49,25 @@ Synthesia-style falling/rising note bars.
 
 ### 1. Generate Visual Studio project files
 
-Right-click `PianoViz.uproject` → **Generate Visual Studio project files**
+Right-click `Vision.uproject` → **Generate Visual Studio project files**
 
 Or via command line:
 
 ```bat
 "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.exe" ^
   -projectfiles ^
-  -project="C:\Repositories\PianoViz\PianoViz.uproject" ^
+  -project="C:\Repositories\Vision\Vision.uproject" ^
   -game -rocket -progress
 ```
 
 ### 2. Compile
 
-Open `PianoViz.sln` in Visual Studio 2022, set configuration to
+Open `Vision.sln` in Visual Studio 2022, set configuration to
 **Development Editor | Win64**, press **Ctrl+Shift+B**.
 
 ### 3. Open in UE5 Editor
 
-Double-click `PianoViz.uproject`. The editor will detect the compiled module.
+Double-click `Vision.uproject`. The editor will detect the compiled module.
 
 ---
 
@@ -76,7 +76,7 @@ Double-click `PianoViz.uproject`. The editor will detect the compiled module.
 ### Create the level
 
 1. **File → New Level → Basic** (or Empty Level)
-2. Save it as `/Game/Maps/PianoVizMain`
+2. Save it as `/Game/PianoVizLevel.PianoVizLevel`
 
 ### Create materials
 
@@ -118,7 +118,7 @@ Suggested approach:
 
 ### HUD and GameMode
 
-Set **Default GameMode** to **PianoVizGameMode** in **Project Settings** under **Maps & Modes**. The GameMode builds the HUD, settings, preset browser, sheet and timeline directly in C++.
+Set **Default GameMode** to **VisionGameMode** in **Project Settings** under **Maps & Modes**. The GameMode builds the HUD, settings, preset browser, sheet and timeline directly in C++.
 
 ---
 
@@ -158,7 +158,7 @@ Set **Default GameMode** to **PianoVizGameMode** in **Project Settings** under *
 
 Click the play icon to start and the pause icon to hold the current position. Hover over an icon for its shortcut. Drag the timeline to any point, or click a place in the sheet music to play from there. In playback the tempo changes in steps of 5% from 25% to 200%, and clicking the tempo resets it. In live mode the same buttons set the speed of the measure lines.
 
-Choose **Straight** or **ML** in the top bar. The first time you use PianoViz, scores open in ML and MIDI files and recordings open in Straight. Clicking either option saves your preference for future imports and sessions. You can switch while paused or playing. The transport stays on the same musical beat at the same speed. Recording and matching to a video lock the choice until you finish recording or clear the match.
+Choose **Straight** or **ML** in the top bar. The first time you use Vision, scores open in ML and MIDI files and recordings open in Straight. Clicking either option saves your preference for future imports and sessions. You can switch while paused or playing. The transport stays on the same musical beat at the same speed. Recording and matching to a video lock the choice until you finish recording or clear the match.
 
 * **Straight** sends original MIDI or recorded timings, velocities and pedals to Felt. A printed score follows its written rhythm and explicit tempo changes, plays its repeats, and sounds trills, turns, mordents and tremolos in even note values.
 * **ML** plays the way you choose under **Interpretation**, with a model trained on recordings of pianists. The falling notes and sheet highlights follow that performance, including individual attacks in trills and tremolos. The staff rounds rhythms for readability.
@@ -182,7 +182,7 @@ Press **V** or the speaker icon beside the interpretation slider. This is the pi
 * **As the style likes** is the start: the interpretation style may colour the piano a little, as before. Once you choose a sound, styles leave it alone.
 * **Follow the room on screen** gives the recital hall, living room, upright and library scenes a sound of their own. It is off at first.
 
-Your sounds are in `Saved/PianoViz/Sounds.json`. The lid of a fitted sound is a guess, because a recording does not tell it for certain.
+Your sounds are in `Saved/Vision/Sounds.json`. The lid of a fitted sound is a guess, because a recording does not tell it for certain.
 
 ## Interpretation
 
@@ -190,12 +190,12 @@ Press **I** or the slider icon beside **ML**. Every change is worked out in the 
 
 * **Style** has 18 presets, from Faithful and Mechanically Precise to Romantic and Highly Expressive. Star the ones you like, blend one into another, or save, rename, import and export your own. **A** and **B** hold two complete interpretations. Press **C** to compare them at the same place in the music.
 * **Controls** shows the most useful sliders, or all 52 under **All controls**: timing, dynamics, articulation, pedal and interpretation. How the piano itself sounds has its own panel, **Sound**. Hover for what a slider does. The arrow beside a changed slider resets it.
-* **Recordings** lists the recordings that were studied. **Hear it** plays the recording while the score follows. **Share in the performance** makes ML play after that pianist, and several recordings of one work can be mixed. **Follow recording** sets how closely. **Add a recording** or **Search my folder** finds out which piece and which bars a new file holds, even if it is only part of the score. When PianoViz is not sure it asks you.
+* **Recordings** lists the recordings that were studied. **Hear it** plays the recording while the score follows. **Share in the performance** makes ML play after that pianist, and several recordings of one work can be mixed. **Follow recording** sets how closely. **Add a recording** or **Search my folder** finds out which piece and which bars a new file holds, even if it is only part of the score. When Vision is not sure it asks you.
 * **Pieces** lists the pieces and movements of a collection such as Liszt's S.139, with their tempo. Play one, repeat it, or play the whole book. Under **Correct this piece** you can split, join, rename, move the beginning or set the tempo. Corrections survive a new import, and each can be undone.
 
 The buttons at the top choose what you are changing: everywhere, only this piece, or only this section. **Another take** plays the same interpretation with new small variations. The lock keeps one take exactly the same every time.
 
-Your own presets, settings and corrections are in `Saved/PianoViz/Interpretation`. Original recordings are only ever read. Finding pieces and studying recordings needs the Python environment under `Saved/Omr` and FFmpeg. Without them ML still plays with the trained model in `Content/Performance`. [Tools/Performance](Tools/Performance/README.md) explains the training, the measurements and what the model does not do well.
+Your own presets, settings and corrections are in `Saved/Vision/Interpretation`. Original recordings are only ever read. Finding pieces and studying recordings needs the Python environment under `Saved/Omr` and FFmpeg. Without them ML still plays with the trained model in `Content/Performance`. [Tools/Performance](Tools/Performance/README.md) explains the training, the measurements and what the model does not do well.
 
 ---
 
@@ -209,7 +209,7 @@ To practise at your own pace, press **P** or choose **Playback** and select both
 
 Press **F5** to choose a preset or enter a name and click **Save preset**. Use **Update** to select an existing name, then **Update preset** to replace its settings. The six built-in presets stay available after resetting settings. Presets store appearance, keyboard, timing and velocity settings. They leave the current score, loop, playback speed, lighting engine and devices in place.
 
-Changes autosave locally after a short pause. The active setup and named presets live in `Saved/PianoViz/Studio.json`. The previous valid setup is retained in a backup file. Use **Sound & saving** to manage MIDI recording autosave. It writes one file per take under `Saved/PianoViz/Takes`, updating it every five seconds when new events arrive and once more on finish. **Ctrl+S** saves the current take while recording, or exports the loaded performance as a new MIDI file. MIDI export captures performance timing, dynamics and pedal events. The practice speed and monitoring adjustments stay separate. Choose **Open a take** under **Sound & saving** to browse the folder, or use **F2**.
+Changes autosave locally after a short pause. The active setup and named presets live in `Saved/Vision/Studio.json`. The previous valid setup is retained in a backup file. Use **Sound & saving** to manage MIDI recording autosave. It writes one file per take under `Saved/Vision/Takes`, updating it every five seconds when new events arrive and once more on finish. **Ctrl+S** saves the current take while recording, or exports the loaded performance as a new MIDI file. MIDI export captures performance timing, dynamics and pedal events. The practice speed and monitoring adjustments stay separate. Choose **Open a take** under **Sound & saving** to browse the folder, or use **F2**.
 
 ### Rendered pianos
 
@@ -245,9 +245,9 @@ Use a clear piano soundtrack and the same order of sections and repeats. Silent 
 ## Project structure
 
 ```
-Source/PianoViz/
-├── PianoVizTypes.h              Shared enums and structs (FNoteEvent, FRecordedEvent)
-├── PianoVizGameMode.h/.cpp      GameMode — spawns HUD widget
+Source/Vision/
+├── VisionTypes.h              Shared enums and structs (FNoteEvent, FRecordedEvent)
+├── VisionGameMode.h/.cpp      GameMode — spawns HUD widget
 ├── Actors/
 │   ├── PianoKeyActor.h/.cpp     One per key; press animation, Niagara burst
 │   ├── FallingNoteActor.h/.cpp  Note bar — live (rise) or playback (fall)
@@ -286,21 +286,21 @@ Source/PianoViz/
 
 Press **F2**, open a PDF of printed sheet music, then press **Play** when the note count appears. MIDI and uncompressed MusicXML work too. Import sets the Play button to the imported piece. Finishing a new recording switches it back to that recording.
 
-When you open a PDF, PianoViz asks which reader to use. A progress bar then shows the current step. Everything runs on this computer.
+When you open a PDF, Vision asks which reader to use. A progress bar then shows the current step. Everything runs on this computer.
 
 - **Clock** is the default and the more accurate reader. The first time, it reads the whole PDF with Python and the graphics card, even if you open only one section, so a long book takes a while. The reading is kept in `Saved/PdfScores/<hash>_clock` and later opens quickly. It needs the Python environment and models under `Saved/Omr`, which are not in this repository. See [how it works and what it still gets wrong](Tools/PdfScores/Reader/CLOCK.md).
   The sheet shows the printed page set again: its bars and lines, repeats and endings, slurs, dynamics, ornaments, tremolos and headings. Playback takes the repeats, endings, D.C., D.S. and Coda, and the playhead goes back with the music, in ML playback too. Covers and pages of text are skipped and named. A page of music that cannot be read stops the import with its number.
-- **Audiveris** is the earlier reader. PianoViz offers it when Clock is not set up or cannot read the file. The rest of this section is about Audiveris.
+- **Audiveris** is the earlier reader. Vision offers it when Clock is not set up or cannot read the file. The rest of this section is about Audiveris.
 
 On the command line, `-AudiverisScore` always uses Audiveris. `-ClockScore`, `-JointScore`, `-PulseScore` and `-VisualScore` use only a reading that was made earlier.
 
 Audiveris recognition uses [Audiveris 5.11.0](https://github.com/Audiveris/audiveris/releases/tag/5.11.0). On a fresh checkout run `Tools\Setup-Pdf.ps1` once in PowerShell. It downloads and verifies the Windows console release and extracts it under Tools. No separate Java setup is needed.
 
-Allow several minutes for a new score. PianoViz reads pages independently and shows the page count during import. It stores MusicXML for each page in `Saved/PdfScores/<hash>_pages`. An interrupted import can resume from the pages already saved. A PDF with multiple movements plays in page order.
+Allow several minutes for a new score. Vision reads pages independently and shows the page count during import. It stores MusicXML for each page in `Saved/PdfScores/<hash>_pages`. An interrupted import can resume from the pages already saved. A PDF with multiple movements plays in page order.
 
-PianoViz retries failed pages with different recognition settings. It can also check small, dense print at higher resolution when the first pass appears to have missed beams. It compares the readings before replacing a usable result. Oversized pages are read at the highest resolution that Audiveris accepts.
+Vision retries failed pages with different recognition settings. It can also check small, dense print at higher resolution when the first pass appears to have missed beams. It compares the readings before replacing a usable result. Oversized pages are read at the highest resolution that Audiveris accepts.
 
-Audiveris finds the notes, and PianoViz then works out when each is played. A small neural network in `Tools/PdfScores/rhythm-model.bin` rates the possible beat of every chord and the step to the next one. One Viterbi search picks the time signature across the bars, and another picks the most probable rhythm inside each bar. This runs on the CPU and only on PDF imports. Without the model file PianoViz falls back to a simpler repair and logs a warning. Whole bars of triplets printed without a 3 are the most common remaining rhythm mistake.
+Audiveris finds the notes, and Vision then works out when each is played. A small neural network in `Tools/PdfScores/rhythm-model.bin` rates the possible beat of every chord and the step to the next one. One Viterbi search picks the time signature across the bars, and another picks the most probable rhythm inside each bar. This runs on the CPU and only on PDF imports. Without the model file Vision falls back to a simpler repair and logs a warning. Whole bars of triplets printed without a 3 are the most common remaining rhythm mistake.
 
 If a page is incomplete, import the same PDF again to retry it. A separate warning lists pages where the reader found no staves, which can include title pages. Check those page numbers against the score. Diagnostics are in the PDF cache folder. To correct a page by hand, save a copy of its MusicXML outside the cache, edit it in a notation editor and open that copy directly. Opening an individual MusicXML file plays only that file.
 
@@ -321,7 +321,7 @@ Saved sheets are listed in the panel. Each one refers to the original file, so k
 
 ### Checking PDF imports
 
-After building PianoVizEditor, run the headless checks from the project directory with Python 3. The scripts use the standard library. Supply local score files and, for accuracy measurements, matching partwise MusicXML.
+After building VisionEditor, run the headless checks from the project directory with Python 3. The scripts use the standard library. Supply local score files and, for accuracy measurements, matching partwise MusicXML.
 
 ```powershell
 python Tools\PdfScores\verify.py --repeat "C:\Scores\example.pdf"
@@ -338,7 +338,7 @@ Use the output directory printed by `verify.py`. It checks for failed pages, inv
 
 ### Studio regression checks
 
-In a silent offscreen game run with the editor closed, use `-game -RenderOffscreen -PreviewFrame -nosound -NoMIDI` and one of the following combinations. The game captures the frame at five seconds and exits at nine. Studio writes go to `Saved/Tests/PianoVizStudio`.
+In a silent offscreen game run with the editor closed, use `-game -RenderOffscreen -PreviewFrame -nosound -NoMIDI` and one of the following combinations. The game captures the frame at five seconds and exits at nine. Studio writes go to `Saved/Tests/VisionStudio`.
 
 - `-ProbeControls` exercises F4, the computer keyboard, Ctrl+S, the preset panel, guided practice and MIDI reimport. Look for the Studio check results in the log.
 - `-ProbeSaveStudio -ProbePreset=4 -ProbeSettings=4` saves a test workspace and opens the preset browser. In a second run use `-ProbeLoadStudio` and check the restart result.

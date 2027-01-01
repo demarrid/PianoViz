@@ -1,4 +1,4 @@
-"""PDF to isolated PianoViz page cache. No references used during decoding."""
+"""PDF to isolated Vision page cache. No references used during decoding."""
 import argparse
 from collections import Counter
 from pathlib import Path

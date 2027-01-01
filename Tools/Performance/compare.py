@@ -57,13 +57,13 @@ def game(key, mode, *options):
     """A performance by the game. Pages without music at either end are left out, as the player would."""
     out = GAME/f"{key}.{mode}.txt"
     source = next(p for p in sorted(sc.SHEETS.glob('*.pdf')) if sc.digest(p) == key)
-    exe = sc.ROOT/'Binaries/Win64/UnrealEditor-PianoViz.dll'
+    exe = sc.ROOT/'Binaries/Win64/UnrealEditor-Vision.dll'
     sheet = out.with_suffix('.sheet')
     if out.exists() and sheet.exists() and out.stat().st_mtime > max(exe.stat().st_mtime, Path(__file__).stat().st_mtime):
         return out
     pages = [int(f.stem) for f in sorted(sc.folder(key).glob('[0-9]*.musicxml')) if b'<pitch>' in f.read_bytes()]
     GAME.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run([str(ENGINE), str(sc.ROOT/'PianoViz.uproject'), '-run=PianoPerform', f'-Score={source}', f'-Out={out}', f"-Clock={out.with_suffix('.clock')}", f'-Sheet={sheet}', f'-Pages={pages[0]}-{pages[-1]}', '-Seed=1', *options,
+    r = subprocess.run([str(ENGINE), str(sc.ROOT/'Vision.uproject'), '-run=PianoPerform', f'-Score={source}', f'-Out={out}', f"-Clock={out.with_suffix('.clock')}", f'-Sheet={sheet}', f'-Pages={pages[0]}-{pages[-1]}', '-Seed=1', *options,
                         '-nullrhi', '-unattended', '-nosound', '-nosplash', '-DisablePython', f"-abslog={out.with_suffix('.log')}"], stdout=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
     if r.returncode:
         raise RuntimeError(f'The game could not play {source.name} {mode}')
@@ -478,7 +478,7 @@ def listening():
 
 def names_of_presets():
     import re
-    text = (sc.ROOT/'Source/PianoViz/Performance/InterpretationStyles.cpp').read_text(encoding='utf8').split('Factory()')[1]
+    text = (sc.ROOT/'Source/Vision/Performance/InterpretationStyles.cpp').read_text(encoding='utf8').split('Factory()')[1]
     return {m[0]: (m[1], m[2]) for m in re.findall(r'\{?"([a-z_]+)", "([^"]+)", "([^"]+)"', text)}
 
 

@@ -1,6 +1,6 @@
-# Felt for PianoViz
+# Felt for Vision
 
-Import a PDF or uncompressed MusicXML score in PianoViz and press **Play**. The performer reads the complete score before playback. It uses the melody, bass, harmony, meter, rests and slurs to shape each phrase. The host queues about 0.4 seconds of events ahead and places notes within the device buffer. Live keys skip that queue.
+Import a PDF or uncompressed MusicXML score in Vision and press **Play**. The performer reads the complete score before playback. It uses the melody, bass, harmony, meter, rests and slurs to shape each phrase. The host queues about 0.4 seconds of events ahead and places notes within the device buffer. Live keys skip that queue.
 
 Choose **Straight** or **ML** in the top bar or press **B**. Both use the same Felt VST3. MIDI import handles format 0 and 1 with ticks per quarter note, including velocity, channel, programs, tempo changes, control changes and pitch bend. Pressure, SysEx and SMPTE timing are unsupported. The live device records keys and the three piano pedals.
 
@@ -17,7 +17,7 @@ Everything runs locally on a background thread, never on the audio thread. The s
 * The performer reads dynamic marks, crescendos and diminuendos, slurs, accents, tenuto, staccato, ties, ornaments, rolled chords, tremolo, grace notes, pedal changes, tempo changes and fermatas. It understands common words including *rit.*, *accel.*, *una corda*, *tre corde*, *pizz.*, *arco* and *senza vibrato*.
 * Press **I** in the game for the controls. Changes are heard at the next beat. Straight ignores them. With **Expression** and **Freedom** at 0 a MIDI file plays exactly as it does in Straight.
 * The sheet cursor follows the playback tempo map. When score recognition supplies no tempo, playback starts at 120 quarter notes per minute. The game reserves MIDI channel 1 for live notes during score playback and channel 10 for drums. Up to 14 written parts can have separate channels. Additional parts share channels.
-* The score interpreter lives in PianoViz. Loading the VST3 by itself gives a MIDI instrument. It has no notation input or editor.
+* The score interpreter lives in Vision. Loading the VST3 by itself gives a MIDI instrument. It has no notation input or editor.
 
 Felt is an independent implementation inspired by [NotePerformer's public version history](https://noteperformer.com/media/NotePerformer%20-%20Version%20History.pdf) and [controller guide](https://noteperformer.com/media/NotePerformer%20-%20Users%20Guide.pdf). It has its own instruments and interpretation rules.
 
@@ -54,7 +54,7 @@ A sound is one line of numbers such as `1 age=0.4 lid=0.2 room=0.5`. The 1 is th
 
 ## Windows build and tests
 
-Close PianoViz and keep the editor closed while rebuilding. The local build uses JUCE 8.0.6, CMake 4.5.2, Visual Studio 2026 x64 and an AVX2/FMA CPU. The game loads `Instrument/Bin/PianoHost.exe` and the adjacent `Felt.vst3` bundle. Keep the complete bundle including `Contents/Resources/Felt.bank`. If the bank is absent, the voice models remain available. The host selects the Windows default playback device at startup.
+Close Vision and keep the editor closed while rebuilding. The local build uses JUCE 8.0.6, CMake 4.5.2, Visual Studio 2026 x64 and an AVX2/FMA CPU. The game loads `Instrument/Bin/PianoHost.exe` and the adjacent `Felt.vst3` bundle. Keep the complete bundle including `Contents/Resources/Felt.bank`. If the bank is absent, the voice models remain available. The host selects the Windows default playback device at startup.
 
 Run the following from the project root. Regenerate the bank only if needed. Bank creation uses Python 3.10+, requests, NumPy and SciPy, caches about 1.13 GB of source recordings under Intermediate, and writes a 274 MB bank. Playback is offline.
 
@@ -78,7 +78,7 @@ Add `-ML`, `-Straight` or `-Previous` (the performer before the trained one) to 
 
 ```powershell
 $engine = Join-Path $HOME 'Epic Games\UE_5.9\Engine'
-& "$engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\PianoViz.uproject" -run=PianoPerform "-Score=$score" "-Out=$PWD\Saved\take.txt" -ML -Seed=1 -nullrhi -unattended -nosound -nosplash -DisablePython
+& "$engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\Vision.uproject" -run=PianoPerform "-Score=$score" "-Out=$PWD\Saved\take.txt" -ML -Seed=1 -nullrhi -unattended -nosound -nosplash -DisablePython
 if ($LASTEXITCODE) { throw 'Score interpretation failed' }
 .\Instrument\Bin\PianoHost.exe --render .\Saved\take.txt .\Saved\take.wav
 ```

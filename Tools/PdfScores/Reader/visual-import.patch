@@ -1,5 +1,5 @@
---- a/Source/PianoViz/Parsing/SheetMusicParser.cpp
-+++ b/Source/PianoViz/Parsing/SheetMusicParser.cpp
+--- a/Source/Vision/Parsing/SheetMusicParser.cpp
++++ b/Source/Vision/Parsing/SheetMusicParser.cpp
 @@ -11,4 +11,6 @@
  #include "Async/ParallelFor.h"
  #include "Misc/CoreMisc.h"
@@ -56,8 +56,8 @@
 +		else FindRhythm(Seen);
  		// A marking moves with the chord it was read at.
  		const auto Move = [&Read, &Seen](double Beat, int32 Bar, int32 Voice = INDEX_NONE)
---- a/Source/PianoViz/PianoPerformCommandlet.cpp
-+++ b/Source/PianoViz/PianoPerformCommandlet.cpp
+--- a/Source/Vision/PianoPerformCommandlet.cpp
++++ b/Source/Vision/PianoPerformCommandlet.cpp
 @@ -56,4 +56,13 @@
  	const bool bStraight = FParse::Param(*Params, TEXT("Straight"));
  	if (bML && bStraight) return 1;

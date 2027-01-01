@@ -4,7 +4,7 @@ The application still uses Audiveris by default. This research reader needs a lo
 
 ## Local use
 
-From the PianoViz 5.9 project directory, with the editor closed and the existing Python 3.12 environment, run the following in PowerShell. The first command restores the pinned reader and verifies both weight hashes offline. For a clean environment see requirements.txt for the tested versions, including the CUDA 12.6 PyTorch wheels. The two recognition commands are alternatives. Both write to the same experimental cache for that PDF.
+From the Vision project directory, with the editor closed and the existing Python 3.12 environment, run the following in PowerShell. The first command restores the pinned reader and verifies both weight hashes offline. For a clean environment see requirements.txt for the tested versions, including the CUDA 12.6 PyTorch wheels. The two recognition commands are alternatives. Both write to the same experimental cache for that PDF.
 
 ```powershell
 $py = '.\Saved\Omr\env\Scripts\python.exe'
@@ -48,7 +48,7 @@ The raw and rules flags only affect PDF recognition. Raw means the cached Audive
 
 ## Provenance
 
-Includes [Copisteria by KobiMusic](https://github.com/kobimusic/copisteria), source snapshot 9d7583ff83e365b189eca52ba8d162a53f3ed848. The ZIP contains the upstream src subtree, taxonomy and notices unchanged. The [Copista-28m weights](https://huggingface.co/kobimusic/copista-28m) are revision 44464d11234a22ba23634ec8eb1e31e3b012021a, stored unchanged in binary parts with SHA-256 checks in setup_reader.py. The Apache 2.0 LICENSE and NOTICE here apply to those upstream materials. Preserve them with copies. The visual geometry, fusion, inference, selector, evaluation and application bridge are separate PianoViz work.
+Includes [Copisteria by KobiMusic](https://github.com/kobimusic/copisteria), source snapshot 9d7583ff83e365b189eca52ba8d162a53f3ed848. The ZIP contains the upstream src subtree, taxonomy and notices unchanged. The [Copista-28m weights](https://huggingface.co/kobimusic/copista-28m) are revision 44464d11234a22ba23634ec8eb1e31e3b012021a, stored unchanged in binary parts with SHA-256 checks in setup_reader.py. The Apache 2.0 LICENSE and NOTICE here apply to those upstream materials. Preserve them with copies. The visual geometry, fusion, inference, selector, evaluation and application bridge are separate Vision work.
 
 The local PyMuPDF package declares AGPL-3.0 or an Artifex commercial licence. It is not packaged here. Review distribution terms or replace rasterization before distribution. The existing rhythm model is used only by the baseline in these experiments. The handoff reports noncommercial ASAP training material. Local reference redistribution and downstream rights in newly fitted weights have not been cleared. Keep the selector and calibration experimental and local. No reference scores, MIDI, audio, or scans are vendored.
 

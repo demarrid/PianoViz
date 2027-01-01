@@ -1,4 +1,4 @@
-"""Exercise the local PianoViz importer and check written notes and playback events."""
+"""Exercise the local Vision importer and check written notes and playback events."""
 import argparse
 import math
 from pathlib import Path
@@ -40,7 +40,7 @@ def run(engine, source, directory, label, extra=()):
     notes = directory / f"{label}.notes"
     log = directory / f"{label}.log"
     result = subprocess.run([
-        engine / "Binaries/Win64/UnrealEditor-Cmd.exe", PROJECT / "PianoViz.uproject",
+        engine / "Binaries/Win64/UnrealEditor-Cmd.exe", PROJECT / "Vision.uproject",
         "-run=PianoPerform", f"-Score={source}", f"-Out={events}", f"-Notes={notes}",
         *extra, "-Seed=1", "-nullrhi", "-unattended", "-nosound", "-nosplash", f"-abslog={log}",
     ], cwd=PROJECT, creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL)

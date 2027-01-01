@@ -1,8 +1,8 @@
-# PianoViz rendering on Unreal Engine 5.9
+# Vision rendering on Unreal Engine 5.9
 
-Run `./Play-PianoViz.ps1` in PowerShell with the editor closed. It builds the local Development Editor target, then starts the fullscreen game. The project targets Windows DX12 and SM6.
+Run `./Play-Vision.ps1` in PowerShell with the editor closed. It builds the local Development Editor target, then starts the fullscreen game. The project targets Windows DX12 and SM6.
 
-**F6** cycles the lighting paths without respawning the keyboard or interrupting held notes. **F7** toggles between the dark orthographic practice view with beat lines and a perspective sky view with the horizon behind the keys. Launch options also work together, for example `./Play-PianoViz.ps1 -RenderMode ReSTIR -Sky`.
+**F6** cycles the lighting paths without respawning the keyboard or interrupting held notes. **F7** toggles between the dark orthographic practice view with beat lines and a perspective sky view with the horizon behind the keys. Launch options also work together, for example `./Play-Vision.ps1 -RenderMode ReSTIR -Sky`.
 
 | -RenderMode | Indirect light and occlusion | Reflections |
 | --- | --- | --- |
@@ -27,7 +27,7 @@ The game runs the exported weights inside a material. Python is only used to ret
 
 ```powershell
 $exe = "$HOME\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
-$line = '"{0}\PianoViz.uproject" -run=PianoAssets -BounceOnly -nullrhi -unattended -nosound -log=PianoAssets.log' -f $PWD
+$line = '"{0}\Vision.uproject" -run=PianoAssets -BounceOnly -nullrhi -unattended -nosound -log=PianoAssets.log' -f $PWD
 Start-Process -WindowStyle Hidden -FilePath $exe -ArgumentList $line -Wait
 ```
 

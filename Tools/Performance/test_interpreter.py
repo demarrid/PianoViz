@@ -133,9 +133,9 @@ def main():
         print(('ok    ' if good else 'FAIL  ')+what)
         if not good:
             bad.append(what)
-    names = [l.split('"')[1] for l in (sc.ROOT/'Source/PianoViz/Performance/InterpretationStyles.cpp').read_text(encoding='utf8').splitlines() if l.startswith('\t{"') and 'G::' in l]
-    ranges = {l.split('"')[1]: [float(v) for v in l.split('G::')[1].split(',')[1:4]] for l in (sc.ROOT/'Source/PianoViz/Performance/InterpretationStyles.cpp').read_text(encoding='utf8').splitlines() if l.startswith('\t{"') and 'G::' in l}
-    presets = [l.split('"')[1] for l in (sc.ROOT/'Source/PianoViz/Performance/InterpretationStyles.cpp').read_text(encoding='utf8').splitlines() if l.startswith('\t\t{"')]
+    names = [l.split('"')[1] for l in (sc.ROOT/'Source/Vision/Performance/InterpretationStyles.cpp').read_text(encoding='utf8').splitlines() if l.startswith('\t{"') and 'G::' in l]
+    ranges = {l.split('"')[1]: [float(v) for v in l.split('G::')[1].split(',')[1:4]] for l in (sc.ROOT/'Source/Vision/Performance/InterpretationStyles.cpp').read_text(encoding='utf8').splitlines() if l.startswith('\t{"') and 'G::' in l}
+    presets = [l.split('"')[1] for l in (sc.ROOT/'Source/Vision/Performance/InterpretationStyles.cpp').read_text(encoding='utf8').splitlines() if l.startswith('\t\t{"')]
     k = key('op13no8')
     F = engine.features(k)
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(8) as pool:

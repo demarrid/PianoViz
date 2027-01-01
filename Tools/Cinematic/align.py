@@ -1,4 +1,4 @@
-"""Map a PianoViz take to a local performance. Only timestamps return to Unreal."""
+"""Map a Vision take to a local performance. Only timestamps return to Unreal."""
 import hashlib
 import os
 from pathlib import Path
