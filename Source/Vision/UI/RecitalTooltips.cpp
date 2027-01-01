@@ -1,4 +1,5 @@
 #include "UI/RecitalTooltips.h"
+#include "UI/Kit/Tokens.h"
 
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
@@ -25,7 +26,9 @@ constexpr float TipFontSize = 14.f;
 const FSlateRoundedBoxBrush& TipBrush()
 {
 	static const FSlateRoundedBoxBrush Brush(Ink, 8.f, Line, 1.f);
-	return Brush;
+	static const Lacquer::FTheme P;
+    static const FSlateRoundedBoxBrush NewBrush(P.Base,Lacquer::T::PanelRadius,P.Edge,Lacquer::T::Hair);
+    return FParse::Param(FCommandLine::Get(),TEXT("OldInterface"))?Brush:NewBrush;
 }
 
 class SRecitalTip : public SToolTip
@@ -48,8 +51,8 @@ public:
 			[
 				SNew(STextBlock)
 				.Text(Args._Text)
-				.Font(UI(TipFontSize))
-				.ColorAndOpacity(Ivory)
+				.Font(FParse::Param(FCommandLine::Get(),TEXT("OldInterface"))?UI(TipFontSize):Lacquer::SettingsControlFont())
+				.ColorAndOpacity(FParse::Param(FCommandLine::Get(),TEXT("OldInterface"))?Ivory:Lacquer::FTheme().Ivory)
 				.WrapTextAt(WrapWidth)
 				.WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
 			]);
@@ -105,8 +108,9 @@ void SetTip(UWidget* Widget, const FText& Text)
 
 	UTextBlock* Label = NewObject<UTextBlock>(Card);
 	Label->SetText(Text);
-	Label->SetFont(UI(TipFontSize));
-	Label->SetColorAndOpacity(FSlateColor(Ivory));
+	const bool bOld=FParse::Param(FCommandLine::Get(),TEXT("OldInterface"));
+    Label->SetFont(bOld?UI(TipFontSize):Lacquer::SettingsControlFont());
+    Label->SetColorAndOpacity(FSlateColor(bOld?Ivory:Lacquer::FTheme().Ivory));
 	Label->SetWrapTextAt(WrapWidth);
 	Label->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
 	Label->SetVisibility(ESlateVisibility::HitTestInvisible);

@@ -81,6 +81,13 @@ void PlayVisionClick()
 	if (auto* NM = ButtonAudio.Get()) NM->ButtonClick();
 }
 
+void UNoteManagerSubsystem::InterfaceFeedback(int32 Kind,int32 Mode)
+{
+    if(Kind<1||Kind>6||Mode<=0||IsPlayingBack()||IsRecording())return;
+    if(Mode==1&&(!InterfaceHeld.IsEmpty()||bLivePedal||FPlatformTime::Seconds()-LastInterfaceNote<2.))return;
+    SendLine(FString::Printf(TEXT("U %d\n"),Kind));
+}
+
 void UNoteManagerSubsystem::ApplyVolume()
 {
 	Studio.MasterVolume = FMath::Clamp(Studio.MasterVolume, 0.f, 1.f);
@@ -215,7 +222,8 @@ void UNoteManagerSubsystem::HandleNoteOn(int32 MidiNote, int32 Velocity)
 		HandleNoteOff(MidiNote);
 		return;
 	}
-	// Playing along lights the keys. Playing after the end returns to live mode.
+	InterfaceHeld.Add(MidiNote); LastInterfaceNote=FPlatformTime::Seconds();
+    // Playing along lights the keys. Playing after the end returns to live mode.
 	if (CurrentMode == EVisionMode::Playback && bFinished) StopPlayback();
 
 	if (Look.LiveTouch > 0.f) SendNote(MidiNote, FMath::Clamp(FMath::RoundToInt(Velocity * Look.LiveTouch),1,127));
@@ -258,6 +266,7 @@ void UNoteManagerSubsystem::HandleNoteOn(int32 MidiNote, int32 Velocity)
 
 void UNoteManagerSubsystem::HandleNoteOff(int32 MidiNote)
 {
+    InterfaceHeld.Remove(MidiNote); LastInterfaceNote=FPlatformTime::Seconds();
 	SendNote(MidiNote, 0);
 	KeyUp(MidiNote);
 	EndLiveNote(MidiNote);
@@ -289,12 +298,14 @@ void UNoteManagerSubsystem::HandlePedal(int32 Controller, int32 Value)
 
 void UNoteManagerSubsystem::KeyDown(int32 MidiNote, int32 Velocity, int32 Hand)
 {
+    LastInterfaceNote=FPlatformTime::Seconds();
 	if (APianoKeyActor* Key = GetKeyActor(MidiNote)) Key->OnNoteOn(Velocity, GetHandColor(MidiNote, Hand), !InRenderedScene());
 	OnNoteOn.Broadcast(MidiNote, Velocity);
 }
 
 void UNoteManagerSubsystem::KeyUp(int32 MidiNote)
 {
+    LastInterfaceNote=FPlatformTime::Seconds();
 	if (APianoKeyActor* Key = GetKeyActor(MidiNote)) Key->OnNoteOff();
 	OnNoteOff.Broadcast(MidiNote);
 }
@@ -625,6 +636,7 @@ void UNoteManagerSubsystem::ResetTempo()
 
 void UNoteManagerSubsystem::StartRecording()
 {
+    SendLine(TEXT("U 0\n"));
 	if (CurrentMode == EVisionMode::Playback) StopPlayback();
 	SetMode(EVisionMode::Recording);
 	RecordingBuffer.Reset();
@@ -769,6 +781,7 @@ float UNoteManagerSubsystem::GetSheetKept(int32 Index) const
 
 void UNoteManagerSubsystem::StartPlayback()
 {
+    SendLine(TEXT("U 0\n"));
 	if (bIsPlayingBack) return;
 	if (bIsRecording) StopRecording();
 	if (ActivePlan.Events.IsEmpty()) return;
@@ -1317,6 +1330,21 @@ double UNoteManagerSubsystem::LoopEnd() const
 	return LoopB < 0 ? Duration : FMath::Min(Duration, FMath::Max(LoopStart()+.1,StartOf(LoopB)));
 }
 
+void UNoteManagerSubsystem::SetLoopRange(double From,double To,bool bSnapToBars)
+{
+    if(!HasPerformance()||IsRecording()||Duration<.1||!FMath::IsFinite(From)||!FMath::IsFinite(To))return;
+    if(From>To)Swap(From,To);
+    From=FMath::Clamp(From,0.,Duration);To=FMath::Clamp(To,0.,Duration);
+    if(bSnapToBars&&!Page.Visits.empty()){
+        const int32 A=FMath::Clamp(GetVisitAt(TimeToBeat(From)),0,int32(Page.Visits.size())-1);
+        const int32 B=FMath::Clamp(GetVisitAt(TimeToBeat(FMath::Max(From,To-.000001))),A,int32(Page.Visits.size())-1);
+        From=FMath::Clamp(BeatToTime(Page.Visits[A].Beat),0.,Duration);
+        To=FMath::Clamp(BeatToTime(Page.Visits[B].Beat+Page.Visits[B].Length),0.,Duration);
+    }
+    if(To-From<.1)return;
+    LoopA=TimeToBeat(From);LoopB=TimeToBeat(To);bLoop=true;
+    if(Position<LoopStart()||Position>=LoopEnd())Seek(LoopStart());else if(bIsPlayingBack)Seek(Position);
+}
 void UNoteManagerSubsystem::SetLoopPoint(bool bEnd)
 {
 	if (!HasPerformance() || IsRecording() || Duration < .1) return;

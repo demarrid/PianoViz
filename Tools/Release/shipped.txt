@@ -23,6 +23,7 @@
 ! Vision/Content/Fonts/Bravura.otf                    | Bravura
   Vision/Content/Fonts/Bravura-OFL.txt                | Bravura
   Vision/Content/Fonts/SourceSerif4-*                 | Source Serif 4
+  Vision/Content/Fonts/HankenGrotesk-*                 | Hanken Grotesk
   Vision/Content/Fonts/Jost-*                         | Jost*
   Vision/Content/Fonts/SortsMillGoudy-*               | Sorts Mill Goudy
   Vision/Content/Fonts/Tinos-*                        | Tinos
