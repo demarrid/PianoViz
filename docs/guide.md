@@ -6,6 +6,8 @@ Your files are in `%LOCALAPPDATA%\Vision\Saved`. Paste that into the address bar
 
 ## Start
 
+Vision shows a branded loading screen while the first studio map initializes. The moving indicator is indeterminate rather than an estimated percentage; the screen dismisses automatically when loading completes.
+
 1. Plug in your digital piano over USB before you start Vision, or press **Rescan** afterwards. Without one, turn on the computer keys and play on A S D F G H J K L.
 2. Play. Notes rise from the keys. **F4** records a take and finishes it.
 3. Or open a file, as described next.
@@ -59,14 +61,14 @@ Changes autosave locally after a short pause. The active setup and named presets
 
 ### Rendered pianos
 
-Open **F8 → Cinematic** and select **Stage Grand**, **Home Grand**, **Home Upright** or **Grand Library**. Click **Done** and play live or press **Space** with a take loaded. Each scene shows physical key motion without ribbons, key lights, sparks or score overlays. Move the mouse to bring back the controls. **F9** leaves or returns to the selected view. **Score view** restores notation and any loaded video. The same four rooms can stand behind the score, see below. Selecting a background video switches back to score view.
+Open **F8 â†’ Cinematic** and select **Stage Grand**, **Home Grand**, **Home Upright** or **Grand Library**. Click **Done** and play live or press **Space** with a take loaded. Each scene shows physical key motion without ribbons, key lights, sparks or score overlays. Move the mouse to bring back the controls. **F9** leaves or returns to the selected view. **Score view** restores notation and any loaded video. The same four rooms can stand behind the score, see below. Selecting a background video switches back to score view.
 
 The camera defaults to **Fixed**. **Slow pan and zoom** follows a 48-second spline across the 16:9 render, timed to playback so it pauses and seeks with the piece. This is a digital crop. 
 
 ### Cinematic playback
 
 1. Import a score or finish a recording. Pick **As written** or **Expressive**.
-2. Select **Score view** under **F8 → Cinematic** to see the animated score, or open **Settings → Cinematic** to add local media.
+2. Select **Score view** under **F8 â†’ Cinematic** to see the animated score, or open **Settings â†’ Cinematic** to add local media.
 3. Under **Behind the score** pick a room, or choose **Video or audio** for a file of your own. It loops beside the score at its own pace. Choose **Follow a recording** for a video or audio recording of the same music. The first match analyzes the soundtrack locally and may take a little while. A successful match rewinds the piece. Click **Done** and press **Space**.
 4. Move the mouse to show the hidden controls or click a staff to seek. F9 restores the normal view and keeps the matched timing. Choose **Clear** in Cinematic settings to remove the media and restore the original timing.
 
