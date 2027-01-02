@@ -508,3 +508,8 @@ From this folder, with `../../../Saved/Omr/env/Scripts/python.exe`:
 Hashes: `Saved/Omr/clock/frozen-blind.sha256` for the blind score, `Saved/Omr/clock/final.sha256` for these results.
 
 </details>
+
+
+## 2027-01-02 Round 4
+
+Round 4 advances publication to round-trip-6, distinguishes true native offer exhaustion from ordinary pruning, and keeps a narrow visible paired-octave free-span repair; see [ROUND4.md](ROUND4.md). Other experimental paths stay opt-in.

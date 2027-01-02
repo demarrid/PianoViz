@@ -171,3 +171,8 @@ It should end with `all P 92.2 R 97.4 F1 94.7`.
 ## 2027-01-01 Round 3 handoff
 
 Round 3 builds on draft PR #10 head ae6e195; see CENSUS.md for exact legacy/corrected baselines, candidate coverage, accepted/rejected experiments and calibration evidence. Both selected default changes act after existing pages32 geometry; they do not invalidate its schema. Normal published reading advances to round-trip-5. The optional explain/overlay, K-best audit and calibration tools are evaluator/debug paths; they do not silently substitute reference labels or confidence-based guesses into output. The historical holdout is not a blind corpus. Next priorities are independently annotated symbol/position/owner labels, a genuinely composition-disjoint unseen evaluation set, raw per-scale boxes/logits, and evidence-backed presence/pitch hypotheses compatible with the full timing search, not a wider unbounded beam or harmonizing missing notes.
+
+
+## 2027-01-02 Round 4
+
+Round 4: see [ROUND4.md](ROUND4.md). Preserve both benchmarks, the historical protected split, and the difference between reference agreement, visible source evidence, and actual scheduled playback. The next genuine blind set requires explicit owner-authorized existing material and independent annotation; do not train or gather copyrighted scores to make the metric rise.
