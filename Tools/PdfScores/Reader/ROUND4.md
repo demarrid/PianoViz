@@ -101,3 +101,54 @@ Free-tempo text is retained as printed words, including narrow ad libitum
 recognition, with source beat/staff metadata but no invented BPM. A printed
 cadenza indication does not by itself identify absolute duration or the
 performer's intended rubato.
+
+## Real application round trip and expressive playback repair
+
+The actual cold Python Clock publisher read the supplied v331 PDF (12 pages,
+168 bars, 120.8 s) and an original owner-provided S139 pages 15--28 extract
+(14 pages, 207 bars, 182.2 s). The warm reread took 11.3/44.0 s;
+all 26 per-page MusicXML SHA-256 hashes identical, stamp round-trip-6.
+The independently fresh 112-score default census also exactly equals the
+promoted experiment's two JSON metric files.
+
+The actual UE entry point exposed a systemic expressive playback failure,
+independent of optical recognition: imported XML grace notes have
+Length=0 (notated duration is zero), and InterpretationScore::Analyse had
+discarded them before the dedicated grace timing logic. BeforeExpression
+already rendered those graces in the alternate Performer path; the default
+expressive plan omitted exactly every one. The fix lets explicitly marked
+zero-metrical-duration grace notes reach the existing scheduler, while
+rejecting invalid regular durations and nonfinite time/length. No artificial
+pitches, duration values or score marks are inserted.
+
+| Actual commandlet input | XML graces | Pre-expression attacks | Old default | Fixed default |
+|---|---:|---:|---:|---:|
+| v331 supplied PDF | 258 | 3,996 | 3,738 | 3,996 |
+| S139-4 supplied extract | 289 | 7,079 | 6,790 | 7,079 |
+| Original synthetic MusicXML, 180 BPM | 2 | 24 | 22 | 24 |
+
+Fresh full Unreal 5.9 VisionEditor build succeeded; actual PianoPerform
+-ClockScore -StrokeAudit -BeforeExpression with seed 1 generated the above
+streams. Each passed finite/order checks, positive paired note releases,
+no overlap on the same channel/key and no held notes/pedal at end.
+The written regular-note pitch/onset comparison retained 3,738/3,738
+v331 and 6,788/6,788 S139-4; v331 166/168 exact written-bars with same
+regular note matches, S139-4 207/207. One v331 pre-existing diagnostic
+“No staves detected on page 1” accompanies the separate map enrich step;
+all 12 published pages and 168 imported bars are accounted for, and
+every non-grace attack agrees. This does not independently verify the
+original PDF against human ground truth, nor exercise the live UI,
+instrument audio callback, physical device or listening test.
+
+New standalone regression test_strokes.Strokes.test_zero_metrical_duration_graces_from_musicxml
+exercises the specific difference from earlier positive-length fixtures.
+Run `python round4_app_check.py --engine <UE Engine path>` to reproduce the
+actual parser-to-performance proof on the committed original elementary fixture
+(no copyrighted repertoire). To repeat on user-authorized existing PDFs,
+provide `--pdf` followed by their local paths; this command reports event
+counts without changing or claiming ownership of the score.
+
+The strict benchmark identity, optical evidence and actual playback checks
+are separate axes. The narrow source correction does not pretend that all
+non-exact measures were repaired. The 549 actual scheduled attacks restored
+in three app tests are not 549 independently labelled OMR recoveries.
