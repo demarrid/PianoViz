@@ -283,6 +283,8 @@ def paired_classes(engine,gray):
         trace_c.append(dict(t,variant='C',raw=[d for d in t['raw'] if d.get('variant')!='undersized-measure']))
     old,c=additions(base,prop_c,sp,strict=True);_,d=additions(base,prop_d,sp,strict=True)
     tokens=engine.tokens(gray,base)
-    common=dict(shape=gray.shape,tokens=tokens)
-    return dict(common,dets=old), {'C':(dict(common,dets=old+c),trace_c,c),'D':(dict(common,dets=old+d),trace_d,d)}
+    # Same serialization order as the independent A/B baseline permits an
+    # exact byte-identity proof before reusing already fresh geometry.
+    record = lambda dets: dict(shape=gray.shape,dets=dets,tokens=tokens)
+    return record(old), {'C':(record(old+c),trace_c,c),'D':(record(old+d),trace_d,d)}
 
