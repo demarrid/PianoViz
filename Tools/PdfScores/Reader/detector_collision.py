@@ -40,6 +40,23 @@ def overlaps_symbol(a,b,sp):
     return abs(x-u)<.40*sp and abs(y-v)<.31*sp
 
 
+def competing_ink(a,b,sp):
+    """Conservative novelty screen for class-only confidence trials.
+    Preserve competing raw classifications in trace, not two musical glyphs.
+    Distinct adjacent noteheads can differ by one half-staff space.
+    """
+    af,bf=family(a['cls']),family(b['cls'])
+    if af not in FAMILIES or bf not in FAMILIES:
+        return False
+    x,y=centre(a['xyxy']);u,v=centre(b['xyxy'])
+    dx,dy=abs(x-u)/sp,abs(y-v)/sp
+    if af==bf=='note':
+        return dx<.45 and dy<.34
+    if af==bf:
+        return dx<.72 and dy<.62
+    return {af,bf}=={'note','rest'} and dx<.45 and dy<.38
+
+
 def visible(gray, box, sp):
     """Require local dark ink away from image border. Not a shape classifier."""
     x,y=centre(box)
@@ -150,7 +167,7 @@ def secondary(detector, arr, scale, gray, sp, variant='A', cap=MAX_EXTRA):
             reason='size'
         elif not visible(gray,d['xyxy'],sp):
             reason='no-ink'
-        elif any(overlaps_symbol(d,b,sp) for b in base+keep):
+        elif any((competing_ink if variant in ('C','D') else overlaps_symbol)(d,b,sp) for b in base+keep):
             reason='duplicate'
         else:
             keep.append(d)
@@ -183,7 +200,7 @@ def secondary(detector, arr, scale, gray, sp, variant='A', cap=MAX_EXTRA):
             d['raw_objectness']=float(obj[cell]);d['conditional_class_score']=float(val)
             reason='candidate'
             if not visible(gray,box,sp):reason='no-ink'
-            elif any(overlaps_symbol(d,b,sp) for b in base+keep):reason='duplicate'
+            elif any(competing_ink(d,b,sp) for b in base+keep):reason='duplicate'
             else:keep.append(d)
             trace['raw'].append(dict(cell=cell,winner=cell,objectness=float(obj[cell]),box=box,
                 cls=cls_name,score=float(val),conditional_class_score=float(val),reason=reason,variant='undersized-measure'))
@@ -211,7 +228,7 @@ def size_from_page(d,base,sp):
     return .60*proposed[0]<=w<=1.6*proposed[0] and .60*proposed[1]<=h<=1.6*proposed[1]
 
 
-def additions(base, proposals, sp):
+def additions(base, proposals, sp, strict=False):
     """Require genuinely new fused identity and two independent scale observations,
     or strong single suppressed classification (diagnostic A/B uses same gate).
     Base fused detections stay byte-for-value; existing classes and locations are not
@@ -223,7 +240,7 @@ def additions(base, proposals, sp):
         support=sum(any(overlaps_symbol(d,q,sp) for q in p) for p in proposals)
         if support<2 and d['conf']<.18:
             continue
-        if any(overlaps_symbol(d,b,sp) for b in fused_base+new):
+        if any((competing_ink if strict else overlaps_symbol)(d,b,sp) for b in fused_base+new):
             continue
         new.append(d)
     return fused_base,new
@@ -264,7 +281,7 @@ def paired_classes(engine,gray):
         prop_c.append([d for d in b if d.get('score_kind')!='conditional class excluding undersized measure'])
         trace_d.append(t)
         trace_c.append(dict(t,variant='C',raw=[d for d in t['raw'] if d.get('variant')!='undersized-measure']))
-    old,c=additions(base,prop_c,sp);_,d=additions(base,prop_d,sp)
+    old,c=additions(base,prop_c,sp,strict=True);_,d=additions(base,prop_d,sp,strict=True)
     tokens=engine.tokens(gray,base)
     common=dict(shape=gray.shape,tokens=tokens)
     return dict(common,dets=old), {'C':(dict(common,dets=old+c),trace_c,c),'D':(dict(common,dets=old+d),trace_d,d)}
