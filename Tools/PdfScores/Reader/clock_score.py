@@ -3,7 +3,7 @@
   python clock_score.py PDF ...        read the PDF (detections and evidence are cached), then publish
   python clock_score.py -progress PDF  also print "@share|step" lines, as the game reads them
   python clock_score.py PIECE ...      the same for a work whose page images are already cached"""
-import hashlib, json, math, sys, tempfile, time
+import hashlib, json, math, re, sys, tempfile, time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from fractions import Fraction
@@ -358,6 +358,14 @@ def silences(page, system, j, events, length):
     return out
 
 
+def free_tempo_marks(B):
+    """Retain explicit direction provenance, not an invented performance tempo."""
+    return [dict(text=value[0], beat=float(at), staff=staff+1, source='printed words',
+                 timing='not specified; no BPM substitution')
+            for at, staff, kind, value, *_ in B.directions
+            if kind == 'words' and re.fullmatch(r'\s*(?:cadenza|ad\s+lib(?:itum)?)\.?\s*', value[0], re.I)]
+
+
 def document(L, info, out, pngs=None, looks=None):
     """One file per page, a list of how sure the reader was of every bar, and what kind of page each one is."""
     out.mkdir(parents=True, exist_ok=True)
@@ -424,6 +432,9 @@ def document(L, info, out, pngs=None, looks=None):
                     sure[-1]['edits'] = info['edits'][n]
                 if n in info.get('habits', {}):
                     sure[-1]['habit'] = info['habits'][n]     # theory_repair.py: read again after the piece's own habits
+                free = free_tempo_marks(B)
+                if free:
+                    sure[-1]['free_tempo'] = free
                 pairs = shorthand(info['events'][n])
                 if pairs:
                     sure[-1]['tremolos'] = pairs

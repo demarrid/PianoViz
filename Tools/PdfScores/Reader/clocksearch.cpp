@@ -59,6 +59,6 @@ extern "C" CLOCK_EXPORT int clock_decode_nbest(int n, const double* x, const int
     }
     stats[0]=report.Offers;stats[1]=report.StateMerges;stats[2]=report.HistoryMerges;
     stats[3]=report.HistoryPruned;stats[4]=report.StatePruned;stats[5]=report.PeakNodes;
-    stats[6]=report.Truncated;stats[7]=report.Paths.size();
+    stats[6]=int64_t(report.Truncated) | (int64_t(report.WorkLimitHit)<<1) | (int64_t(report.InvalidLimit)<<2);stats[7]=report.Paths.size();
     return int(report.Paths.size());
 }

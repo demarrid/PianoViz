@@ -1,7 +1,7 @@
 """The signs that lead elsewhere: Fine, D.C., D.S., segno, thick double bars and the numbers of endings. Run directly."""
 import unittest
 from types import SimpleNamespace as Of
-import jumps, marks
+import jumps, marks, words, clock_score
 
 
 class Staff(Of):
@@ -90,6 +90,17 @@ class Words(unittest.TestCase):
         self.assertEqual(jumps.place(p, 0, (720, 0, 800, 20), 'end'), 3)                      # behind the last bar line
         self.assertEqual(jumps.place(p, 0, (315, 0, 330, 20), 'begin'), 1)
         self.assertIsNone(jumps.place(p, 0, (400, 0, 415, 20), 'begin'))
+
+
+class FreeTempo(unittest.TestCase):
+    def test_nonliteral_tempo(self):
+        self.assertEqual(words.phrases([[('ad', 0, 0, 8, 8), ('libitum', 10, 0, 40, 8)]], 10)[0][0], 'ad libitum')
+        self.assertFalse(words.phrases([[('random', 0, 0, 8, 8), ('libitum', 10, 0, 40, 8)]], 10))
+        direction = lambda text: (2.5, 0, 'words', (text, False, False, 3, 0), True, 1)
+        marks = clock_score.free_tempo_marks(Of(directions=[direction('Cadenza'), direction('ad lib.'), direction('Andante')]))
+        self.assertEqual([m['text'] for m in marks], ['Cadenza', 'ad lib.'])
+        self.assertEqual(marks[0]['beat'], 2.5)
+        self.assertNotIn('bpm', marks[0])
 
 
 class Lines(unittest.TestCase):

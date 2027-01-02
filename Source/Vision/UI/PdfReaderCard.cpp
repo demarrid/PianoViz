@@ -48,14 +48,14 @@ void UPdfReaderCard::ReleaseSlateResources(bool bReleaseChildren)
 
 void UPdfReaderCard::Enter(EState Next)
 {
-	const bool bWas = State != EState::Closed;
+	const bool bWas = IsAsking();
 	State = Next;
-	SetVisibility(State == EState::Closed ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-	if (bWas != (State != EState::Closed))
+	SetVisibility(State == EState::Closed ? ESlateVisibility::Collapsed : IsAsking() ? ESlateVisibility::Visible : ESlateVisibility::SelfHitTestInvisible);
+	if (bWas != IsAsking())
 	{
 		// Keys answer the card. They must not play notes or start the piece.
 		if (const UGameInstance* Game = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
-			if (auto* NM = Game->GetSubsystem<UNoteManagerSubsystem>()) NM->bTyping = State != EState::Closed;
+			if (auto* NM = Game->GetSubsystem<UNoteManagerSubsystem>()) NM->bTyping = IsAsking();
 		FSlateApplication::Get().SetAllUserFocusToGameViewport();
 	}
 	Refresh();
@@ -295,9 +295,10 @@ void UPdfReaderCard::Refresh()
 		})], 12);
 	}
 	const bool bWorking = State == EState::Working;
+	// UWidget owns the root visibility, including the closed and background states.
 	Frame->SetContent(
-		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush(bWorking ? "NoBorder" : "WhiteBrush")).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, .55f))
-		.HAlign(HAlign_Center).VAlign(bWorking ? VAlign_Top : VAlign_Center).Padding(bWorking ? FMargin(0, 146, 0, 0) : FMargin(0))
+		SNew(SBorder).Visibility(bWorking ? EVisibility::SelfHitTestInvisible : EVisibility::Visible).BorderImage(FCoreStyle::Get().GetBrush(bWorking ? "NoBorder" : "WhiteBrush")).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, .55f))
+		.HAlign(bWorking ? HAlign_Right : HAlign_Center).VAlign(bWorking ? VAlign_Bottom : VAlign_Center).Padding(bWorking ? FMargin(0, 0, 20, 20) : FMargin(0))
 		[
 			SNew(SArrive)
 			[

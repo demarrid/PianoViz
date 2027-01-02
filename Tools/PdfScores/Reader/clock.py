@@ -593,8 +593,8 @@ def decode_alternatives(items,L,space,C=COST,beam=120,k=3,max_offers=1000000,nul
     ids=[i for i,e in enumerate(evs) if e not in fixed]
     evs=[evs[i] for i in ids]
     n=len(evs)
-    if not n:return dict(paths=[dict(cost=0.,optical=0.,structural=0.,events=[dict(on=0,duration=L,ratio='none',skipped=False,staff=e.staff,voice=0) for e in fixed])],stats=dict(truncated=False,search_seconds=0.))
-    if n>512:return dict(paths=[],stats=dict(truncated=True,reason='event limit'))
+    if not n:return dict(paths=[dict(cost=0.,optical=0.,structural=0.,events=[dict(on=0,duration=L,ratio='none',skipped=False,staff=e.staff,voice=0) for e in fixed])],stats=dict(truncated=False,work_limit_hit=False,ordinary_pruning=False,invalid_limit=False,search_seconds=0.))
+    if n>512:return dict(paths=[],stats=dict(truncated=True,reason='event limit',work_limit_hit=False,ordinary_pruning=False,invalid_limit=True))
     beamed(evs); names={'none':0};first,ticks,ratio,value,tuplet=[0],[],[],[],[]
     opts=[choices(e,C) for e in evs]
     onset=np.zeros((n,768),np.float32);known=np.zeros(n,np.int32);likely=np.full((n,3),-1,np.int64)
@@ -637,7 +637,10 @@ def decode_alternatives(items,L,space,C=COST,beam=120,k=3,max_offers=1000000,nul
             if out[i] is None:out[i]=dict(on=0,duration=L,ratio='none',skipped=False,staff=int(e.staff),voice=0)
         paths.append(dict(cost=float(scores[j]),optical=float(optical[j]),structural=float(scores[j]-optical[j]),events=out))
     keys=('offers','state_merges','history_merges','history_pruned','state_pruned','peak_nodes','truncated','returned')
-    report=dict(zip(keys,map(int,stats)));report['truncated']=bool(report['truncated']);report['search_seconds']=time.perf_counter()-started
+    report=dict(zip(keys,map(int,stats)));flags=report['truncated'];report['truncated']=bool(flags & 1)
+    report['work_limit_hit']=bool(flags & 2);report['invalid_limit']=bool(flags & 4)
+    report['ordinary_pruning']=bool(report['state_pruned'] or report['history_pruned'] or (flags & 1 and not flags & 6))
+    report['search_seconds']=time.perf_counter()-started
     return dict(paths=paths,stats=report,margin=paths[1]['cost']-paths[0]['cost'] if len(paths)>1 else None)
 
 def number(evs):

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Components/ActorComponent.h"
 #include "MidiInputComponent.generated.h"
 
@@ -80,7 +81,7 @@ public:
 	void OpenDeviceByName(const FString& DeviceName);
 
 	UFUNCTION(BlueprintPure, Category = "Vision|MIDI")
-	bool IsDeviceOpen() const { return MIDIInputController != nullptr; }
+	bool IsDeviceOpen() const { return Direct.IsValid() || MIDIInputController != nullptr; }
 
 	UFUNCTION(BlueprintPure, Category = "Vision|MIDI")
 	EMidiConnectionStatus GetStatus() const { return Status; }
@@ -104,6 +105,12 @@ private:
 	UFUNCTION()
 	void OnMIDIControl(UMIDIDeviceInputController* Controller,
 	                   int32 Timestamp, int32 Channel, int32 Type, int32 Value);
+
+	// Only the Windows implementation opens a dedicated monitor thread.
+	struct FDirectInput;
+	TSharedPtr<FDirectInput> Direct;
+	void DrainInput();
+	FTSTicker::FDelegateHandle InputTick;
 
 	/** Timer callback: rescans for devices and auto-connects if one appears. */
 	void PollForDevices();

@@ -16,7 +16,7 @@ void FPianoPreferences::Validate()
 	SetScoreNotes(ScoreNotes);
 	SheetTheme = FMath::Clamp(SheetTheme, 0, 2);
 	bDarkSheet = SheetTheme == 2;
-	PlayedInk = FMath::Clamp(PlayedInk, 0, 2);
+	PlayedInk = FMath::Clamp(PlayedInk, 0, 3);
 	PlayedHue = FMath::IsFinite(PlayedHue) ? FMath::Clamp(PlayedHue, 0.f, 360.f) : 30.f;
 	PlayedSaturation = FMath::IsFinite(PlayedSaturation) ? FMath::Clamp(PlayedSaturation, 0.f, 1.f) : .88f;
 	PlayedBrightness = FMath::IsFinite(PlayedBrightness) ? FMath::Clamp(PlayedBrightness, 0.f, 1.f) : .8f;
@@ -192,6 +192,8 @@ void FPianoStudio::Load()
 		Read.Version = 1;
 		if (!FFileHelper::LoadFileToString(Data, *(Directory()/File)) ||
 			!FJsonObjectConverter::JsonObjectStringToUStruct(Data,&Read)) continue;
+		// Existing studios predate the first-play flag.
+		if (!Data.Contains(TEXT("bHasPlayed"))) Read.bHasPlayed = true;
 		*this = MoveTemp(Read);
 		UpgradeSheetAppearance();
 		Current.Validate();

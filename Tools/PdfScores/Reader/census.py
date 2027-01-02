@@ -114,11 +114,13 @@ def spelled(path, corrected_cues=False):
 
 # ---------------------------------------------------------------- reading
 
-def prepared(reader, data, folder, copies, options=None):
+def prepared(reader, data, folder, copies, options=None, alternate_evidence=None, geometry=None):
     global FOLDER, OPTIONS
     FOLDER = folder
     OPTIONS = options or {}
-    exact_bars.prepare(reader, data, copies)
+    exact_bars.prepare(reader, data, copies, geometry=geometry)
+    if alternate_evidence:
+        exact_bars.R.CACHE = exact_bars.R.evidence.CACHE = Path(alternate_evidence)
 
 
 def read_one(name):
@@ -135,16 +137,18 @@ def read_one(name):
 
 
 def read_all(args):
+    if args.evidence and not args.geometry:
+        raise ValueError("Fresh evidence requires isolated geometry")
     options = {key: True for key in args.experiment}
     options.update({key:False for key in args.disable_experiment})
-    setup = args.reader.resolve(), exact_bars.data_root(args.data), args.folder.resolve(), not args.no_copies, options
+    setup = args.reader.resolve(), exact_bars.data_root(args.data), args.folder.resolve(), not args.no_copies, options, args.evidence, args.geometry
     args.folder.mkdir(parents=True, exist_ok=True)
     prepared(*setup)
     names = args.only.split(',') if args.only else exact_bars.names()
     with ProcessPoolExecutor(args.workers, initializer=prepared, initargs=setup) as pool:
         for k, (name, ok) in enumerate(pool.map(read_one, sorted(names, key=lambda n: n.startswith('ol:'))), 1):
             print(k, name, '' if ok else 'has no stored pages', flush=True)
-    (args.folder/'run.json').write_text(json.dumps(dict(reader=str(setup[0]), data=str(setup[1]), experiments=options)))
+    (args.folder/'run.json').write_text(json.dumps(dict(reader=str(setup[0]), data=str(setup[1]), experiments=options,evidence=str(args.evidence) if args.evidence else None,geometry=str(args.geometry) if args.geometry else None)))
 
 
 # ---------------------------------------------------------------- one bar against its reference
@@ -544,9 +548,11 @@ def main():
     p.add_argument('--reader', type=Path, default=exact_bars.HERE)
     p.add_argument('--data')
     p.add_argument('--only')
-    p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves'))
-    p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm','joint_curves'))
+    p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves','round4_pickup','round4_grace','round4_free','round4_repeat','round4_octave_free','round4_octave_reserve','round4_alternation','round5_explicit_nine','round5_ottava','round5_flag_count'))
+    p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm','joint_curves','round4_octave_free','round5_ottava','round5_explicit_nine'))
     p.add_argument('--no-copies', action='store_true')
+    p.add_argument('--evidence', type=Path, help='Independent fresh detector evidence directory')
+    p.add_argument('--geometry', type=Path, help='Independent geometry cache for fresh evidence')
     p.set_defaults(run=read_all)
     p = sub.add_parser('report')
     p.add_argument('folder', type=Path)

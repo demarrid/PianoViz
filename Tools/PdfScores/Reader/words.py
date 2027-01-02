@@ -39,7 +39,7 @@ slow slowly fast faster slower lively gently softly smoothly held broadly expres
 """.split())
 SMALL = set("""a al ad ed e i il in la le lo l o un uno con de del della delle dell di et en er per più piu ma mio che ben bene fz sf mf mp pp ff p f m g d s
 i ii iii iv v vi vii viii ix x xi xii no nr op und nicht zu so the and with un peu au dal ds dc ten t c s hand hd""".split())
-SPECIAL = [re.compile(p, re.I) for p in (r'^m\s?[.,]?\s?[dgs]\s?[.,]?$', r'^[lr]\s?[.,]\s?h\s?[.,]?$', r'^d\s?\.\s?[cs]\s?\.?$', r'^ten\.$', r'^var\s?\.?\s?[ivxl\d]+\s?\.?$')]
+SPECIAL = [re.compile(p, re.I) for p in (r'^m\s?[.,]?\s?[dgs]\s?[.,]?$', r'^[lr]\s?[.,]\s?h\s?[.,]?$', r'^d\s?\.\s?[cs]\s?\.?$', r'^ten\.$', r'^ad\s+lib(?:itum)?\.?$', r'^var\s?\.?\s?[ivxl\d]+\s?\.?$')]
 PEDAL = re.compile(r'^[pbrfq&£%]{0,3}ed\s?[.,]?$', re.I)
 
 

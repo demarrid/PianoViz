@@ -31,18 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      # Only the maintainer's own repository has this script. It is the first step on a PC, so it has to work there.
-      - name: Keep the private files, in the PowerShell that Windows has
+      # Test the real maintainer-only migration with harmless synthetic legacy files.
+      # The removed private commit must not be fetched or restored in public CI.
+      - name: Keep private files in a synthetic history, using Windows PowerShell
         if: runner.os == 'Windows' && hashFiles('Tools/Private/Keep-Private.ps1') != ''
         shell: powershell
-        run: |
-          git fetch -q --unshallow origin
-          git show HEAD:Tools/Private/Keep-Private.ps1 | Out-File $env:TEMP\Keep-Private.ps1 -Encoding ascii
-          powershell -ExecutionPolicy Bypass -File $env:TEMP\Keep-Private.ps1
-          if ($LASTEXITCODE) { throw 'It failed' }
-          powershell -ExecutionPolicy Bypass -File $env:TEMP\Keep-Private.ps1 -Check
-          if ($LASTEXITCODE) { throw 'The check failed' }
-          if (git status --porcelain) { throw 'Git sees the private files' }
+        run: Tools\Private\Tests\Keep-Private.Tests.ps1
       - name: Build for Windows
         if: runner.os == 'Windows'
         shell: powershell
