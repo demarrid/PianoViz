@@ -169,3 +169,5 @@ interpretation remains editorially ambiguous. The phrase 'il più forte
 possibile' at the two corrected locations is a dynamic indication,
 not proof of an unmarked tempo. The correction is based on visually
 observed structure and severe pileup, not on that text.
+
+Independent attack ledger compares (channel, MIDI pitch) multisets of actual BeforeExpression and fixed default events: all three match exactly, with zero residual missing or extra attacks. Before the fix, those multiset deficits were 258, 289 and 2. This controls count coincidences without assuming identical artistic timing.
