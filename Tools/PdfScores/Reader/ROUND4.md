@@ -179,3 +179,12 @@ gaps for that key: 14.64, 4.20 and 4.58 ms. No same-key interval below
 10 ms in these outputs. These are schedule measurements, not a claim about
 hammer mechanics or general human speed limits. The original fast fixture
 has 64th-note values at 180 BPM, including repeated notes.
+
+The broader private Reader unittest discovery was attempted as well: 339 tests
+ran; one failure and three errors were due to absent local fixtures, rather
+than a reported assertion comparing actual score data (private pulse cache,
+two old commandlet exports and immutable variant MIDI 58). Those inputs were
+also absent from the authorized prior workspaces. They were not downloaded
+or manufactured. The project's configured public release gate excludes
+these local-only tests and all 27 suites passed, including the new source and
+native performance regressions, with two existing skips.
