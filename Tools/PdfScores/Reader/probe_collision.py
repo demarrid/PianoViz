@@ -1,10 +1,30 @@
 """Reproduce the bounded collision probe on already-authorized local images.
 No new score/model retrieval. Independent evidence/geometry for each arm.
 """
-import argparse, json, time, sys
+import argparse, json, time, sys, shutil, statistics
 from pathlib import Path
 from collections import Counter
 import exact_bars
+
+def no_class_candidate(trace):
+    """Upper bound from exact A expanded-context output.
+    C/D use the identical radius-one cells and classifier pass; secondary
+    score in A rounded to .001 so allow upper rounding error. A's ink or
+    size/duplicate failures cannot pass C's strictly stronger gate. D's
+    separate same-cell branch requires an anomalously short measure.
+    """
+    for t in trace:
+        sp=t['staff_space']
+        hs=[m['box'][3]-m['box'][1] for m in t['accepted'] if m['cls']=='measure' and m['score']>.4]
+        full=[h for h in hs if h>2*sp]
+        typical=statistics.median(full) if full else 4*sp
+        if any(h<.5*typical for h in hs):
+            return False
+        if any(r['cls'].split('_')[0] in ('note','rest','accid') and r['reason'] in ('candidate','classifier-score')
+               and (r['score']+.00051)/max(r['objectness'],1e-6)>=.35 for r in t['raw']):
+            return False
+    return True
+
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
@@ -15,6 +35,7 @@ def main():
     ap.add_argument('--device',default='cuda')
     ap.add_argument('--pages-limit',type=int,default=0)
     ap.add_argument('--variants',default='A,B')
+    ap.add_argument('--reuse-trace',type=Path,help='Previously fresh A evidence and trace; prove C/D has no eligible class-only or anomalous measure candidate before reusing identical base')
     args=ap.parse_args()
     sys.dont_write_bytecode=True
     import setup_reader
@@ -33,6 +54,20 @@ def main():
         trace_path=args.output/'trace'/relative.with_suffix('.json')
         if trace_path.exists() and all((args.output/f'evidence-{a}'/relative).exists() for a in ['base',*args.variants.split(',')]):
             continue
+        if args.reuse_trace and args.variants=='C,D':
+            original=args.reuse_trace/'trace'/relative.with_suffix('.json')
+            oldbase=args.reuse_trace/'evidence-base'/relative
+            if original.exists() and oldbase.exists():
+                a=json.loads(original.read_text())['A']['trace']
+                if no_class_candidate(a):
+                    for arm in ('base','C','D'):
+                        dst=args.output/f'evidence-{arm}'/relative
+                        dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(oldbase,dst)
+                    trace_path.parent.mkdir(parents=True,exist_ok=True)
+                    trace_path.write_text(json.dumps({arm:dict(trace=a,added=[],seconds=0.,source='fresh A trace proves no eligible C/D candidate') for arm in ('C','D')}))
+                    total['proved_same_base']+=1
+                    print(f'{i+1}/{len(pages)} {relative} no eligible class-only or tiny-measure candidate in fresh A trace',flush=True)
+                    continue
         gray=pdfpages.picture(p)
         result={}
         paired=None;start_pair=time.monotonic()
