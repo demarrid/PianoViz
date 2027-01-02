@@ -188,3 +188,45 @@ also absent from the authorized prior workspaces. They were not downloaded
 or manufactured. The project's configured public release gate excludes
 these local-only tests and all 27 suites passed, including the new source and
 native performance regressions, with two existing skips.
+
+## Final class-only C/D paired trial
+
+Actual same-weight GPU paired replay 178.64 s: all 118 selected pages
+covered; 71 fresh forward passes and 47 trace-proven ineligible pages
+reused from the already fresh A evidence. All 118 independent base evidence
+files are byte-identical after decompression, so their fresh geometry is
+safe to reuse, not the older historical baseline. C 113 unchanged/5
+recomputed geometry pages, D 112 unchanged/6 recomputed. The original
+synthetic measure-centre fixture was also run in clean and degraded versions:
+baseline, C, D each identified 6/6 near and 18/18 distant glyph locations
+and classes; this fixture does not reproduce the failure mechanism.
+
+C logs 14,938 bounded raw candidates and 6 fused additions; D logs 14,958
+and 7. D additionally records 20 alternate-class undersized measure
+hypotheses, 16 surviving initial candidate screening, one standalone
+fused addition relative to C. The audit reviewed all 13 arm candidates on
+actual supplied images: 5077917 p2-s3 points at the stem between two heads
+(false); 5862368 p1-s2 aligns partly off an already visible head (uncertain);
+6001354 p1-s1 two overlapping detections of the same rest; S139 p15 one
+near-existing head (0.44 staff spaces from the nearest primary); S139 p24
+clearly visible head with no nearby primary (nearest note 2.6 staff spaces);
+and D-only S139 p27 clearly visible notehead (nearest primary note 2.52
+staff spaces). This is a mixture of plausible recovered evidence and outright
+false positives; not 13 improved notes. No runtime confidence is promoted.
+
+| Detector arm | Corrected exact / denominator | Legacy exact / denominator | Exact gain/loss | Corrected strict |
+|---|---:|---:|---:|---:|
+| Fresh frozen base | 395/570 | 381/578 | comparator | 84.3 |
+| A | 395/570 | 381/578 | 0/0 | 84.2 |
+| B | 395/570 | 381/578 | 0/0 | 84.2 |
+| C | 395/570 | 381/578 | 0/0 | 84.2 |
+| D | 395/570 | 381/578 | 0/0 | 84.2 |
+
+All four optical variants fail the predeclared promotion bar; no full
+112-page set fresh detection pass justified for any arm. The 118-page
+selection is a development trial, not full held-out optical verification.
+The next approach should separately measure true ink location from rendered
+staff/stem clutter for the mask-level candidates, annotate directly against
+source crops, carry multiple nonexclusive optical alternatives through the
+clock and test independently on genuinely unseen authorized compositions.
+Do not use the benchmark references to pick pitches or tune protected data.
