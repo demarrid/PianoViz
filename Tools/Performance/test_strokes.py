@@ -274,6 +274,17 @@ class Strokes(unittest.TestCase):
                 with self.subTest(mode=mode, passage=name):
                     self.sound(name, take, mode)
 
+    def test_zero_metrical_duration_graces_from_musicxml(self):
+        # The real MusicXML parser assigns Length=0 to <grace>, unlike the
+        # original positive-duration synthetic fixtures. Keep both attacks.
+        s = Score(180).note(0, .5, 47, 1, 5)
+        s.note(.5, 0., 71, grace=2, slash=1, value=.125)
+        s.note(.5, 0., 73, grace=1, slash=0, value=.25)
+        s.run(.5, .125, [74, 76, 74, 77, 74, 76, 74, 77])
+        for name, _, take in self.every({'zero metrical duration grace': s}, 'expressive'):
+            self.sound(name, take, 'expressive')
+            self.assertEqual(sum(bool(n['marks'] & GRACE) for n in take['notes']), 2)
+
     def test_busy_music(self):
         for mode in MODES:
             for name, _, take in self.every({f'busy {k}': busy(k) for k in range(24)}, mode):

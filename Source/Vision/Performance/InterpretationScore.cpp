@@ -505,7 +505,11 @@ FAnalysisPtr Analyse(const FScore& Score, const ScoreMap::FMap* Map, int FirstBa
 	for (int i = 0; i < int(S.Notes.size()); ++i)
 	{
 		const auto& N = S.Notes[i];
-		if (N.Pitch < 0 || N.Pitch > 127 || N.Length <= 0 || N.Beat < 0) continue;
+		// MusicXML grace notes have a zero metrical duration; their sounded time
+		// is fitted later from the neighbouring notes and printed grace attributes.
+		// Do not drop them before the dedicated grace-group scheduler sees them.
+		if (N.Pitch < 0 || N.Pitch > 127 || !std::isfinite(N.Length) || !std::isfinite(N.Beat)
+			|| N.Length < 0 || (N.Length == 0 && !(N.Marks & Grace)) || N.Beat < 0) continue;
 		FNoteInfo Note;
 		Note.Id = i; Note.Pitch = N.Pitch; Note.Hand = N.Hand >= 0 ? N.Hand : N.Staff > 0; Note.Voice = N.Voice; Note.Part = N.Part; Note.Slur = N.Slur;
 		Note.GraceOrder = N.GraceOrder; Note.bGraceShared = N.bGraceShared; Note.Tremolo = N.Tremolo; Note.Marks = N.Marks; Note.Beat = N.Beat; Note.Length = N.Length;
