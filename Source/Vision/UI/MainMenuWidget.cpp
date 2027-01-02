@@ -830,7 +830,7 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	TxtBar->SetVisibility(WithScore);
 	BtnLoop->SetVisibility(WithScore);
 	TxtNothingToPlay->SetVisibility(Ready || NM.IsRecording() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	BtnSave->SetIsEnabled(!bImporting);
+	BtnSave->SetIsEnabled(true);
 	// The title is only ever the title. What is going on with it is a badge beside it.
 	const FString Piece = !Loaded.Source.IsEmpty() ? Loaded.GetName() : NM.HasPerformance() ? FString(TEXT("Recorded take")) : FString(TEXT("No score open"));
 	SetText(TxtPiece, Piece.Len() > 40 ? Piece.Left(39)+TEXT("\u2026") : Piece);
@@ -865,8 +865,9 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	const auto& Bars = NM.GetBars();
 	SetText(TxtBar, Ready && !Bars.empty() ? FString::Printf(TEXT("Bar %d / %d"),
 		Engraver::BarNumber(Bars, NM.GetBarAt(NM.TimeToBeat(At))), Engraver::BarNumber(Bars, (int32)Bars.size() - 1)) : TEXT(""));
-	SetText(TxtTempo, Playback ? FString::Printf(TEXT("Speed %.0f%%"), NM.GetPlaybackRate() * 100.f) : FString::Printf(TEXT("Grid tempo %.0f"), NM.GetCurrentTempo()));
-	SetText(TxtTempoDetail, Playback ? FString::Printf(TEXT("tempo %.0f"), NM.GetCurrentTempo()) : FString(TEXT("beats a minute")));
+	SetText(TxtTempo, Playback ? FString::Printf(TEXT("Speed %.0f%%"), NM.GetPlaybackRate() * 100.f) : FString::Printf(TEXT("%.0f"), NM.GetCurrentTempo()));
+	SetText(TxtTempoDetail, Playback ? FString::Printf(TEXT("tempo %.0f"), NM.GetCurrentTempo()) : FString());
+	TxtTempoDetail->SetVisibility(Playback ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	Recital::SetTip(TxtTempo, FText::FromString(Playback
 		? FString::Printf(TEXT("Playing at %.0f%% of the written tempo, %.0f beats a minute here. Down and Up arrows change it."), NM.GetPlaybackRate() * 100.f, NM.GetCurrentTempo())
 		: TEXT("The tempo of the beat grid while you play live. Down and Up arrows change it.")));
@@ -881,12 +882,14 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	const bool bStrip = !NM.bCinema;
 	const bool bSheetOn = bStrip ? NM.Look.bSheet : NM.Look.bScoreLine;
 	SetText(TxtLoopName, NM.bLoop ? TEXT("Loop on") : TEXT("Loop off"));
-	SetText(TxtSheetName, bStrip ? (bSheetOn ? TEXT("Sheet shown") : TEXT("Sheet hidden")) : (bSheetOn ? TEXT("Line shown") : TEXT("Line hidden")));
-	SetText(TxtRevealName, TEXT("Notes: ") + NoteViewName(NM));
+	TxtSheetName->SetVisibility(ESlateVisibility::Collapsed);
+	TxtRevealName->SetVisibility(ESlateVisibility::Collapsed);
 	const int32 Toggles = int32(NM.bLoop) | int32(bSheetOn) << 1 | int32(NM.bCinema) << 2;
 	if (Toggles != ShownToggles)
 	{
 		ShownToggles = Toggles;
+		SheetMusic->SetCursor(NM.bCinema ? EMouseCursor::Default : EMouseCursor::Hand);
+		Recital::SetTip(SheetMusic, NM.bCinema ? FText::GetEmpty() : FText::FromString(TEXT("Click the sheet music to move playback to that place")));
 		SetToggled(BtnLoop, TxtLoop, NM.bLoop);
 		SetToggled(BtnSheet, TxtSheet, bSheetOn);
 		SetToggled(BtnCinema, nullptr, NM.bCinema);

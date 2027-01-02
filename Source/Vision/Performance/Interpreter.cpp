@@ -126,6 +126,7 @@ void FInterpreter::Load()
 		auto Read = std::make_shared<Music::FModel>();
 		if (Read->Read(std::vector<uint8_t>(Bytes.GetData(), Bytes.GetData() + Bytes.Num()))) Model = Read;
 	}
+	if (Model) UE_LOG(LogTemp, Display, TEXT("[Vision] Developer mode: private performance model loaded."));
 	if (!Model && VisionPaths::bExperiments) UE_LOG(LogTemp, Warning, TEXT("[Vision] Private/Content/Performance/Interpretation.model is missing or damaged. Expressive playback uses its rules alone."));
 
 	if (IsTest() && !FParse::Param(FCommandLine::Get(), TEXT("ProbeLoadStudio"))) { Book.bLockSeed = true; Book.Everywhere.Pack(); return; }

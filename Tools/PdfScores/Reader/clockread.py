@@ -13,7 +13,7 @@ from pitch import name_all, signs as page_signs
 import second_look, twins
 from evidence import CACHE, ROOT, OLIMPIC
 
-GEOMETRY = ROOT/'Saved/Omr/clock/pages32'
+GEOMETRY = ROOT/'Saved/Omr/clock/pages33'
 WORDS = ROOT/'Saved/Omr/clock/words3'                        # printed words of the pages, as words.ps1 reads them
 
 
@@ -49,6 +49,7 @@ def enlarged(gray, data):
 
 
 STEMMED = .12                                       # a faint head on a proven stem
+GRACE_SHARED_STAFF = True                           # validated shared-stem, small-head association
 CLOSE, SHARED = .7, 4.                              # how nearly as good the other staff must be: alone, and with a chord there
 
 
@@ -85,6 +86,25 @@ def across(ink, page):
         rows = {o.staff for o in mates}
         if len(rows) == 1 and h.staff not in rows and abs(h.pos) > 6:
             move([h], rows.pop(), SHARED)
+    if GRACE_SHARED_STAFF:
+        # A two-head small ornament on an identical measured stem may
+        # straddle the geometric staff-cost boundary. Require one
+        # already recognized grace head and unambiguously small ink;
+        # a beamed cross-staff chord or normal-size head is untouched.
+        for h in page.heads:
+            if not h.line or h.line.beam>=0 or abs(h.pos)<11:
+                continue
+            sp=space(h)
+            if h.w>=.95*sp or h.h>=.90*sp:
+                continue
+            mates=[o for o in page.heads if o is not h and o.line is h.line and o.system==h.system and o.bar==h.bar]
+            if len(mates)!=1:
+                continue
+            o=mates[0]
+            if o.grace and o.staff!=h.staff and abs(o.pos)<10 and o.w<.95*sp and o.h<.90*sp:
+                r=o.staff
+                if any(q==r and abs(pos)<10 and diff<CLOSE for q,pos,diff in h.others) and move([h],r,CLOSE):
+                    h.grace=True
     groups = defaultdict(list)
     for h in held:
         groups[id(h.line), h.system, h.staff].append(h)
@@ -355,6 +375,12 @@ def page_of(png, cache, trace=None):
     if trace:
         for h in page.heads: trace('standing', h, 'accepted head' if standing(h, page.dets) else 'not standing; reserve or excluded grace')
     page.heads = [h for h in page.heads if standing(h, page.dets)]
+    from heights import screen_clipped_part, screen_wide_ledger
+    clipped=screen_clipped_part(ink,page)
+    wide=screen_wide_ledger(ink,page)
+    if trace:
+        for h in clipped: trace('standing',h,'orphaned row at clipped margin, no ledger ladder')
+        for h,old in wide: trace('staff_position',h,'one visible ledger followed by wide full-size head space',previous_position=old)
     page.dets = page.dets+twins.missed_signs(gray, page)
     page.chains = []
     page.lines = octave_lines(ink, systems, page.dets, page.heads, page.chains)
@@ -886,6 +912,17 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     tell = tell or (lambda share: None)
     data = [page_of(p, cached(p)) for p in pngs]
     pages = [d[0] for d in data]
+    if C.pop('round5_ottava', True):
+        import cv2
+        from dashes import octave_lines
+        from layout import Ink
+        for p,png in zip(pages,pngs):
+            if not any(d['cls'].startswith('octave') and d['conf']>=.4 for d in p.dets):
+                continue
+            gray=pdfpages.picture(png)
+            if p.zoom != 1:
+                gray=cv2.resize(gray,None,fx=p.zoom,fy=p.zoom,interpolation=cv2.INTER_CUBIC)
+            p.lines=octave_lines(Ink(gray),p.systems,p.dets,p.heads,extended=True)
     for p in pages if piano else ():
         accompaniment(p)
     if C.pop('rolled_edges', True):
@@ -907,8 +944,16 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     if C.pop('round4_grace', False):
         import structural4
         structural4.small_leaders(pages)
-    for (p, tokens, _), png in zip(data, pngs):
+    flag_evidence = {}
+    count_flags = C.pop('round5_flag_count',False)
+    for page_index,((p, tokens, _), png) in enumerate(zip(data, pngs)):
         same_stem(p)
+        if count_flags and any(d['cls']=='flag' and d['conf']>=.8 for d in p.dets):
+            import flag_count
+            gray=pdfpages.picture(png)
+            if p.zoom != 1:
+                gray=cv2.resize(gray,None,fx=p.zoom,fy=p.zoom,interpolation=cv2.INTER_CUBIC)
+            if proof:=flag_count.revise(p,gray):flag_evidence[page_index]=proof
         old_rests(p, lru_cache(1)(lambda png=png: pdfpages.picture(png)))
         rests = defaultdict(list) if second else None
         ev = clock.events(p, tokens, rests)
@@ -1030,11 +1075,14 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
             habits.update(rule(items,L,cost,C))
     if C.pop('round4_octave_free',True) and not known:
         habits.update(structural4.octave_free(items,L,cost,pages))
+    if count_flags and flag_evidence:
+        for n,proof in flag_count.apply_anchored(pages,items,L,flag_evidence).items():
+            habits.setdefault(n,dict(kind='flag count',why=[],pitch=None))['why'].append('independently counted flags before existing following attack')
     evs = [[e for e in ev if not e.skipped] for ev, _ in items]
     taken = []
     ends = [d[2] for d in data]
     bars, ties = assemble(pages, ends, L, evs, None, tie_rule, taken)
-    return bars, L, dict(cost=cost, events=evs, pages=pages, ties=ties, signs=signs, edits=edits, habits=habits, ends=ends, tie_arcs=taken)
+    return bars, L, dict(cost=cost, events=evs, pages=pages, ties=ties, signs=signs, edits=edits, habits=habits, ends=ends, tie_arcs=taken, flag_evidence=flag_evidence)
 
 
 def song_truth(song):

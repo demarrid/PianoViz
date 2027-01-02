@@ -73,6 +73,77 @@ def counted(ink, staff, h, side):
     return None
 
 
+# Experimental: explicit line count when the first ledger is crowded or
+# old engraving extends the first ledger space unusually far.
+LEDGER_SPACE_CORRECTION=False
+
+
+def first_ledger_space(ink, staff, h, side):
+    if abs(h.pos) not in (6,8):
+        return None
+    sp=staff.at(h.x)[1]
+    edge=staff.y(h.x,4*side)
+    ys=rungs(ink,h.x,max(h.w,.7*sp)/2,edge-.45*side*sp,h.y-.75*side*sp,h.y,side,sp)
+    if len(ys)!=1:
+        return None
+    line=ys[0]
+    gap=(edge-line)*side/sp; beyond=(line-h.y)*side/sp
+    if not .62<gap<1.3 or not .34<beyond<1.08:
+        return None
+    # A visible, thin ledger must extend to either side of the head,
+    # further than an ordinary head silhouette. A stem or head edge
+    # alone is insufficient.
+    centre=int(round(h.x))
+    def extent(y):
+        y=int(round(y))
+        if not 0<=y<ink.h or not 0<=centre<ink.w or not ink.m[y,centre]:
+            return 0.,0.
+        a=b=centre
+        limit=int(2*sp)
+        while a>max(0,centre-limit) and ink.m[y,a-1]: a-=1
+        while b<min(ink.w-1,centre+limit) and ink.m[y,b+1]: b+=1
+        return (centre-a)/sp,(b-centre)/sp
+    wings=extent(line)
+    centre_rows=[extent(y) for y in np.arange(h.y-.18*sp,h.y+.18*sp+1)]
+    if min(wings)<.55 or sum(wings)<max(1.30,h.w/sp+.13):
+        return None
+    if sum(wings)-max(map(sum,centre_rows))<.15:
+        return None
+    # No second ledger on the head itself (line-on-head would require
+    # visible horizontal protrusions), so one ledger followed by space.
+    return 7*side
+
+WIDE_LEDGER_SPACE=True
+
+
+def screen_wide_ledger(ink,page):
+    """A full-size ordinary head can sit in an unusually wide first
+    ledger space on an old plate. Small grace heads use a different
+    glyph scale and are deliberately not eligible. Keep ambiguous
+    short/close ledgers and all other pitches unchanged.
+    """
+    moved=[]
+    if not WIDE_LEDGER_SPACE:
+        return moved
+    for h in page.heads:
+        if h.grace or abs(h.pos)!=8 or h.ledger>.35 or getattr(h,'sure',False):
+            continue
+        s=page.systems[h.system].staves[h.staff];sp=s.space
+        if h.w<.95*sp or h.h<.90*sp:
+            continue
+        side=1 if h.pos>0 else -1
+        edge=s.y(h.x,4*side)
+        ys=rungs(ink,h.x,max(h.w,.7*sp)/2,edge-.45*side*sp,h.y-.75*side*sp,h.y,side,sp)
+        if len(ys)!=1 or (ys[0]-h.y)*side/sp<=.75:
+            continue
+        pos=first_ledger_space(ink,s,h,side)
+        if pos is not None:
+            old=h.pos
+            h.pos=pos
+            h.sure=True
+            moved.append((h,old))
+    return moved
+
 def foreign(ink, staff, reach=16):
     """Heights beyond this staff where a line runs along most of it. That is another staff, not ledger lines."""
     sp = staff.space
@@ -163,6 +234,60 @@ def level(heads, page):
             h.pos = pos
 
 
+CLIPPED_PART_ROW=True  # validated final-head-only clipped-part screen
+
+
+def clipped_row(ink,page):
+    """Identify an orphaned row of notes at a clipped upper margin.
+    Do not infer voices from pitch alone: the row must have four
+    independent optical heads spanning a long distance and none has
+    the strong ledger ladder required to belong to the top staff.
+    """
+    from pitch import Head
+    if not page.systems or not page.systems[0].staves:
+        return []
+    staff=page.systems[0].staves[0];sp=staff.space
+    # A full staff with clearance above it is necessary; otherwise this
+    # could simply be a closely cropped but valid high piano passage.
+    if staff.mid()<6*sp:
+        return []
+    candidates=[]
+    for d in page.dets:
+        if not d['cls'].startswith('note_') or d['conf']<.55:
+            continue
+        a,b,c,e=d['xyxy'];x,y=(a+c)/2,(b+e)/2
+        if not staff.x0<=x<=staff.x1 or y>1.75*sp or staff.pos(x,y)<12 or not .7*sp<c-a<1.6*sp:
+            continue
+        if any(abs(o.x-x)<.5*sp for o in candidates):
+            continue
+        candidates.append(Head(x,y,c-a,e-b,d['conf'],d['cls'][5:],tuple(d['xyxy'])))
+    if len(candidates)<4 or max(h.x for h in candidates)-min(h.x for h in candidates)<20*sp:
+        return []
+    pos=[staff.pos(h.x,h.y) for h in candidates]
+    if max(pos)-min(pos)>1.5:
+        return []
+    support=[ledgers(ink,staff,h,int(round(k)))[0] for h,k in zip(candidates,pos)]
+    if max(support)>=.7 or np.median(support)>=.55:
+        return []
+    return candidates
+
+def screen_clipped_part(ink,page):
+    """Only remove final surviving heads. Reserve candidates and all
+    intermediate stem/ledger decisions remain exactly as before.
+    """
+    if not CLIPPED_PART_ROW or not page.systems or not page.systems[0].staves:
+        return []
+    staff=page.systems[0].staves[0];sp=staff.space
+    survivors=[h for h in page.heads if h.system==0 and h.staff==0 and h.pos>=11 and h.y<=1.75*sp]
+    if not survivors:
+        return []
+    candidates=clipped_row(ink,page)
+    removed=[h for h in survivors if any(abs(h.x-o.x)<.4*sp and abs(h.y-o.y)<.4*sp for o in candidates)]
+    if removed:
+        ids={id(h) for h in removed}
+        page.heads=[h for h in page.heads if id(h) not in ids]
+    return removed
+
 def refine(ink, page):
     """Correct heights beyond the staff, and drop heads that belong to something this page's systems do not hold."""
     keep = []
@@ -204,6 +329,8 @@ def refine(ink, page):
         if ks:
             h.pos = side*max(ks, key=lambda k: float(reading(ink, s, h, abs(p), side, k) @ WEIGHT))
         k = counted(ink, s, h, side)
+        if k is None and LEDGER_SPACE_CORRECTION:
+            k=first_ledger_space(ink,s,h,side)
         h.sure = k is not None
         if h.sure:
             h.pos, h.before = k, h.pos

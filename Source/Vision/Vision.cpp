@@ -1,4 +1,12 @@
 #include "Vision.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
+#if PLATFORM_WINDOWS && WITH_EDITOR
+#include "Widgets/SWindow.h"
+#include "GenericPlatform/GenericWindow.h"
+#include "Windows/WindowsHWrapper.h"
+#endif
 #include "Modules/ModuleManager.h"
 #include "MoviePlayer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -136,5 +144,37 @@ private:
     FDelegateHandle PrepareHandle;
     bool bPrepared = false;
 };
+
+// Keep the same loading artwork over the viewport while the first camera
+// and lighting frames settle. MoviePlayer releases its own layer at map load.
+void CoverVisionStartup(UWorld* World)
+{
+	if (!World || FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen")) ||
+		FParse::Param(FCommandLine::Get(), TEXT("NoLoadingScreen")) || !FApp::CanEverRender()) return;
+	if (UGameViewportClient* Viewport = World->GetGameViewport())
+	{
+		// Local games share the Unreal executable. Override its generic icon.
+#if PLATFORM_WINDOWS && WITH_EDITOR
+		if (const auto Window = Viewport->GetWindow(); Window && Window->GetNativeWindow())
+		{
+			const auto Handle = static_cast<HWND>(Window->GetNativeWindow()->GetOSWindowHandle());
+			const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Build/Windows/Application.ico"));
+			for (int Size : {ICON_SMALL, ICON_BIG})
+			{
+				const int Pixels = GetSystemMetrics(Size == ICON_SMALL ? SM_CXSMICON : SM_CXICON);
+				if (auto Icon = LoadImageW(nullptr, *File, IMAGE_ICON, Pixels, Pixels, LR_LOADFROMFILE))
+					SendMessageW(Handle, WM_SETICON, Size, reinterpret_cast<LPARAM>(Icon));
+			}
+		}
+#endif
+		const auto Cover = MakeStartupScreen();
+		Viewport->AddViewportWidgetContent(Cover, 10000);
+		FTimerHandle Handle;
+		World->GetTimerManager().SetTimer(Handle, [Weak = TWeakObjectPtr<UGameViewportClient>(Viewport), Cover]()
+		{
+			if (Weak.IsValid()) Weak->RemoveViewportWidgetContent(Cover);
+		}, .32f, false);
+	}
+}
 
 IMPLEMENT_PRIMARY_GAME_MODULE(FVisionModule, Vision, "Vision");

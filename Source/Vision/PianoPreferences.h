@@ -23,7 +23,8 @@ struct FPianoPreferences
 	UPROPERTY() bool bDarkSheet = false;
 	UPROPERTY() bool bHighlight = true;
 	UPROPERTY() float SheetScale = 1.f;
-	UPROPERTY() bool bTwoSystems = true;
+	UPROPERTY() bool bTwoSystems = true; // cinematic
+	UPROPERTY() bool bTwoMainSystems = false;
 	// Zero fits naturally; a positive cap is measures per system, independently by view.
 	UPROPERTY() int32 MainMeasures = 0;
 	UPROPERTY() int32 CinemaMeasures = 0;
@@ -122,6 +123,7 @@ struct FPianoStudio
 	/** Panels, buttons and pages move instead of switching. */
 	UPROPERTY() bool bMotion = true;
 	/** Size of all text and controls, from .8 to 1.5. Files from before it have none and read as 1. */
+	UPROPERTY() bool bHasPlayed = false;
 	UPROPERTY() float MasterVolume = .25f;
 	UPROPERTY() float UIScale = 1.f;
 

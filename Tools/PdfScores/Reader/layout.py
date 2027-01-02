@@ -283,6 +283,68 @@ def find_bars(ink, system, dets):
     if x1 - out[-1][0] > 4 * sp: out.append([x1, 'end', 0])       # an open end is kept only if it holds notes
     system.bars = [e[0] for e in out]; system.marks = [e[1] for e in out]
 
+# A strict source-geometry signature, validated by isolated-corpus replay.
+STAFF_ALIAS_CORRECTION = True
+
+
+def staff_alias(ink, staff):
+    """Resolve a one-space trace alias only when five long, independent lines
+    replace four lines plus a weak phantom edge. Windows use the local traced
+    slope/curvature and original raster; no page rotation or symbol movement.
+    """
+    if staff.x1-staff.x0 < 16*staff.space or staff.space<6 or staff.quality>=.87:
+        return 0
+    xs=np.linspace(staff.x0+2*staff.space,staff.x1-2*staff.space,24)
+    strength=[]
+    for k in range(-1,6):
+        scores=[]
+        for x in xs:
+            top,space=staff.at(x)
+            a,b=max(0,x-2*space),min(ink.w-1,x+2*space)
+            y=top+k*space
+            if not .3*space <= y <= ink.h-1-.3*space or b-a<space:
+                scores.append(0.)
+            else:
+                parts=[]
+                for aa,bb in zip(np.linspace(a,b,5)[:-1],np.linspace(a,b,5)[1:]):
+                    u,v=staff.at((aa+bb)/2)
+                    ys=np.rint(u+k*v+np.arange(-.25*v,.25*v+.1,1)).astype(int)
+                    ys=ys[(ys>=0)&(ys<ink.h)]
+                    aa,bb=int(round(aa)),int(round(bb))
+                    parts.append(float(np.max(ink.row[ys,bb]-ink.row[ys,aa])/(bb-aa)) if ys.size and bb>aa else 0.)
+                scores.append(float(np.mean(parts)))
+        # A short beam or ledger cannot supply one of five almost continuous
+        # tracks in virtually all windows over the staff's width.
+        strength.append((float(np.mean(scores)),float(np.quantile(scores,.2))))
+    for shift in (-1,1):
+        proposed=strength[1+shift:6+shift]
+        outgoing=strength[5 if shift<0 else 1]
+        incoming=strength[0 if shift<0 else 6]
+        if min(q for _,q in proposed)>.85 and incoming[0]>.92 and outgoing[0]<.55 and incoming[0]-outgoing[0]>.4:
+            return shift
+    return 0
+
+
+def realign_staff(ink,staff):
+    shift=staff_alias(ink,staff)
+    if not shift:
+        return False
+    # Shift the centre only; retain traced endpoints and original page geometry.
+    staff.top=staff.top+shift*staff.sp
+    # Fit around the new five-line phase; a median suppresses local
+    # note/accidental occlusion while adapting warped staff spacing.
+    ts=[];ps=[]
+    for x,t,sp in zip(staff.x,staff.top,staff.sp):
+        a,b=int(max(0,x-1.3*sp)),int(min(ink.w-1,x+1.3*sp))
+        if b-a<sp:
+            ts.append(t);ps.append(sp);continue
+        v,nt,ns=_fit(ink.row,a,b,t,sp,.16*sp,.08*sp,ink.h)
+        ts.append(nt if v>.55 else t);ps.append(ns if v>.55 else sp)
+    ts,ps=np.array(ts),np.array(ps)
+    med=lambda v,k: np.array([np.median(v[max(0,i-k):i+k+1]) for i in range(len(v))])
+    centre=med(ts+2*ps,2);staff.sp=med(ps,4);staff.top=centre-2*staff.sp
+    return True
+
 def supported_staves(ink, staves, dets):
     """Use notehead ink for shade, and independent evidence for lines inside beams."""
     signals = [[] for s in staves]
@@ -331,5 +393,11 @@ def layout(gray, dets, supported=False):
     systems = find_systems(ink, staves, dets)
     for s in small:                                              # an ossia, printed small over or under the music it could replace, is not played
         if systems: min(systems, key=lambda y: min(abs(o.mid() - s.mid()) for o in y.staves)).ossia.append(s)
+    # Staff membership is determined by the original system/brace
+    # evidence; the phase correction cannot revive a rejected staff.
+    if STAFF_ALIAS_CORRECTION:
+        for y in systems:
+            for staff in y.staves:
+                realign_staff(ink,staff)
     for y in systems: find_bars(ink, y, dets)
     return ink, systems

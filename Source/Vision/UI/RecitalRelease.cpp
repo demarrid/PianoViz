@@ -94,6 +94,8 @@ TSharedRef<SWidget> URecitalSettings::ReleasePage(UNoteManagerSubsystem* NM)
 
 	Add(Rule(), 16);
 	Add(Label(TEXT("Launch source (Developer)"), 19, Brass), 14);
+		if (VisionPaths::bExperiments)
+			Add(VisionWords(TEXT("Developer mode is on. Expressive playback, private sounds and recording references are available on this PC.")), 7);
 	Add(VisionWords(bLocalSelected ? Release.LocalSelection() : TEXT("Installed release (default)."), Ivory, 14), 6);
 	Add(VisionWords(TEXT("Choose an existing local build or source project once. The launcher uses its latest compiled files on every start instead of downloading a release. Your saved work and build folders stay where they are; the launcher never copies over them.")), 7);
 	if (Release.CanChooseLocal())

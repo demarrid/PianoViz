@@ -226,7 +226,8 @@ void UNoteManagerSubsystem::HandleNoteOn(int32 MidiNote, int32 Velocity)
     // Playing along lights the keys. Playing after the end returns to live mode.
 	if (CurrentMode == EVisionMode::Playback && bFinished) StopPlayback();
 
-	if (Look.LiveTouch > 0.f) SendNote(MidiNote, FMath::Clamp(FMath::RoundToInt(Velocity * Look.LiveTouch),1,127));
+	if (!bAlreadyMonitored && Look.LiveTouch > 0.f) SendNote(MidiNote, FMath::Clamp(FMath::RoundToInt(Velocity * Look.LiveTouch),1,127));
+	if (!Studio.bHasPlayed) { Studio.bHasPlayed = true; QueueSave(); }
 	KeyDown(MidiNote, Velocity, -1);
 	if (IsWaiting())
 	{
@@ -285,7 +286,7 @@ void UNoteManagerSubsystem::HandleNoteOff(int32 MidiNote)
 void UNoteManagerSubsystem::HandlePedal(int32 Controller, int32 Value)
 {
 	if (Controller == 64) bLivePedal = Value >= 64;
-	SendLine(FString::Printf(TEXT("C %d %d\n"), Controller, Value));
+	if (!bAlreadyMonitored) SendLine(FString::Printf(TEXT("C %d %d\n"), Controller, Value));
 	if (!bIsRecording) return;
 	FRecordedEvent Ev;
 	Ev.Status           = 0xB0;
