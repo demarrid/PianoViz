@@ -36,4 +36,3 @@ class ProbeTest(unittest.TestCase):
         self.assertFalse(d.size_from_page(det('note_half',20,20,w=35,h=35),a,10))
 if __name__=='__main__':
     unittest.main()
-

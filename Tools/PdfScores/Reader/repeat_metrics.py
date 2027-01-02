@@ -66,4 +66,3 @@ def main():
     a.out.write_text(json.dumps(dict(schema='repeat-proxy-1',counts=summary,scores=scores),indent=2,default=lambda x:x.item()))
     print(dict(summary))
 if __name__=='__main__':main()
-

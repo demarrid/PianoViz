@@ -395,4 +395,3 @@ def shared_alternation(items,lengths,costs,C):
             edits[n]=dict(kind='shared alternating beam timing',why=['actual shared beam, alternating staves and confirmed endpoints'])
             break
     return edits
-

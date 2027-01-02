@@ -71,4 +71,3 @@ def main():
     (args.out/'synthetic-collision.json').write_text(json.dumps(results,indent=2))
     print(results)
 if __name__=='__main__':main()
-

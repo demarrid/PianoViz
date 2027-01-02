@@ -1142,4 +1142,3 @@ if __name__ == '__main__':
     out = evaluate(names, 'columns' if 'columns' in sys.argv else cost, show='quiet' not in sys.argv)
     if what in ('blind', 'hist'):
         evidence.save(ROOT/f"Saved/Omr/clock/results/{what}-{'columns' if 'columns' in sys.argv else 'clock'}.pkl", out)
-

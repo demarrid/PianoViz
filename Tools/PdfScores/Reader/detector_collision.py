@@ -158,7 +158,7 @@ def secondary(detector, arr, scale, gray, sp, variant='A', cap=MAX_EXTRA):
         if variant in ('C','D'):
             d['raw_objectness']=score
             d['conditional_class_score']=class_p[k]
-            d['score_kind']='class-only after measure-centre suppression' 
+            d['score_kind']='class-only after measure-centre suppression'
         if family(d['cls']) not in FAMILIES:
             reason='not-glyph'
         elif d['conf']<(.35 if variant in ('C','D') else .05):
@@ -287,4 +287,3 @@ def paired_classes(engine,gray):
     # exact byte-identity proof before reusing already fresh geometry.
     record = lambda dets: dict(shape=gray.shape,dets=dets,tokens=tokens)
     return record(old), {'C':(record(old+c),trace_c,c),'D':(record(old+d),trace_d,d)}
-
