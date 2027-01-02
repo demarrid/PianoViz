@@ -35,9 +35,15 @@ def main():
             continue
         gray=pdfpages.picture(p)
         result={}
+        paired=None;start_pair=time.monotonic()
+        if args.variants=='C,D':
+            pair_base,paired=probe.paired_classes(engine,gray)
         for ai,a in enumerate(args.variants.split(',')):
-            t=time.monotonic()
-            base, changed, trace, fused=probe.page(engine,gray,a)
+            t=start_pair if paired is not None else time.monotonic()
+            if paired is None:
+                base, changed, trace, fused=probe.page(engine,gray,a)
+            else:
+                base=pair_base;changed,trace,fused=paired[a]
             old=args.output/'evidence-base'/relative
             if ai==0:
                 evidence.save(old,base)

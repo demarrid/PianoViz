@@ -246,3 +246,26 @@ def page(engine, gray, variant='A'):
     tokens=engine.tokens(gray,base)
     return dict(shape=gray.shape,dets=old,tokens=tokens),dict(shape=gray.shape,dets=old+new,tokens=tokens),trace,new
 
+
+
+def paired_classes(engine,gray):
+    """C and D share exactly the same forward/expanded-context logits.
+    D adds only its undersized-measure proposals. Reuse base tokens and
+    classifier output, not prior cache, for an independent ablation."""
+    from PIL import Image
+    from fuse import SCALES
+    sp=staff_space(Ink(gray)) or 21
+    im=Image.fromarray(gray);size=engine.size(sp,max(gray.shape))
+    base,prop_c,prop_d,trace_c,trace_d=[],[],[],[],[]
+    for q in SCALES:
+        arr,scale=engine.detector.prepare(im,round(size*q/32)*32)
+        a,b,t=secondary(engine.detector,arr,scale,gray,sp,'D')
+        base.append(a);prop_d.append(b)
+        prop_c.append([d for d in b if d.get('score_kind')!='conditional class excluding undersized measure'])
+        trace_d.append(t)
+        trace_c.append(dict(t,variant='C',raw=[d for d in t['raw'] if d.get('variant')!='undersized-measure']))
+    old,c=additions(base,prop_c,sp);_,d=additions(base,prop_d,sp)
+    tokens=engine.tokens(gray,base)
+    common=dict(shape=gray.shape,tokens=tokens)
+    return dict(common,dets=old), {'C':(dict(common,dets=old+c),trace_c,c),'D':(dict(common,dets=old+d),trace_d,d)}
+

@@ -148,7 +148,7 @@ def read_all(args):
     with ProcessPoolExecutor(args.workers, initializer=prepared, initargs=setup) as pool:
         for k, (name, ok) in enumerate(pool.map(read_one, sorted(names, key=lambda n: n.startswith('ol:'))), 1):
             print(k, name, '' if ok else 'has no stored pages', flush=True)
-    (args.folder/'run.json').write_text(json.dumps(dict(reader=str(setup[0]), data=str(setup[1]), experiments=options)))
+    (args.folder/'run.json').write_text(json.dumps(dict(reader=str(setup[0]), data=str(setup[1]), experiments=options,evidence=str(args.evidence) if args.evidence else None,geometry=str(args.geometry) if args.geometry else None)))
 
 
 # ---------------------------------------------------------------- one bar against its reference
@@ -549,7 +549,7 @@ def main():
     p.add_argument('--data')
     p.add_argument('--only')
     p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves','round4_pickup','round4_grace','round4_free','round4_repeat','round4_octave_free'))
-    p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm','joint_curves'))
+    p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm','joint_curves','round4_octave_free'))
     p.add_argument('--no-copies', action='store_true')
     p.add_argument('--evidence', type=Path, help='Independent fresh detector evidence directory')
     p.add_argument('--geometry', type=Path, help='Independent geometry cache for fresh evidence')

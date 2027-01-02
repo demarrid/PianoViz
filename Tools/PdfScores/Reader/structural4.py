@@ -211,8 +211,8 @@ def free_bars(items,lengths,costs,C):
             continue
         for e in ordered:
             e.on,e.duration=path[id(e)]; e.ratio='none'
-        clock.number(events); lengths[n]=T/Q; costs[n]=chosen['cost']
-        changes[n]=dict(kind='independent free-length evidence',why=['two matching complete printed runs and severe collapsed chord'],old_length=L/Q,new_length=T/Q)
+        prior=float(costs[n]); clock.number(events); lengths[n]=T/Q; costs[n]=chosen['cost']
+        changes[n]=dict(kind='independent free-length evidence',why=['two matching complete printed runs and severe collapsed chord'],old_length=L/Q,new_length=T/Q,prior_regular_cost=prior)
     return changes
 
 
@@ -316,6 +316,6 @@ def octave_free(items,lengths,costs,pages):
             if active(e):
                 e.on,e.duration=path[id(e)];e.ratio='none'
         clock.number(events); lengths[n]=T/Q
-        changes[n]=dict(kind='paired visible octave free span',why=['two independently measured aligned octave runs, observed single beams and written eighths, no visible tuplet numeral, large false pileup'],old_length=L/Q,new_length=T/Q)
+        changes[n]=dict(kind='paired visible octave free span',why=['two independently measured aligned octave runs, observed single beams and written eighths, no visible tuplet numeral, large false pileup'],old_length=L/Q,new_length=T/Q,prior_regular_cost=float(costs[n]))
     return changes
 

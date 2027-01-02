@@ -99,7 +99,7 @@ struct FSearchReport
 {
     std::vector<FInterpretation> Paths;
     size_t Offers=0, StateMerges=0, HistoryMerges=0, HistoryPruned=0, StatePruned=0, PeakNodes=0;
-    bool Truncated=false;
+    bool Truncated=false, WorkLimitHit=false, InvalidLimit=false;
 };
 // The currently exported musical semantics are onset, written/sounding duration,
 // ratio and skipped status per given event. Alternative internal thread choices
@@ -136,7 +136,7 @@ inline double Decode(std::vector<FEvent>& Events, int64_t Length, double Space, 
     if (Events.empty()) return 0.;
     const size_t HistoryLimit=Report ? std::max<size_t>(1,std::min<size_t>(5,Histories)) : 1;
     if (Report && (Events.size()>512 || Beam==0 || Beam>1024 || MaxOffers==0))
-    { Report->Truncated=true; return 1e6; }
+    { Report->Truncated=true; Report->InvalidLimit=true; return 1e6; }
 	const double Width = std::max(Events.back().X - Events.front().X, Space);
 	int32_t Places = 1;
 	for (size_t I = 1; I < Events.size(); ++I)
@@ -163,7 +163,7 @@ inline double Decode(std::vector<FEvent>& Events, int64_t Length, double Space, 
 		double Floor = 1e18;
 		const auto Offer = [&](const FState& S, double Cost, int32_t Back, int64_t On, int32_t Choice, double Optical)
 		{
-            if (Report) { if (Report->Offers>=MaxOffers) { Report->Truncated=true; WorkLimitHit=true; return; } ++Report->Offers; }
+            if (Report) { if (Report->Offers>=MaxOffers) { Report->Truncated=true; Report->WorkLimitHit=true; WorkLimitHit=true; return; } ++Report->Offers; }
 			if (Cost > Floor + C.Prune && Next.size() > 8)
             { if (Report) { ++Report->StatePruned; Report->Truncated=true; } return; }
 			Floor = std::min(Floor, Cost);

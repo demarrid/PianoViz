@@ -54,7 +54,7 @@ def audit(path,k=5,beam=120,max_offers=200000,only_failed=False):
             supported=not any(e.shake for e in events)
             hits=[exact(ref[0][i],variant(events,p,tied,hyp[0][j].small),ref[1][i]) for p in search['paths']] if supported else []
             conf=[float(h.conf) for e in events for h in e.heads]
-            rows.append(dict(score=name,bar=tag,label='edition_ambiguous' if tag in EDITION.get(name,set()) else 'reference_agreement',
+            rows.append(dict(score=name,bar=tag,label='edition_ambiguous' if tag in EDITION.get(name,set()) or info.get('habits',{}).get(idx,{}).get('kind')=='paired visible octave free span' else 'reference_agreement',
                              exact=baseline,n=len(events),heads=len(conf),cost=float(info['cost'][idx]),margin=search.get('margin'),
                              minimum_conf=min(conf,default=1.),mean_conf=float(np.mean(conf)) if conf else 1.,
                              weak=sum(v<.5 for v in conf),stats=search['stats'],variant_supported=supported,
@@ -73,6 +73,9 @@ def summary(rows):
                 failed_k5=sum(any(r['exact_in_paths'][:5]) for r in failed),
                 exact_diagnostic_k1=sum(bool(r['exact_in_paths'] and r['exact_in_paths'][0]) for r in eligible),
                 truncated=sum(bool(r['stats'].get('truncated')) for r in eligible),
+                work_limit_hit=sum(bool(r['stats'].get('work_limit_hit')) for r in eligible),
+                ordinary_pruning=sum(bool(r['stats'].get('ordinary_pruning')) for r in eligible),
+                invalid_limit=sum(bool(r['stats'].get('invalid_limit')) for r in eligible),
                 time_seconds=sum(timings),time_quantiles=[float(v) for v in np.percentile(timings,[50,95,99])] if timings else [],
                 peak_nodes=max((r['stats'].get('peak_nodes',0) for r in eligible),default=0),
                 peak_offers=max((r['stats'].get('offers',0) for r in eligible),default=0))
@@ -93,7 +96,7 @@ def main():
         for p,rr in zip(files,pool.map(partial(audit,k=args.k,beam=args.beam,max_offers=args.max_offers,only_failed=args.only_failed),files)):
             rows.extend(rr);print(p.stem,len(rr),flush=True)
     sums=summary(rows);print(json.dumps(sums,indent=2))
-    out=dict(schema='nbest-audit-1',scope=args.set,parameters=dict(k=args.k,beam=args.beam,max_offers=args.max_offers,only_failed=args.only_failed),
+    out=dict(schema='nbest-audit-2',scope=args.set,parameters=dict(k=args.k,beam=args.beam,max_offers=args.max_offers,only_failed=args.only_failed),
              limitations='Final retained event re-search, frozen tie/grace, no tremolo path scoring. Reference agreement is noisy; known edition disagreements separate.',summary=sums,rows=rows)
     (args.folder/f'nbest-audit-{args.set}.json').write_text(json.dumps(out,allow_nan=False),encoding='utf8')
 
