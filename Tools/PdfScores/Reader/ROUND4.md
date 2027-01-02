@@ -171,3 +171,11 @@ not proof of an unmarked tempo. The correction is based on visually
 observed structure and severe pileup, not on that text.
 
 Independent attack ledger compares (channel, MIDI pitch) multisets of actual BeforeExpression and fixed default events: all three match exactly, with zero residual missing or extra attacks. Before the fix, those multiset deficits were 258, 289 and 2. This controls count coincidences without assuming identical artistic timing.
+
+Actual shortest same-channel/key re-strike intervals for v331, S139-4
+and original fast fixture respectively: 66.54, 19.09 and 20.82 ms.
+Shortest positive releases: 49.44, 14.89 and 16.24 ms; minimum off-to-next-on
+gaps for that key: 14.64, 4.20 and 4.58 ms. No same-key interval below
+10 ms in these outputs. These are schedule measurements, not a claim about
+hammer mechanics or general human speed limits. The original fast fixture
+has 64th-note values at 180 BPM, including repeated notes.
