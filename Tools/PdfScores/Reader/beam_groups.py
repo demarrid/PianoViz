@@ -198,6 +198,41 @@ def nine_over_eight(events, space, length):
     return places, a if len(a)==9 else b
 
 
+def explicit_nine(places, events, length):
+    """A visibly numbered, independently aligned 9 against 8 fills exactly one beat.
+
+    Unlike a learned optical cost, the independently verified ratio is a written
+    constraint. Do not move either following anchor, other voices, or any head.
+    The caller must require a current printed numeral and recurring geometry.
+    """
+    if length < 2 or not places:
+        return False
+    groups = {staff: [(e,t,r) for e,t,r in places if e.staff == staff and t < Q] for staff in (0,1)}
+    anchors = [(e,t,r) for e,t,r in places if t == Q]
+    if sorted(map(len,groups.values())) != [8,9] or len(anchors) != 2 or {e.staff for e,_,_ in anchors} != {0,1}:
+        return False
+    if any(e.skipped or e.on != Q or not e.heads for e,_,_ in anchors):
+        return False
+    members = {id(e) for group in groups.values() for e,_,_ in group}
+    if any(not e.skipped and e.staff in groups and e.on < Q and id(e) not in members for e in events):
+        return False
+    updates = []
+    for group in groups.values():
+        n = len(group); unit = Q//n; ratio = '9/8' if n == 9 else 'none'
+        if n*unit != Q:
+            return False
+        voice = group[0][0].voice
+        for k,(e,t,r) in enumerate(group):
+            if e.skipped or len(e.heads) != 1 or beam_sums.written(e) != Q//8 or r != ratio or t != k*unit:
+                return False
+            updates.append((e,t,unit,ratio,voice))
+    if all(e.on == t and e.duration == d and e.ratio == r for e,t,d,r,_ in updates):
+        return False
+    for e,t,d,r,v in updates:
+        e.on,e.duration,e.ratio,e.voice = t,d,r,v
+    return True
+
+
 def numbered_nine(page, group, space):
     """A visible tuplet-number candidate lies above/below this printed group.
 
@@ -243,6 +278,9 @@ def revise(pages, pngs, items, lengths, costs, C, settle, snapshot, restore):
             trial = offer(nines[n][0], ev, lengths[n], sp, C, costs[n], settle, snapshot, restore)
             if trial is not None:
                 record(n, 'aligned nine-to-eight beams with recurring printed tuplet number', trial)
+                continue
+            if C.get('round5_explicit_nine', True) and n in numbered and explicit_nine(nines[n][0], ev, lengths[n]):
+                record(n, 'explicit printed 9 against 8; independent exact spans, following anchors unchanged')
                 continue
         overlap = opposed_middle(ev, sp, lengths[n]) if len(ev) == 18 else None
         if overlap:

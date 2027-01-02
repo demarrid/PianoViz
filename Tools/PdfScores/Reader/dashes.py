@@ -5,7 +5,7 @@ def blobs(ink):
     n, lab, st, cen = cv2.connectedComponentsWithStats(ink.m, connectivity=8)
     return lab, st[1:], cen[1:]
 
-def chains(st, sp, staves):
+def chains(st, sp, staves, min_marks=3):
     """Rows of small flat marks at an even pitch: [(list of blob ids)]."""
     w, h = st[:, 2], st[:, 3]
     ok = np.flatnonzero((h <= .56 * sp) & (st[:, 4] > .55 * w * h) & (w <= 1.6 * sp) & (w >= .07 * sp) & (h >= 2) & (w >= .7 * h))
@@ -34,13 +34,13 @@ def chains(st, sp, staves):
     for i in range(n): group.setdefault(find(i), []).append(i)
     for c in group.values():
         c = np.array(c)
-        if len(c) < 3: continue
+        if len(c) < min_marks: continue
         for _ in range(3):                                        # a straight line, less what does not lie on it
             f = np.polyfit(x0[c], y[c], 1) if len(c) > 5 else (0., np.median(y[c])); keep_ = abs(y[c] - np.polyval(f, x0[c])) < .2 * sp
-            if keep_.all() or keep_.sum() < 3: break
+            if keep_.all() or keep_.sum() < min_marks: break
             c = c[keep_]
         c = c[np.argsort(x0[c])]; step = np.diff(x0[c]); wid = x1[c] - x0[c]; m = np.median(step)
-        if len(c) < 3 or m <= 0 or abs(f[0]) > .07: continue
+        if len(c) < min_marks or m <= 0 or abs(f[0]) > .07: continue
         even = np.mean(abs(step / m - np.maximum(1, np.round(step / m))) < .3)
         if even < .7 or np.std(wid) > .6 * np.mean(wid) + 1 or np.median(wid) > .9 * m: continue
         ya, yb = np.polyval(f, x0[c[0]]), np.polyval(f, x1[c[-1]]); out.append(([int(ok[q]) for q in c], float(x0[c[0]]), float(x1[c[-1]]), float(ya), float(yb), float(m)))
@@ -101,25 +101,31 @@ def hook(ink, st, x, y, sp):
         if len(k): return sign
     return 0
 
-def octave_lines(ink, systems, dets, H, raw=None):
+def octave_lines(ink, systems, dets, H, raw=None, extended=False):
     """Every chain that could govern a staff also goes to `raw` with its number of marks and their pitch in spaces.
     [(system, staff, x0, x1, +1 or -1, score)]. A weak one at the start of the page is kept for `settle` to judge."""
     staves = [s for y in systems for s in y.staves]
     if not staves: return []
     sp = float(np.median([s.space for s in staves])); lab, st, _ = blobs(ink); out = []
     boxes = [d for d in dets if d['cls'].startswith('octave') and d['conf'] > .04]; ends = [d for d in dets if d['cls'].startswith('spanEnd') and d['conf'] > .3]
-    for ids, x0, x1, y0, y1, step in chains(st, sp, staves):
+    for ids, x0, x1, y0, y1, step in chains(st, sp, staves, 2 if extended else 3):
         if step > 2.6 * sp: continue
-        s8, left = eight(lab, st, x0, y0, sp, ink.m); det = 0.; kind = 0
+        s8, left = eight(lab, st, x0, y0, sp, ink.m); det = 0.; kind = 0; anchor = None
         few = len(ids) < 5 or x1 - x0 < 2.5 * sp
         for d in boxes:
             a, b, c, e = d['xyxy']
-            if b - .8 * sp < (y0 + y1) / 2 < e + .8 * sp and min(c, x1) - max(a, x0) > .4 * (x1 - x0): det = max(det, d['conf']); kind = 1 if d['cls'].endswith('a') else -1
+            if b - .8 * sp < (y0 + y1) / 2 < e + .8 * sp and min(c, x1) - max(a, x0) > .4 * (x1 - x0) and (not extended or d['conf'] > det):
+                det = max(det,d['conf']); kind = 1 if d['cls'].endswith('a') else -1
+                anchor = a
         turn = hook(ink, st, x1, y1, sp)
         for d in ends:
             a, b, c, e = d['xyxy']
             if abs((a + c) / 2 - x1) < 1.2 * sp and b - .5 * sp < y1 < e + .5 * sp: turn = 1 if d['cls'].endswith('tr') else -1 if d['cls'].endswith('br') else turn; x1 = max(x1, c)
-        if few and (s8 < .9 or not turn or lettered(st, ids, sp)): continue     # a short one has to show both its 8 and its hook
+        if few and (not turn or lettered(st, ids, sp) or (s8 < .9 and (not extended or det < .4))): continue
+        # The digit may touch nearby ink, leaving no independently segmented blob.
+        # A corroborated complete sign box anchors the start rather than the first detached dash.
+        if extended and anchor is not None and det >= .4 and turn == kind and x0 - 2.5*sp < anchor < x0 + .5*sp:
+            left = max(left, anchor) if s8 >= .9 else min(left, anchor)
         # the staff it governs: the nearest one below a line that turns down, above one that turns up
         c = []
         for i, sy in enumerate(systems):
@@ -129,6 +135,8 @@ def octave_lines(ink, systems, dets, H, raw=None):
                 if not 4 < abs(p) < 34: continue
                 hs = [h for h in H if h.system == i and h.staff == s.row and left - .5 * sp < h.x < x1 + .4 * sp]
                 if not hs: continue
+                # With only two detached dashes and no legible digit, require a single actual chord under the span.
+                if extended and len(ids) == 2 and s8 < .9 and (len(hs) < 2 or max(h.x for h in hs)-min(h.x for h in hs) > .45*s.space): continue
                 far = sum((h.y - y) * side > 0 for h in hs) / len(hs)
                 cost = abs(p) / 10 + 2 * (1 - far) + (1.5 if turn and turn != side else 0) + (.8 if kind and kind != side else 0) + (.5 if side < 0 else 0)
                 c.append((cost, i, s.row, side))
