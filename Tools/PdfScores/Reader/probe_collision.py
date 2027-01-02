@@ -1,0 +1,59 @@
+"""Reproduce the bounded collision probe on already-authorized local images.
+No new score/model retrieval. Independent evidence/geometry for each arm.
+"""
+import argparse, json, time, sys
+from pathlib import Path
+from collections import Counter
+import exact_bars
+
+def main():
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('output',type=Path)
+    ap.add_argument('--data',type=Path,required=True)
+    ap.add_argument('--only',required=True)
+    ap.add_argument('--runtime',type=Path,required=True)
+    ap.add_argument('--device',default='cuda')
+    ap.add_argument('--pages-limit',type=int,default=0)
+    args=ap.parse_args()
+    sys.dont_write_bytecode=True
+    import setup_reader
+    setup_reader.TARGET=args.runtime
+    exact_bars.prepare(exact_bars.HERE,args.data,True)
+    import detector_collision as probe, evidence, pdfpages, clockread
+    evidence.TARGET=args.runtime
+    engine=evidence.Engine(args.device)
+    names=args.only.split(',')
+    pages=sorted(set(p for n in names for p in clockread.sources(n)),key=str)
+    if args.pages_limit:
+        pages=pages[:args.pages_limit]
+    total=Counter(); start=time.monotonic()
+    for i,p in enumerate(pages):
+        relative=clockread.cached(p).relative_to(clockread.CACHE)
+        trace_path=args.output/'trace'/relative.with_suffix('.json')
+        if trace_path.exists() and all((args.output/f'evidence-{a}'/relative).exists() for a in ('base','A','B')):
+            continue
+        gray=pdfpages.picture(p)
+        result={}
+        for a in ('A','B'):
+            t=time.monotonic()
+            base, changed, trace, fused=probe.page(engine,gray,a)
+            old=args.output/'evidence-base'/relative
+            if a=='A':
+                evidence.save(old,base)
+            elif evidence.load(old)['dets']!=base['dets']:
+                raise RuntimeError('Base fresh detections differed between A and B')
+            evidence.save(args.output/f'evidence-{a}'/relative,changed)
+            result[a]=dict(trace=trace,added=fused,seconds=time.monotonic()-t)
+            total[a+'_added']+=len(fused)
+            total[a+'_raw']+=sum(len(q['raw']) for q in trace)
+        trace_path.parent.mkdir(parents=True,exist_ok=True)
+        trace_path.write_text(json.dumps(result))
+        total['pages']+=1
+        print(f'{i+1}/{len(pages)} {relative} A={len(result["A"]["added"])} B={len(result["B"]["added"])} wall={time.monotonic()-start:.1f}s',flush=True)
+    args.output.mkdir(parents=True,exist_ok=True)
+    (args.output/'probe-summary.json').write_text(json.dumps(dict(scheme=probe.SCHEMA,counts=dict(total),wall=time.monotonic()-start,names=names),indent=2))
+    print(dict(total),flush=True)
+
+if __name__=='__main__':
+    main()
+
