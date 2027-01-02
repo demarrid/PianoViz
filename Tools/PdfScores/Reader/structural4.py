@@ -319,3 +319,80 @@ def octave_free(items,lengths,costs,pages):
         changes[n]=dict(kind='paired visible octave free span',why=['two independently measured aligned octave runs, observed single beams and written eighths, no visible tuplet numeral, large false pileup'],old_length=L/Q,new_length=T/Q,prior_regular_cost=float(costs[n]))
     return changes
 
+
+
+def reserve_octave(page, events, sp, system, bar):
+    """The missing octave must be a separately measured reserve on the actual
+    physical stem. A neighbor chord only restricts where we look; never add
+    a pitch or steal the neighboring column's existing observation."""
+    def octave(e):
+        return len(e.heads)==2 and abs(e.heads[0].pos-e.heads[1].pos)==7
+    def same_line(a,b):
+        if not a.line or not b.line:return False
+        return a.line is b.line or (a.line.way==b.line.way and abs(a.line.x-b.line.x)<.2*sp
+                                    and abs(a.line.tip-b.line.tip)<.35*sp)
+    for staff in {e.staff for e in events}:
+        row=sorted([e for e in events if e.staff==staff and active(e)],key=lambda e:e.x)
+        for prev,e,nxt in zip(row,row[1:],row[2:]):
+            if len(e.heads)!=1 or not octave(prev) or not octave(nxt) or not e.stem or prev.stem!=e.stem or nxt.stem!=e.stem:
+                continue
+            if min(e.x-prev.x,nxt.x-e.x)<1.4*sp or max(e.x-prev.x,nxt.x-e.x)>1.7*min(e.x-prev.x,nxt.x-e.x):
+                continue
+            a=e.heads[0]
+            if getattr(a,'grace',False):continue
+            candidates=[h for h in page.reserve if h.system==system and h.bar==bar and h.staff==staff
+                and not h.grace and h.kind==a.kind and h.conf>=.08 and abs(h.pos-a.pos)==7
+                and abs(h.x-a.x)<.4*sp and same_line(h,a)
+                and not any(abs(o.x-h.x)<.45*sp and abs(o.y-h.y)<.32*sp for o in page.heads)]
+            if len(candidates)==1:
+                return e,candidates[0]
+
+
+def octave_reserves(items,pages):
+    changes={}
+    places=[(p,i,j) for p in pages for i,sy in enumerate(p.systems) for j in range(len(sy.bars)-1)]
+    for n,(events,sp) in enumerate(items):
+        page,i,j=places[n]
+        found=reserve_octave(page,events,sp,i,j)
+        if found is not None:
+            e,h=found
+            e.heads.append(h);page.heads.append(h)
+            page.reserve=[a for a in page.reserve if a is not h]
+            page.heads.sort(key=lambda a:(a.system,a.bar,a.x))
+            changes[n]=dict(kind='observed octave reserve',why=['same physical stem and distinct reserve head surrounded by octave dyads; no guessed pitch'])
+    return changes
+
+
+def shared_alternation(items,lengths,costs,C):
+    """A single actual common beam can join alternating hands, but cannot
+    merge separate attacks. Re-use an existing bounded rhythmic path."""
+    edits={}
+    for n,(events,sp) in enumerate(items):
+        groups=defaultdict(list)
+        for e in events:
+            if e.heads and active(e):
+                for beam in e.beams:groups[beam].append(e)
+        for row in groups.values():
+            row=sorted(row,key=lambda e:e.x)
+            if len(row)<4 or any(a.staff==b.staff or b.x-a.x<.65*sp for a,b in zip(row,row[1:])):
+                continue
+            if len({e.duration for e in row})!=1 or len({e.ratio for e in row})!=1 or any(e.shake for e in row):
+                continue
+            d=row[0].duration
+            if d<=0 or d!=written(row[0]) or any(written(e)!=d for e in row):
+                continue
+            if max(b.x-a.x for a,b in zip(row,row[1:]))>1.55*min(b.x-a.x for a,b in zip(row,row[1:])):
+                continue
+            if row[-1].on!=row[0].on+(len(row)-1)*d:
+                continue
+            req={id(e):row[0].on+i*d for i,e in enumerate(row)}
+            if all(e.on==req[id(e)] for e in row):
+                continue
+            score=path_for(events,round(lengths[n]*Q),sp,C,req)
+            if score is None:continue
+            for e in row:e.on=req[id(e)]
+            clock.number(events);costs[n]=score
+            edits[n]=dict(kind='shared alternating beam timing',why=['actual shared beam, alternating staves and confirmed endpoints'])
+            break
+    return edits
+

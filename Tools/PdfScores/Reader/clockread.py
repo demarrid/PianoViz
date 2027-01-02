@@ -989,6 +989,10 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
                                       theory_repair.snapshot, theory_repair.restore)
     placed_signs = [p.meters for p in pages]
     naming = (C['blank'], C.pop('floor', FLOOR), C.pop('squiggle', SQUIGGLE), C.pop('gather', True), (C.pop('dashed', DASHED), C.pop('carry', CARRY)))
+    octave_edits = {}
+    if C.pop('round4_octave_reserve',False):
+        import structural4
+        octave_edits = structural4.octave_reserves(items,pages)
     for p in pages:
         grace_tail(p)
     name_all(pages, *naming)
@@ -1015,13 +1019,13 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
             for n, edit in habits.items():
                 if edit['kind'] == 'recover head':
                     edit['pitch'] = next(int(h.midi) for e in items[n][0] for h in e.heads if getattr(h, 'recovered', False))
-    for n, edit in {**joint_timing, **grouping}.items():
+    for n, edit in {**joint_timing, **grouping, **octave_edits}.items():
         if n in habits:
             habits[n]['why'] = edit['why'] + habits[n]['why']
         else:
             habits[n] = edit
     import structural4
-    for flag, rule in (('round4_pickup',structural4.pickup),('round4_free',structural4.free_bars),('round4_repeat',structural4.repeated)):
+    for flag, rule in (('round4_pickup',structural4.pickup),('round4_free',structural4.free_bars),('round4_repeat',structural4.repeated),('round4_alternation',structural4.shared_alternation)):
         if C.pop(flag,False):
             habits.update(rule(items,L,cost,C))
     if C.pop('round4_octave_free',True) and not known:

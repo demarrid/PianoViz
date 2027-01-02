@@ -44,6 +44,21 @@ class StructuralTest(unittest.TestCase):
         ev[-1].x+=5
         self.assertIsNone(s.octave_free_proposal(ev,4*Q,5,page,0,0))
 
+    def test_octave_reserve_cannot_steal_neighbor_head(self):
+        q=clock.Q
+        line=SimpleNamespace(way=1,x=20.,tip=2.)
+        def h(x,y,pos,l):
+            return SimpleNamespace(x=x,y=y,pos=pos,line=l,kind='eighth',grace=False,conf=.15,system=0,bar=0,staff=0)
+        a,b,c=[e(x,0,i*q//2,q//2) for i,x in enumerate((10.,20.,30.))]
+        a.heads=[h(10,10,0,line),h(10,45,-7,line)]
+        b.heads=[h(20,10,0,line)]
+        c.heads=[h(30,10,0,line),h(30,45,-7,line)]
+        reserve=h(20,45,-7,line)
+        page=SimpleNamespace(heads=a.heads+b.heads+c.heads,reserve=[reserve])
+        self.assertEqual(s.reserve_octave(page,[a,b,c],5.,0,0),(b,reserve))
+        reserve.x=30.
+        self.assertIsNone(s.reserve_octave(page,[a,b,c],5.,0,0))
+
 if __name__=='__main__':
     unittest.main()
 
