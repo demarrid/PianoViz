@@ -904,6 +904,9 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     announced(pages)
     if C.pop('sizes', True):
         small_heads(pages)
+    if C.pop('round4_grace', False):
+        import structural4
+        structural4.small_leaders(pages)
     for (p, tokens, _), png in zip(data, pngs):
         same_stem(p)
         old_rests(p, lru_cache(1)(lambda png=png: pdfpages.picture(png)))
@@ -1017,6 +1020,10 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
             habits[n]['why'] = edit['why'] + habits[n]['why']
         else:
             habits[n] = edit
+    import structural4
+    for flag, rule in (('round4_pickup',structural4.pickup),('round4_free',structural4.free_bars),('round4_repeat',structural4.repeated)):
+        if C.pop(flag,False):
+            habits.update(rule(items,L,cost,C))
     evs = [[e for e in ev if not e.skipped] for ev, _ in items]
     taken = []
     ends = [d[2] for d in data]
@@ -1129,3 +1136,4 @@ if __name__ == '__main__':
     out = evaluate(names, 'columns' if 'columns' in sys.argv else cost, show='quiet' not in sys.argv)
     if what in ('blind', 'hist'):
         evidence.save(ROOT/f"Saved/Omr/clock/results/{what}-{'columns' if 'columns' in sys.argv else 'clock'}.pkl", out)
+

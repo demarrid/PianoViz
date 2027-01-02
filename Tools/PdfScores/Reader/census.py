@@ -114,11 +114,13 @@ def spelled(path, corrected_cues=False):
 
 # ---------------------------------------------------------------- reading
 
-def prepared(reader, data, folder, copies, options=None):
+def prepared(reader, data, folder, copies, options=None, alternate_evidence=None, geometry=None):
     global FOLDER, OPTIONS
     FOLDER = folder
     OPTIONS = options or {}
-    exact_bars.prepare(reader, data, copies)
+    exact_bars.prepare(reader, data, copies, geometry=geometry)
+    if alternate_evidence:
+        exact_bars.R.CACHE = exact_bars.R.evidence.CACHE = Path(alternate_evidence)
 
 
 def read_one(name):
@@ -135,9 +137,11 @@ def read_one(name):
 
 
 def read_all(args):
+    if args.evidence and not args.geometry:
+        raise ValueError("Fresh evidence requires isolated geometry")
     options = {key: True for key in args.experiment}
     options.update({key:False for key in args.disable_experiment})
-    setup = args.reader.resolve(), exact_bars.data_root(args.data), args.folder.resolve(), not args.no_copies, options
+    setup = args.reader.resolve(), exact_bars.data_root(args.data), args.folder.resolve(), not args.no_copies, options, args.evidence, args.geometry
     args.folder.mkdir(parents=True, exist_ok=True)
     prepared(*setup)
     names = args.only.split(',') if args.only else exact_bars.names()
@@ -544,9 +548,11 @@ def main():
     p.add_argument('--reader', type=Path, default=exact_bars.HERE)
     p.add_argument('--data')
     p.add_argument('--only')
-    p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves'))
+    p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves','round4_pickup','round4_grace','round4_free','round4_repeat'))
     p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm','joint_curves'))
     p.add_argument('--no-copies', action='store_true')
+    p.add_argument('--evidence', type=Path, help='Independent fresh detector evidence directory')
+    p.add_argument('--geometry', type=Path, help='Independent geometry cache for fresh evidence')
     p.set_defaults(run=read_all)
     p = sub.add_parser('report')
     p.add_argument('folder', type=Path)
@@ -571,3 +577,4 @@ def main():
 
 if __name__ == '__main__':
     sys.exit(main())
+
