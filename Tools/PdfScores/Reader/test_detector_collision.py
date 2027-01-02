@@ -1,6 +1,7 @@
 import unittest
 import numpy as np
 import detector_collision as d
+from probe_collision import no_class_candidate
 def det(cls,x,y,w=10,h=10,conf=.8):
     return dict(cls=cls,xyxy=[x-w/2,y-h/2,x+w/2,y+h/2],conf=conf)
 class ProbeTest(unittest.TestCase):
@@ -13,6 +14,16 @@ class ProbeTest(unittest.TestCase):
         prop=[[det('note_quarter',20,20),det('note_half',32,20)],[det('note_half',32,20)],[],[]]
         a,n=d.additions(base,prop,10)
         self.assertEqual(len(a),1); self.assertEqual(len(n),1); self.assertEqual(n[0]['cls'],'note_half')
+    def test_class_only_replay_proof(self):
+        trace=[dict(staff_space=10,accepted=[],raw=[])]
+        self.assertTrue(no_class_candidate(trace))
+        row=dict(cls='note_quarter',reason='duplicate',objectness=.5,score=.175)
+        trace[0]['raw'].append(row)
+        self.assertFalse(no_class_candidate(trace))  # an earlier A rival might fail C novelty
+        row['score']=.1
+        self.assertTrue(no_class_candidate(trace))
+        trace[0]['accepted']=[dict(cls='measure',score=.8,box=[0,0,5,10])]
+        self.assertFalse(no_class_candidate(trace))  # anomalously small measure may spawn D alternate
     def test_ink(self):
         g=np.full((50,50),255,np.uint8)
         self.assertFalse(d.visible(g,[20,20,30,30],10))

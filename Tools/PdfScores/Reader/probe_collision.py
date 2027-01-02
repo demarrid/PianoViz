@@ -10,7 +10,8 @@ def no_class_candidate(trace):
     """Upper bound from exact A expanded-context output.
     C/D use the identical radius-one cells and classifier pass; secondary
     score in A rounded to .001 so allow upper rounding error. A's ink or
-    size/duplicate failures cannot pass C's strictly stronger gate. D's
+    size failures cannot pass C's strictly stronger gate. Reconsider all
+    duplicates because a C-only gate may reject their earlier A competitor. D's
     separate same-cell branch requires an anomalously short measure.
     """
     for t in trace:
@@ -20,8 +21,8 @@ def no_class_candidate(trace):
         typical=statistics.median(full) if full else 4*sp
         if any(h<.5*typical for h in hs):
             return False
-        if any(r['cls'].split('_')[0] in ('note','rest','accid') and r['reason'] in ('candidate','classifier-score')
-               and (r['score']+.00051)/max(r['objectness'],1e-6)>=.35 for r in t['raw']):
+        if any(r['cls'].split('_')[0] in ('note','rest','accid') and r['reason'] in ('candidate','classifier-score','duplicate')
+               and (r['score']+.00051)/max(r['objectness'],1e-6) >= .34949 for r in t['raw']):
             return False
     return True
 
