@@ -223,7 +223,7 @@ false positives; not 13 improved notes. No runtime confidence is promoted.
 | D | 395/570 | 381/578 | 0/0 | 84.2 |
 
 All four optical variants fail the predeclared promotion bar; no full
-112-page set fresh detection pass justified for any arm. The 118-page
+112-score corpus fresh detection pass justified for any arm. The 118-page
 selection is a development trial, not full held-out optical verification.
 The next approach should separately measure true ink location from rendered
 staff/stem clutter for the mask-level candidates, annotate directly against
