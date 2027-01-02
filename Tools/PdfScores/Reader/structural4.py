@@ -264,3 +264,58 @@ def repeated(items,lengths,costs,C):
     return changes
 
 
+
+def octave_free_proposal(events, L, sp, page, system, bar):
+    """Two long independently aligned runs of actually observed octave dyads.
+    If every written duration is a single eighth and there is no observed
+    tuplet sign, a forced regular bar cannot turn the sequence into a chord.
+    The physical span is retained; the reader does not invent a meter."""
+    if L<=0:
+        return
+    es=[e for e in events if active(e)]
+    if len(es)<32 or len({e.staff for e in es})!=2:
+        return
+    pile=Counter()
+    for e in es:
+        pile[e.on]+=len(e.heads)
+    if max(pile.values(),default=0)<12:
+        return
+    sy=page.systems[system];left,right=sy.bars[bar:bar+2]
+    y0=min(st.mid() for st in sy.staves)-6*sp
+    y1=max(st.mid() for st in sy.staves)+6*sp
+    if any(d['cls'].startswith('tuplet') and d['conf']>=.22
+           and left<(d['xyxy'][0]+d['xyxy'][2])/2<right
+           and y0<(d['xyxy'][1]+d['xyxy'][3])/2<y1 for d in page.dets):
+        return
+    a,b=[sorted((e for e in es if e.staff==q),key=lambda x:x.x) for q in (0,1)]
+    if len(a)!=len(b) or len(a)<16 or .5*Q*len(a)<=2.5*L:
+        return
+    if any(len(e.heads)!=2 or e.shake or written(e)!=Q//2 or e.values[Q//2]<.85
+           or abs(e.heads[0].pos-e.heads[1].pos)!=7 or any(h.grace for h in e.heads)
+           for e in es):
+        return
+    if sum(bool(e.beams) for e in es)<.85*len(es):
+        return
+    if any(abs(x.x-y.x)>.35*sp for x,y in zip(a,b)):
+        return
+    if any(y.x-x.x<sp for row in (a,b) for x,y in zip(row,row[1:])):
+        return
+    return len(a)*Q//2, {id(e):(j*Q//2,Q//2) for row in (a,b) for j,e in enumerate(row)}
+
+
+def octave_free(items,lengths,costs,pages):
+    changes={}
+    places=[(p,i,j) for p in pages for i,sy in enumerate(p.systems) for j in range(len(sy.bars)-1)]
+    for n,(events,sp) in enumerate(items):
+        L=round(lengths[n]*Q)
+        found=octave_free_proposal(events,L,sp,*places[n])
+        if found is None:
+            continue
+        T,path=found
+        for e in events:
+            if active(e):
+                e.on,e.duration=path[id(e)];e.ratio='none'
+        clock.number(events); lengths[n]=T/Q
+        changes[n]=dict(kind='paired visible octave free span',why=['two independently measured aligned octave runs, observed single beams and written eighths, no visible tuplet numeral, large false pileup'],old_length=L/Q,new_length=T/Q)
+    return changes
+

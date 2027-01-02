@@ -26,6 +26,24 @@ class StructuralTest(unittest.TestCase):
         # Explicit tuplet evidence prevents this interpretation.
         ev[-1].tuplet={'3/2':.95}
         self.assertIsNone(s.free_proposal(ev,4*Q,5))
+    def test_octave_free_requires_real_aligned_columns(self):
+        Q=clock.Q
+        staff=SimpleNamespace(mid=lambda:0)
+        sy=SimpleNamespace(bars=[0,1000],staves=[staff,staff])
+        page=SimpleNamespace(systems=[sy],dets=[])
+        ev=[e(10*i,side,0,Q//2) for side in (0,1) for i in range(27)]
+        for a in ev:
+            a.heads=[SimpleNamespace(pos=0,grace=False),SimpleNamespace(pos=7,grace=False)]
+            a.beams=frozenset([1])
+        found=s.octave_free_proposal(ev,4*Q,5,page,0,0)
+        self.assertEqual(found[0],27*Q//2)
+        self.assertEqual(ev[-1].on,0)
+        page.dets=[dict(cls='tupletNum',conf=.9,xyxy=[30,-2,35,2])]
+        self.assertIsNone(s.octave_free_proposal(ev,4*Q,5,page,0,0))
+        page.dets=[]
+        ev[-1].x+=5
+        self.assertIsNone(s.octave_free_proposal(ev,4*Q,5,page,0,0))
+
 if __name__=='__main__':
     unittest.main()
 

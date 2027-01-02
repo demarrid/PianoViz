@@ -17,6 +17,8 @@ from layout import Ink, staff_space
 
 SCHEMA='obj-recall-collision-1'
 MAX_EXTRA=96
+# The C/D trials implement the ideas reported in Apache-2.0 Copisteria
+# PRs #30 and #31, without changing the vendored model or its weights.
 FAMILIES={'note','rest','accid'}
 
 
@@ -105,7 +107,14 @@ def secondary(detector, arr, scale, gray, sp, variant='A', cap=MAX_EXTRA):
     trace=dict(schema=SCHEMA,variant=variant,scale=scale,staff_space=sp,objectness_peaks=len(peak_cells),
                accepted=[dict(cell=c,cls=d['cls'],score=d['conf'],box=d['xyxy']) for c,d in zip(coords,base)],
                proposed=len(candidates),eligible_cells=len(context),capped=len(context)>cap,raw=[])
-    if not candidates:
+    if not candidates and variant!='D':
+        return base,[],trace
+    tiny=[]
+    if variant=='D':
+        heights=[m['xyxy'][3]-m['xyxy'][1] for m,_,_ in measures if m['xyxy'][3]-m['xyxy'][1]>2*sp]
+        typical=float(np.median(heights)) if heights else 4*sp
+        tiny=[(i,c) for i,c in enumerate(peak_cells) if any(tuple(v[1:])==c and v[0]['xyxy'][3]-v[0]['xyxy'][1]<.5*typical for v in measures)]
+    if not candidates and not tiny:
         return base,[],trace
     all_cells=peak_cells+candidates
     cy=torch.tensor([c[0] for c in all_cells],device=detector.device)[None]
@@ -120,7 +129,8 @@ def secondary(detector, arr, scale, gray, sp, variant='A', cap=MAX_EXTRA):
         rw,rh=torch.exp(r[:,0])*model.stride,torch.exp(r[:,1])*model.stride
         rx=(cx[0,n:].float()+r[:,2])*model.stride; ry=(cy[0,n:].float()+r[:,3])*model.stride
         boxes=torch.stack([rx-rw/2,ry-rh/2,rx+rw/2,ry+rh/2],1)
-        dets=detector._records(dict(boxes=boxes,scores=score,cls=cls,attrs=attr[0,n:]),scale)
+        dets=detector._records(dict(boxes=boxes,scores=pc if variant in ('C','D') else score,cls=cls,attrs=attr[0,n:]),scale)
+        class_p=pc.cpu().tolist()
         top=hl.topk(4,dim=1)
         background=hl[:,model.n_cls].cpu().tolist()
         top_values=top.values.cpu().tolist(); top_ids=top.indices.cpu().tolist()
@@ -128,11 +138,15 @@ def secondary(detector, arr, scale, gray, sp, variant='A', cap=MAX_EXTRA):
     for k, (cell,d) in enumerate(zip(candidates,dets)):
         score,y,x=context[cell]
         reason='candidate'
+        if variant in ('C','D'):
+            d['raw_objectness']=score
+            d['conditional_class_score']=class_p[k]
+            d['score_kind']='class-only after measure-centre suppression' 
         if family(d['cls']) not in FAMILIES:
             reason='not-glyph'
-        elif d['conf']<.05:
+        elif d['conf']<(.35 if variant in ('C','D') else .05):
             reason='classifier-score'
-        elif not size_ok(d['cls'],d['xyxy'],sp):
+        elif not size_ok(d['cls'],d['xyxy'],sp) or (variant in ('C','D') and not size_from_page(d,base,sp)):
             reason='size'
         elif not visible(gray,d['xyxy'],sp):
             reason='no-ink'
@@ -141,9 +155,60 @@ def secondary(detector, arr, scale, gray, sp, variant='A', cap=MAX_EXTRA):
         else:
             keep.append(d)
         trace['raw'].append(dict(cell=cell,winner=(y,x),objectness=score,box=d['xyxy'],
-            cls=d['cls'],score=d['conf'],top_logits=[(detector.classes[c] if c<len(detector.classes) else 'background',v)
+            cls=d['cls'],score=d['conf'],conditional_class_score=class_p[k],top_logits=[(detector.classes[c] if c<len(detector.classes) else 'background',v)
                 for c,v in zip(top_ids[k],top_values[k])],background_logit=background[k],reason=reason))
+    # D adds an explicit alternate class at a physically too-small measure peak.
+    if tiny:
+        measure_id=detector.classes.index('measure')
+        for i,cell in tiny:
+            logits=logit[0,i].float().clone()
+            logits[measure_id]=-1e9
+            prob=torch.softmax(logits,-1)
+            val,ix=prob[:model.n_cls].max(0)
+            cls_name=detector.classes[int(ix)]
+            same=[m for m,y,x in measures if (y,x)==cell][0]
+            if family(cls_name) not in FAMILIES or float(val)<.35:
+                continue
+            u,v=centre(same['xyxy'])
+            shape=class_size(cls_name,base,sp)
+            if shape is None:
+                continue
+            width,height=shape
+            # Candidate score is conditional on the rejected structural class;
+            # preserve this distinction instead of masquerading as objectness.
+            box=[u-width/2,v-height/2,u+width/2,v+height/2]
+            d=detector._records(dict(boxes=torch.tensor([[z*scale for z in box]],device=detector.device),
+                                     scores=val.reshape(1),cls=ix.reshape(1),attrs=attr[0,i:i+1]),scale)[0]
+            d['score_kind']='conditional class excluding undersized measure'
+            d['raw_objectness']=float(obj[cell]);d['conditional_class_score']=float(val)
+            reason='candidate'
+            if not visible(gray,box,sp):reason='no-ink'
+            elif any(overlaps_symbol(d,b,sp) for b in base+keep):reason='duplicate'
+            else:keep.append(d)
+            trace['raw'].append(dict(cell=cell,winner=cell,objectness=float(obj[cell]),box=box,
+                cls=cls_name,score=float(val),conditional_class_score=float(val),reason=reason,variant='undersized-measure'))
     return base,keep,trace
+
+
+def class_size(cls,base,sp):
+    peers=[d for d in base if d['cls']==cls and d['conf']>.4]
+    if not peers and family(cls) in ('note','accid'):
+        peers=[d for d in base if family(d['cls'])==family(cls) and d['conf']>.4]
+    if peers:
+        return tuple(np.median([[d['xyxy'][2]-d['xyxy'][0],d['xyxy'][3]-d['xyxy'][1]] for d in peers],axis=0))
+    # Explicit staff-normalized prior only for familiar glyph shapes; an
+    # unknown solitary rest is not silently given a fabricated box.
+    return (1.2*sp,.95*sp) if family(cls)=='note' else None
+
+
+def size_from_page(d,base,sp):
+    proposed=class_size(d['cls'],base,sp)
+    if proposed is None:
+        # A solitary rest remains an observed candidate by its measured box,
+        # rather than depending on unavailable same-class median.
+        return family(d['cls'])=='rest' and size_ok(d['cls'],d['xyxy'],sp)
+    box=d['xyxy'];w,h=box[2]-box[0],box[3]-box[1]
+    return .60*proposed[0]<=w<=1.6*proposed[0] and .60*proposed[1]<=h<=1.6*proposed[1]
 
 
 def additions(base, proposals, sp):

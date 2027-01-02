@@ -1024,6 +1024,8 @@ def read(pngs, cost=None, tie_rule=curves.RULE, known=None, piano=False, tell=No
     for flag, rule in (('round4_pickup',structural4.pickup),('round4_free',structural4.free_bars),('round4_repeat',structural4.repeated)):
         if C.pop(flag,False):
             habits.update(rule(items,L,cost,C))
+    if C.pop('round4_octave_free',False):
+        habits.update(structural4.octave_free(items,L,cost,pages))
     evs = [[e for e in ev if not e.skipped] for ev, _ in items]
     taken = []
     ends = [d[2] for d in data]

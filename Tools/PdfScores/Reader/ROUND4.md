@@ -30,3 +30,7 @@ Predeclared tests:
   conditional on genuinely unseen owner-authorized sources; historical holdout is
   not blind. No reference-derived oracle used in runtime.
 
+
+Second free-span candidate, predeclared after examining original development S139_4 printed crops: long matched actual octave-dyad runs, 16+ separate columns each, measured alignment within .35 staff space, no visible tuplet numeral, strong eighth value and beam evidence, >2.5x regular length and serious existing 12+ pileup. This tests source-backed printed ordering and duration, no pitch synthesis. Exact and severity gate as above.
+
+Upstream verified direct primary links: https://github.com/kobimusic/copisteria/issues/15 and https://github.com/kobimusic/copisteria/pull/30 (open), https://github.com/kobimusic/copisteria/pull/31 (draft). The upstream class-only secondary confidence and anomalously short measure alternate are materially distinct from initial conservative A/B product scores. New C/D independent trial uses only actual accepted measure neighborhoods, class confidence separately labeled, staff-size/class checks and the same physical novelty and fusion gates; D additionally proposes alternative glyphs at anomalously short measure cells. Independent adaptation under existing Apache-2.0 provenance; no upstream code/model/score download. The upstream proposal also includes more general neighboring peaks, not reproduced here.

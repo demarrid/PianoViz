@@ -548,7 +548,7 @@ def main():
     p.add_argument('--reader', type=Path, default=exact_bars.HERE)
     p.add_argument('--data')
     p.add_argument('--only')
-    p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves','round4_pickup','round4_grace','round4_free','round4_repeat'))
+    p.add_argument('--experiment', action='append', default=[], choices=('joint_presence','joint_pitch','joint_rhythm','joint_curves','round4_pickup','round4_grace','round4_free','round4_repeat','round4_octave_free'))
     p.add_argument('--disable-experiment',action='append',default=[],choices=('joint_rhythm','joint_curves'))
     p.add_argument('--no-copies', action='store_true')
     p.add_argument('--evidence', type=Path, help='Independent fresh detector evidence directory')

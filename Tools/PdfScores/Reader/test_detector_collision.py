@@ -18,6 +18,11 @@ class ProbeTest(unittest.TestCase):
         self.assertFalse(d.visible(g,[20,20,30,30],10))
         g[23:28,23:28]=0
         self.assertTrue(d.visible(g,[20,20,30,30],10))
+    def test_class_size_prior_and_lone_rest(self):
+        a=[det('note_quarter',20,20,w=12,h=9)]
+        self.assertEqual(tuple(d.class_size('note_half',a,10)),(12,9))
+        self.assertTrue(d.size_from_page(det('rest_quarter',20,20,w=7,h=16),a,10))
+        self.assertFalse(d.size_from_page(det('note_half',20,20,w=35,h=35),a,10))
 if __name__=='__main__':
     unittest.main()
 

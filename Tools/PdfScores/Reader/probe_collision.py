@@ -14,6 +14,7 @@ def main():
     ap.add_argument('--runtime',type=Path,required=True)
     ap.add_argument('--device',default='cuda')
     ap.add_argument('--pages-limit',type=int,default=0)
+    ap.add_argument('--variants',default='A,B')
     args=ap.parse_args()
     sys.dont_write_bytecode=True
     import setup_reader
@@ -30,15 +31,15 @@ def main():
     for i,p in enumerate(pages):
         relative=clockread.cached(p).relative_to(clockread.CACHE)
         trace_path=args.output/'trace'/relative.with_suffix('.json')
-        if trace_path.exists() and all((args.output/f'evidence-{a}'/relative).exists() for a in ('base','A','B')):
+        if trace_path.exists() and all((args.output/f'evidence-{a}'/relative).exists() for a in ['base',*args.variants.split(',')]):
             continue
         gray=pdfpages.picture(p)
         result={}
-        for a in ('A','B'):
+        for ai,a in enumerate(args.variants.split(',')):
             t=time.monotonic()
             base, changed, trace, fused=probe.page(engine,gray,a)
             old=args.output/'evidence-base'/relative
-            if a=='A':
+            if ai==0:
                 evidence.save(old,base)
             elif evidence.load(old)['dets']!=base['dets']:
                 raise RuntimeError('Base fresh detections differed between A and B')
@@ -49,7 +50,7 @@ def main():
         trace_path.parent.mkdir(parents=True,exist_ok=True)
         trace_path.write_text(json.dumps(result))
         total['pages']+=1
-        print(f'{i+1}/{len(pages)} {relative} A={len(result["A"]["added"])} B={len(result["B"]["added"])} wall={time.monotonic()-start:.1f}s',flush=True)
+        print(f'{i+1}/{len(pages)} {relative} added={[(a,len(v["added"])) for a,v in result.items()]} wall={time.monotonic()-start:.1f}s',flush=True)
     args.output.mkdir(parents=True,exist_ok=True)
     (args.output/'probe-summary.json').write_text(json.dumps(dict(scheme=probe.SCHEMA,counts=dict(total),wall=time.monotonic()-start,names=names),indent=2))
     print(dict(total),flush=True)
