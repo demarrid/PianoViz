@@ -15,7 +15,7 @@ from pitch import nearest, unique
 Q = 1441440                                         # divides 128ths and tuplets of 3, 5, 6, 7, 9, 10, 11 and 13
 VALUE = dict(breve=8*Q, whole=4*Q, half=2*Q, quarter=Q, eighth=Q//2,
              **{'16th': Q//4, '32nd': Q//8, '64th': Q//16, '128th': Q//32})
-RATIO = {'none': (1, 1), '3/2': (2, 3), '2/3': (3, 2), '5/4': (4, 5), '6/4': (2, 3), '4/3': (3, 4), '7/4': (4, 7), '9/4': (4, 9)}
+RATIO = {'none': (1, 1), '3/2': (2, 3), '2/3': (3, 2), '5/4': (4, 5), '6/4': (2, 3), '4/3': (3, 4), '7/4': (4, 7), '9/4': (4, 9), '9/8': (8, 9)}
 TUPLETS = ['none', '3/2', '2/3', '5/4', '6/4', '4/3', '7/4', 'other']
 
 COST = dict(value=1.4, tuplet=0.468, onset=0.57, space=1.3, gap=4.94, enter=8.193, dangle=1.5, over=5.88, cross=1.2,
@@ -376,8 +376,8 @@ def within(evs, g, unit):
     return out
 
 
-def beamed(evs):
-    """Join events under one beam and work out which common ratios would make the beam fill a plain span."""
+def under(evs):
+    """The events that hang on the same beams, as lists."""
     root = list(range(len(evs)))
 
     def find(i):
@@ -395,6 +395,36 @@ def beamed(evs):
     for i, e in enumerate(evs):
         if e.beams:
             groups[find(i)].append(e)
+    return groups
+
+
+def bridges(g):
+    """One stem that touches a beam of the other staff as well as its own does not make one beam of both.
+
+    Where a beam really runs between two staves, more than one of its notes hangs on it. Returns the two halves of a group
+    that hold together by a single note, each on one staff and with at least two notes of its own, or None."""
+    if len({e.staff for e in g}) != 2:
+        return None
+    for e in g:
+        if len(e.beams) < 2:
+            continue
+        rest = [x for x in g if x is not e]
+        parts = list(under(rest).values())
+        if len(parts) != 2 or sum(map(len, parts)) != len(rest) or min(map(len, parts)) < 2:
+            continue
+        own = [p for p in parts if {x.staff for x in p} == {e.staff}]
+        other = [p for p in parts if {x.staff for x in p} == {1-e.staff}]
+        if own and other:
+            return sorted(own[0]+[e], key=lambda x: x.x), other[0]
+    return None
+
+
+def beamed(evs):
+    """Join events under one beam and work out which common ratios would make the beam fill a plain span."""
+    groups = {}
+    for g in under(evs).values():
+        for part in bridges(g) or (g,):
+            groups[len(groups)] = part
     for k, g in groups.items():
         xs = sorted(e.x for e in g)
         if len(g) < 2:
@@ -524,6 +554,91 @@ def decode(items, L, space, C=COST, beam=120):
     number(evs)
     return cost
 
+
+
+NBEST_LIBRARY=None
+
+def nbest_library():
+    global NBEST_LIBRARY
+    if NBEST_LIBRARY is None:
+        import ctypes,os,sys
+        from pathlib import Path
+        name='clocksearch.dll' if sys.platform=='win32' else 'libclocksearch.so'
+        beside=Path(__file__).with_name(name)
+        found=beside if beside.exists() else Path(os.environ.get('VISION_HOME') or Path(__file__).resolve().parents[3])/'Saved/Omr/clock/bin'/name
+        NBEST_LIBRARY=ctypes.CDLL(str(found)).clock_decode_nbest
+        NBEST_LIBRARY.restype=ctypes.c_int
+        i,d,l,f=(np.ctypeslib.ndpointer(t,flags='C') for t in (np.int32,np.float64,np.int64,np.float32))
+        NBEST_LIBRARY.argtypes=[ctypes.c_int,d,i,i,i,i,d,i,l,i,d,d,f,i,l,ctypes.c_int64,ctypes.c_double,d,
+                                 ctypes.c_int,ctypes.c_int,ctypes.c_int,l,i,d,d,l]
+    return NBEST_LIBRARY
+
+
+def decode_alternatives(items,L,space,C=COST,beam=120,k=3,max_offers=1000000,null_penalties=None):
+    """Rank bounded, distinct event histories, without mutating the original reading.
+
+    Costs are uncalibrated. Optional null penalties are diagnostic only, and must
+    come from optically supported ambiguous identities, never an arbitrary note.
+    The normal reader still executes the unchanged clock.decode.
+    """
+    from copy import copy
+    import time
+    started=time.perf_counter()
+    if not 1<=k<=5 or not 1<=beam<=1024 or not 1<=max_offers<=2000000:
+        raise ValueError('K-best search limits exceeded')
+    original=sorted(items,key=lambda e:e.x)
+    evs=[copy(e) for e in original]
+    fixed=[e for e in evs if e.whole and not any(o is not e and o.staff==e.staff and not o.whole for o in evs)]
+    for e in fixed:e.on,e.duration,e.ratio,e.voice,e.skipped=0,L,'none',0,False
+    ids=[i for i,e in enumerate(evs) if e not in fixed]
+    evs=[evs[i] for i in ids]
+    n=len(evs)
+    if not n:return dict(paths=[dict(cost=0.,optical=0.,structural=0.,events=[dict(on=0,duration=L,ratio='none',skipped=False,staff=e.staff,voice=0) for e in fixed])],stats=dict(truncated=False,search_seconds=0.))
+    if n>512:return dict(paths=[],stats=dict(truncated=True,reason='event limit'))
+    beamed(evs); names={'none':0};first,ticks,ratio,value,tuplet=[0],[],[],[],[]
+    opts=[choices(e,C) for e in evs]
+    onset=np.zeros((n,768),np.float32);known=np.zeros(n,np.int32);likely=np.full((n,3),-1,np.int64)
+    for i,(e,o) in enumerate(zip(evs,opts)):
+        for d,kx,v,t in o:
+            ticks.append(d);ratio.append(names.setdefault(kx,len(names)+(100 if ':' in kx else 0)));value.append(v);tuplet.append(t)
+        first.append(len(ticks))
+        if e.onset is not None:
+            known[i]=1;onset[i]=e.onset
+            for q,j in enumerate(np.argsort(-e.onset)[:3]):
+                if e.onset[j]>.12:likely[i,q]=int(j)*Q//48
+    a=lambda v,t=np.int32:np.ascontiguousarray(np.array(v,t))
+    skip=[-1. if e.heads else C['skip']*neglog(1-e.conf,1e-3)+.8 for e in evs]
+    for j,penalty in (null_penalties or {}).items():
+        if int(j) not in ids:continue
+        at=ids.index(int(j))
+        if not evs[at].heads or not 0<float(penalty)<100:raise ValueError('Invalid null penalty')
+        skip[at]=float(penalty)
+    on=np.zeros((k,n),np.int64);pick=np.zeros((k,n),np.int32)
+    scores=np.zeros(k,np.float64);optical=np.zeros(k,np.float64);stats=np.zeros(8,np.int64)
+    count=nbest_library()(n,a([e.x for e in evs],np.float64),a([e.staff for e in evs]),a([e.stem for e in evs]),
+                          a([e.slot for e in evs]),a([e.group for e in evs]),a(skip,np.float64),a(first),a(ticks,np.int64),
+                          a(ratio),a(value,np.float64),a(tuplet,np.float64),onset,known,likely,L,space,
+                          a([C[x] for x in ORDER],np.float64),beam,k,max_offers,on,pick,scores,optical,stats)
+    if count<0:raise ValueError('Invalid native K-best arguments')
+    paths=[]
+    for j in range(count):
+        decoded=[copy(e) for e in evs]
+        for h,e in enumerate(decoded):
+            choice=int(pick[j,h]);e.skipped=choice<0
+            if choice>=0:e.on=int(on[j,h]);e.duration,e.ratio=opts[h][choice][:2]
+        number(decoded)
+        out=[None]*len(original)
+        for i,e in zip(ids,decoded):
+            out[i]=dict(on=int(e.on) if not e.skipped else None,duration=int(e.duration) if not e.skipped else None,
+                        ratio=e.ratio if not e.skipped else None,skipped=bool(e.skipped),staff=int(e.staff),
+                        voice=int(e.voice) if not e.skipped else None)
+        # Locate whole rests by the original fixed predicate rather than equality of copies.
+        for i,e in enumerate(original):
+            if out[i] is None:out[i]=dict(on=0,duration=L,ratio='none',skipped=False,staff=int(e.staff),voice=0)
+        paths.append(dict(cost=float(scores[j]),optical=float(optical[j]),structural=float(scores[j]-optical[j]),events=out))
+    keys=('offers','state_merges','history_merges','history_pruned','state_pruned','peak_nodes','truncated','returned')
+    report=dict(zip(keys,map(int,stats)));report['truncated']=bool(report['truncated']);report['search_seconds']=time.perf_counter()-started
+    return dict(paths=paths,stats=report,margin=paths[1]['cost']-paths[0]['cost'] if len(paths)>1 else None)
 
 def number(evs):
     """Voice numbers for the writer: per staff, reused as soon as a voice has run out."""

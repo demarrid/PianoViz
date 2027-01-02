@@ -99,12 +99,23 @@ def place(ink, system, h):
         out.append((cost, s.row, pos, p - pos, support))
     return sorted(out)
 
-def heads(ink, systems, dets, floor=.3):
+def heads(ink, systems, dets, floor=.3, trace=None):
     raw = [d for d in dets if d['cls'].startswith('note_') and d['conf'] > .08]; H = []
+    if trace:
+        for d in dets:
+            if d['cls'].startswith('note_') and d['conf'] <= .08:
+                trace('head_screen', d, 'below floor .08', floor=floor)
     if not systems: return H
     allst = [(s, i) for i, y in enumerate(systems) for s in y.staves]
-    for d in unique(raw, .4):
-        if d['conf'] < floor: continue
+    distinct = unique(raw, .4)
+    if trace:
+        for d in raw:
+            if not any(d['xyxy'] == q['xyxy'] for q in distinct):
+                trace('head_screen', d, 'merged overlapping note box', floor=floor)
+    for d in distinct:
+        if d['conf'] < floor:
+            if trace: trace('head_screen', d, 'below requested confidence floor', floor=floor)
+            continue
         x0, y0, x1, y1 = d['xyxy']; x, y = (x0 + x1) / 2, (y0 + y1) / 2; a = d['attrs']
         s, sy = min(allst, key=lambda q: abs(q[0].mid() - y) + (0 if q[0].x0 - 40 < x < q[0].x1 + 40 else 1e4)); sp = s.at(x)[1]
         t = sum(d['votes'].values()); dist = {k[5:]: v / t for k, v in d['votes'].items()}
@@ -121,17 +132,22 @@ def heads(ink, systems, dets, floor=.3):
     out = []
     for h in sorted(H, key=lambda h: -h.conf):
         sp = systems[h.system].staves[0].space
-        if any(abs(o.x - h.x) < .45 * sp and abs(o.y - h.y) < .3 * sp and o.system == h.system for o in out): continue
+        if any(abs(o.x - h.x) < .45 * sp and abs(o.y - h.y) < .3 * sp and o.system == h.system for o in out):
+            if trace: trace('head_screen', h, 'near higher-confidence accepted centre', floor=floor)
+            continue
         c = place(ink, systems[h.system], h)
         # the system above or below may explain a head in the gap between two systems better
         for j in (h.system - 1, h.system + 1):
             if 0 <= j < len(systems):
                 e = place(ink, systems[j], h)
                 if e and (not c or e[0][0] + .3 < c[0][0]): c = e; h.system = j
-        if not c: continue
+        if not c:
+            if trace: trace('head_screen', h, 'no eligible staff position', floor=floor)
+            continue
         cost, h.staff, h.pos, h.off, h.ledger = c[0]; h.others = [(q[1], q[2], q[0] - cost) for q in c[1:]]
         bars = systems[h.system].bars; h.bar = int(np.clip(np.searchsorted(bars, h.x) - 1, 0, max(0, len(bars) - 2)))
         out.append(h)
+        if trace: trace('staff_position', h, 'lowest geometric cost', floor=floor, eligible=[list(q) for q in c])
     return sorted(out, key=lambda h: (h.system, h.bar, h.x))
 
 def nearest(systems, x, y, reach=9):
@@ -237,7 +253,8 @@ def accidentals(dets, sp, floor=.35, squiggle=0., gather=False):
     for i, a in enumerate(F):
         p = a['xyxy']
         if id(a) in gone: continue
-        if p[2] - p[0] > 1.25 * sp: a['cls'] = 'accid_dflat'; continue
+        # some plates print one flat this large, but then it is as slender as any
+        if p[2] - p[0] > 1.25 * sp and (p[2] - p[0] > .6 * (p[3] - p[1]) or 'accid_dflat' in a.get('votes', ())): a['cls'] = 'accid_dflat'; continue
         for b in F[i+1:]:
             q = b['xyxy']
             if id(b) not in gone and .4 * sp < q[0] - p[0] < 1.05 * sp and abs(q[1] - p[1]) < .22 * sp:
@@ -278,6 +295,65 @@ def paired_natural(hs, weak, flats, sp):
                 h.printed = 0
 
 
+def namesakes(h, a, owned):
+    """Whether another head of the bar has this sign at the same note, in any octave."""
+    return any(o is not h and o.printed == a and o.bar == h.bar and not o.grace and (o.step - h.step) % 7 == 0 for _, hs, _ in owned for o in hs)
+
+
+def seconds(owned, keys, accs):
+    """Two notes a step apart stand side by side, and a sign between their heights is no nearer to one for standing closer to it.
+
+    It goes to the note that it changes and that has the same sign in another octave, where its height leaves both open."""
+    for s, hs, mine in owned:
+        sp = s.space
+        for _, j, _, a, x0, y in mine:
+            u = hs[j]
+            if u.printed != a or u.grace or sum(abs(b[2] - y) < .8 * sp and abs(b[1] - x0) < 1.5 * sp for b in accs) > 1: continue
+            w = next((h for h in hs if h.printed is None and not h.grace and abs(h.pos - u.pos) == 1 and h.bar == u.bar and abs(h.x - u.x) < 1.7 * sp and abs(h.y - y) < .45 * sp), None)
+            if w is None: continue
+
+            def doubt(h):
+                f = [v for x, v in keys if x <= h.x][-1]; n = h.step % 7
+                before = [o for o in hs if o.printed is not None and o.step == h.step and o.bar == h.bar and o.x < h.x - .3 * sp]
+                now = max(before, key=lambda o: o.x).printed if before else 1 if n in SHARPS[:max(0, f)] else -1 if n in FLATS[:max(0, -f)] else 0
+                return 2 * abs(h.y - y) / sp, .25 * (now == a) + .15 * (not namesakes(h, a, owned))
+            far, other = doubt(u); near, more = doubt(w)
+            # height alone has to be clear: old plates and faint scans place a sign a tenth of a space off
+            if near + more < far + other and (more < other or near < far - .2): u.printed, w.printed = None, a
+
+
+TRACE = .1                                           # a sign this doubtful counts where the same note has it in another octave
+
+
+def traces(owned, faint):
+    """Signs the detector half saw, in front of a note that has the same sign for certain elsewhere in the bar."""
+    found = []
+    for s, hs, _ in owned:
+        sp = s.space
+        for a, x0, y, x1, conf in faint:
+            near = [h for h in hs if h.printed is None and not h.grace and x1 - .2 * sp < h.x < x1 + 2.4 * sp and abs(h.y - y) < .4 * sp]
+            if near:
+                h = min(near, key=lambda h: 2 * abs(h.y - y) + .22 * (h.x - x1))
+                if namesakes(h, a, owned): found.append((h, a))
+    for h, a in found: h.printed = a
+
+
+def octaves(hs, sp):
+    """Two notes an octave apart in one chord are one note twice. A sign lost or left out at one of them is that of the other."""
+    for h in hs:
+        if h.printed is not None or h.grace: continue
+        mate = next((o for o in hs if o.printed is not None and not o.grace and o.bar == h.bar and abs(o.step - h.step) in (7, 14) and abs(o.x - h.x) < .4 * sp
+                     and getattr(o, 'line', None) is not None and o.line is getattr(h, 'line', None)), None)
+        if mate is None: continue
+        # in a filled chord that repeats both notes, one of them may move on while the other stays: no sign, no change
+        last = max((o.x for o in hs if o.bar == h.bar and not o.grace and o.x < h.x - .6 * sp), default=None)
+        prior = {o.step for o in hs if last is not None and o.bar == h.bar and not o.grace and abs(o.x - last) < .4 * sp}
+        filled = any(min(h.step, mate.step) < o.step < max(h.step, mate.step) and abs(o.x - h.x) < .4 * sp for o in hs if o.bar == h.bar and not o.grace)
+        if filled and {h.step, mate.step} <= prior: continue
+        # a sign that this height had before in the bar stays in force
+        if not any(o.printed is not None and o.step == h.step and o.bar == h.bar and o.x < h.x for o in hs): h.echo = mate.printed
+
+
 def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, .3)):
     """Fill in clef, step, alteration, octave and MIDI pitch of every head, with what carries over from page to page."""
     pages = [p for p in pages if p.systems]; G = [signs(p.systems, p.dets) for p in pages]
@@ -287,15 +363,17 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
     for p, (clefs, _, meters) in zip(pages, G):
         Y, H, D = p.systems, p.heads, p.dets; p.lines, carry = settle(p.lines, Y, carry, *dashed); lines = p.lines; keys = p.keys = T[k:k + len(Y)]; k += len(Y); p.meters = meters
         accs = accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), floor, squiggle, gather) if Y else []; by = defaultdict(list)
+        faint = [a for a in accidentals(D, float(np.median([s.space for y in Y for s in y.staves])), TRACE, squiggle, gather) if a[4] < floor] if Y else []
         weak = [d['xyxy'] for d in D if d['cls'] == 'accid_natural' and .2 < d['conf'] < floor]
         for h in H: by[h.system, h.staff].append(h)
         for i, sy in enumerate(Y):
+            owned = []
             for s in sy.staves:
                 hs = by[i, s.row]; sp = s.space; low = len(sy.staves) - 1 - s.row          # with a different number of staves, match from the bottom
                 C = sorted((x, n) for x, r, n, _ in clefs.get(i, []) if r == s.row); first = [c for c in C if c[0] < s.x0 + 6 * sp]
                 times = [(-1e9, first[0][1] if first else held_clef.get(low, 'F4' if low == 0 else 'G2'))] + [c for c in C if not (first and c == first[0])]
                 held_clef[low] = times[-1][1]
-                for h in hs: h.clef = [n for x, n in times if x <= h.x + .3 * sp][-1]; h.step = CLEF[h.clef] + h.pos; h.printed = None; h.shift = 0
+                for h in hs: h.clef = [n for x, n in times if x <= h.x + .3 * sp][-1]; h.step = CLEF[h.clef] + h.pos; h.printed = h.echo = None; h.shift = 0
                 mine = []
                 for a, x0, y, x1, conf in accs:
                     if not s.x0 < x0 < s.x1 + sp: continue
@@ -303,15 +381,21 @@ def name_all(pages, blank=0., floor=.35, squiggle=0., gather=False, dashed=(.6, 
                     if c: mine.append((*min(c), -conf, a, x0, y))
                 for c, j, _, a, *_ in sorted(mine):
                     if hs[j].printed is None: hs[j].printed = a
+                owned.append((s, hs, mine))
+            seconds(owned, keys[i], accs); traces(owned, faint)
+            for s, hs, mine in owned:
+                sp = s.space
                 if weak:
                     flats = [(hs[j], x0, y) for _, j, _, a, x0, y in mine if a == -1]
                     if flats:
                         paired_natural(hs, weak, flats, sp)
+                octaves(hs, sp)
                 held, bar = {}, -1
                 for h in sorted(hs, key=lambda h: (h.bar, h.x)):
                     if h.bar != bar: held, bar = {}, h.bar
                     f = [v for x, v in keys[i] if x <= h.x][-1]; n = h.step % 7
                     if h.printed is not None: held[h.step] = h.printed
+                    elif getattr(h, 'echo', None) is not None: held[h.step] = h.echo
                     h.alter = held.get(h.step, 1 if n in SHARPS[:max(0, f)] else -1 if n in FLATS[:max(0, -f)] else 0)
                 for si, r, a, b, o, _ in lines:
                     if (si, r) == (i, s.row):

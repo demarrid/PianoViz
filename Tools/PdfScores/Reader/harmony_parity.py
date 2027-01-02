@@ -49,17 +49,17 @@ def sheet(tones, measures):
     return '\n'.join(out)+'\n'
 
 
-def native(tones, measures):
+def native(tones, measures, *options):
     build()
     with tempfile.TemporaryDirectory() as tmp:
         src, dst = Path(tmp)/'in.sheet', Path(tmp)/'out.txt'
         src.write_text(sheet(tones, measures))
-        subprocess.run([str(EXE), str(src), str(dst)], check=True)
+        subprocess.run([str(EXE), str(src), str(dst), *options], check=True)
         return parse(dst.read_text(encoding='utf-8'))
 
 
 def parse(text):
-    out = dict(keys=[], chords=[], figurations=[], hemiolas=[])
+    out = dict(keys=[], chords=[], figurations=[], hemiolas=[], keysure=[], sure=[], closes=[], roles=[])
     for line in text.splitlines():
         w = line.split(' ')
         if w[0] == 'key':
@@ -73,21 +73,37 @@ def parse(text):
             out['figurations'].append((int(h[1]), int(h[2]), int(h[3]), tuple(map(int, h[4:])), round(float(share), 2), int(texture), (division or [''])[0], name))
         elif w[0] == 'hemiola':
             out['hemiolas'].append((int(w[1]), int(w[2])))
+        elif w[0] in ('keysure', 'sure'):
+            out[w[0]].append(tuple(map(float, w[1:])))
+        elif w[0] == 'close':
+            out['closes'].append((w[1], *map(float, w[2:])))
+        elif w[0] == 'role':
+            out['roles'].append((round(float(w[1]), 3), int(w[2]), int(w[3]), ' '.join(w[4:])))
     return out
 
 
-def python(tones, measures):
-    an = T.analyse(tones, measures)
+def python(tones, measures, fine=False):
+    an = T.analyse(tones, measures, fine)
     return dict(keys=[T.key_name(k) for k in an.keys],
                 chords=[(c.bar, round(c.start-measures[c.bar].start, 3), round(c.end-c.start, 3), c.symbol, c.numeral, T.key_name(c.key), c.function, c.cadence)
                         for c in an.chords if c.root >= 0],
                 figurations=[(f.section[0], f.section[1], f.staff, tuple(f.pattern), round(round(f.share, 3), 2), f.texture, f.division, f.name) for f in an.figurations],
-                hemiolas=[tuple(h) for h in an.hemiolas])
+                hemiolas=[tuple(h) for h in an.hemiolas],
+                keysure=[(i, x) for i, x in enumerate(an.key_sure)], sure=[(c.sure, c.tension) for c in an.chords if c.root >= 0],
+                closes=[(x.kind, *(an.chords[k].start for k in (x.chord, x.dominant, x.prepare)), x.sure, x.weight) for x in an.closes],
+                roles=sorted((round(t.on, 3), t.pitch, t.staff, an.nonchord[id(t)]) for t in tones if id(t) in an.nonchord))
+
+
+def same(a, b):
+    """Equal, and numbers within what the last digit of the text leaves open."""
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+    return abs(a-b) < 2e-3 if isinstance(a, float) or isinstance(b, float) else a == b
 
 
 def passages():
-    import test_theory as X
-    cases = {}
+    import test_cadences, test_theory as X
+    cases = {f'cadences/{k}': v for k, v in test_cadences.CASES.items()}
     for name, f in vars(X).items():
         if name.startswith('test_') and name != 'test_xml_round':
             made = []
@@ -112,9 +128,11 @@ def main(files):
         cases[f] = T.read_xml_measures(f)
     bad = 0
     for name, (tones, measures) in cases.items():
-        a, b = python(tones, measures), native(tones, measures)
-        for part in a:
-            if a[part] != b[part]:
+        sheet_, played = (python(tones, measures), native(tones, measures)), (python(tones, measures, True), native(tones, measures, 'played'))
+        for a, b, part in [(*sheet_, part) for part in sheet_[0]]+[(*played, part) for part in ('chords', 'sure', 'closes', 'roles')]:
+            if part == 'roles':
+                b[part].sort()
+            if not same(a[part], b[part]):
                 bad += 1
                 print(name, part)
                 print('  python', a[part][:8])

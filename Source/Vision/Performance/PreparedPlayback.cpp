@@ -97,7 +97,7 @@ FPreparedPlayback FPreparedPlayback::Make(FPlaybackPlan&& InPlan, const FPlayedP
 	// snaps the drawn rhythm, while the highlights below keep the exact played times.
 	if (bPerformedSheet && !Page.bPrinted && !Score.Bars.empty())
 	{
-		// Two attacks on one key that come too close become one, and which ones do depends on the timing. The page
+		// Notes written at one moment on one key share an attack. The page
 		// shows them all, except where the same note is written twice on one staff.
 		for (const FRecordedEvent& Ev : Events) if (Ev.Channel == 9 && Ev.Source >= 0 && Ev.Source < Sources) Counts[Ev.Source] = -1;
 		TSet<uint64> Places;

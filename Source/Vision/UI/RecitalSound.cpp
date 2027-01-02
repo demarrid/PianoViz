@@ -28,6 +28,7 @@ FString Words(int32 P, float V)
 	case felt::Age: return Name(V, {TEXT("New"), TEXT("Played in"), TEXT("Worn"), TEXT("Very old")});
 	case felt::Lid: return Name(V, {TEXT("Closed"), TEXT("Short stick"), TEXT("Full stick"), TEXT("Removed")});
 	case felt::RoomMain: return Name(V, {TEXT("Practice"), TEXT("Salon"), TEXT("Hall"), TEXT("Large hall"), TEXT("Church")});
+	case felt::PianoVoicing: return V < .5f ? TEXT("As before") : TEXT("Evened");
 	case felt::Era: return Name(V, {TEXT("Modern"), TEXT("Tape"), TEXT("Broadcast"), TEXT("78")});
 	}
 	if (Unit == TEXT("%")) return Percent(V);

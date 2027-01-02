@@ -120,7 +120,7 @@ def attach(mask, page, gray=None, reserve=()):
         l, t, r, b = h.box
         # A box drawn around several heads, with this one measured inside it. A faint box that also holds a grace note is
         # the chord beside it seen badly, and keeps that chord's stem.
-        if r-l > 1.8*h.w and not any(o.grace and l < o.x < r and abs(o.y-h.y) < 1.6*size for o in all_heads):
+        if getattr(h, 'look', 0) or r-l > 1.8*h.w and not any(o.grace and l < o.x < r and abs(o.y-h.y) < 1.6*size for o in all_heads):
             l, r = h.x-h.w/2, h.x+h.w/2
         unit = size*(.7 if h.grace else 1)
         near = []

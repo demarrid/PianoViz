@@ -4,9 +4,11 @@ The default PDF reader of the game since 30 December 2026, by the player's decis
 
 ## Game release and verification
 
-The current release is `round-trip-2`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
+The current release is `round-trip-5`. The game runs `clock_score.py` directly. `clockread.read` enables the second look by default. The release name in `clock-release.txt` controls reuse of published scores, independently of the geometry cache. Avoid enabling experiments in the live reader. Change this name only when promoting a verified improvement that changes published scores.
 
 The normal PDF path and reader card call `USheetMusicParser::HasClockReading`. A saved score needs `count.txt` and a matching `release.txt`. On the next Clock open an old or unmarked reading is prepared again. The publisher writes a complete replacement in a temporary directory, preserves the previous folder under `Saved/Omr/clock/previous-readings` and restores it if the final rename fails. An explicit `-ClockScore` diagnostic still reads the specified cache directly.
+
+`round-trip-3` (January 2027) knows small notes by their size. The detector takes many notes of a long small-note passage for full ones, and the clock then stacks them on one moment because the bar is full. `small_heads` compares the measured heads of the whole piece. Only where they fall into two clear sizes, and only for three or more small heads in a bar, does it call them small. `long_runs` keeps the printed length of a bar that such a passage fills. In one modern engraving with 260 small notes (`v331`) the reading went from 74 of them to 258, and everything else stayed the same. It has not been tried on the benchmark pages or in the built game.
 
 `round-trip-2` was built into the game on 31 December 2026 at 20:15 ("Result: Succeeded"). It adds the signs of old editions, see below. Notes are read as before.
 
@@ -23,6 +25,24 @@ The normal PDF path and reader card call `USheetMusicParser::HasClockReading`. A
 The library was prepared again with this release, and the studied recordings were matched again. Publish S.139 by name too, `clock_score.py s139`. Read afresh from the PDF, 19 of its bars have other notes than the tested reading.
 
 The files that were replaced are in `Saved/Omr/clock/round-trip/before-landing-2-2012`. Unreal compiles files that are clean in Git together. `Interpretation.cpp` and `InterpretationScore.cpp` both had a constant `Eps` and no longer built that way, and `ScoreRoute.cpp` and `ScorePerformer.cpp` would have been next. The constants in `Interpretation.cpp` and `ScoreRoute.cpp` have other names now, with the same values.
+
+
+### Probabilistic interpretation diagnostics (Round 3)
+
+Normal output still exports one deterministic reading, on the same pages32 geometry. Round 3 promotes two evidence-backed ranking rules after full-corpus no-loss verification: cross-hand quarter suffix timing and a competing two-ended slur interpretation. Experimental presence and staff/pitch candidate switches are off by default. They did not improve their development diagnostics. See CENSUS.md for the baseline, acceptance gates and actual recovered bars.
+
+```
+python explain.py RUN SCORE READ_INDEX trace.json --overlay scan.png --k 5
+python candidate_recall.py RUN --workers 4
+python nbest_audit.py RUN --set learn --workers 2 --k 5
+python nbest_audit.py RUN --set held --workers 2 --k 5
+python calibration.py RUN
+python explain.py RUN SCORE READ_INDEX trace.json --k 5 --calibration RUN/calibration-model.json
+```
+
+The last command optionally predicts empirical **reference agreement**, not a calibrated optical probability of each head or a posterior over candidate readings. A model must first be fitted with the supplied evaluator; it never alters output. Confidence scores and search costs are uncalibrated otherwise. Full historical pre-fusion detector boxes/logits are not in the existing cache. No new detection model or training data was acquired. The candidate explanation is optional and does not write to cached geometry.
+
+The diagnostic census reader supports `--disable-experiment joint_rhythm` and `--disable-experiment joint_curves` to isolate either accepted rule, without changing the release stamp or the normal entrypoint. Do not enable unverified experimental switches in the live reader.
 
 ### The release before, `round-trip-1`
 
@@ -246,6 +266,10 @@ On the 112 reference scores, run on the PC on 1 January 2027, the branch with th
     python exact_bars.py plain.json --no-copies            the same without the copies
     python exact_bars.py --compare plain.json new.json     what was won and lost
 
+## Corrections from a census of wrong bars
+
+`census.py` sorts every wrong bar of the labelled scores by the mistake behind it. [CENSUS.md](CENSUS.md) has the ranking, the cause and the measured gain of each family corrected so far, the bars lost, the bars whose reference differs from the print, and what is left. Page geometry is now stored in `pages31`, so the first reading after this measures every page again. The release name has not changed, so a saved reading stays as it is until it is cleared or the name is changed.
+
 ## Meter-guided second look
 
 The default Clock path now revisits strained bars before naming pitches or linking ties. It never consults an edition, reference notes, a piece identifier or a bar number. The page cache is `Saved/Omr/clock/pages26` (`pages20` before 1 January 2027, `pages21` to `pages25` for the readings measured that day). The original geometry in `pages19` and the frozen reader in `frozen-b` are still available.
@@ -452,7 +476,7 @@ About 3.4 seconds a page on one CPU core after detection: S.137 (116 pages) took
 
 ## Known limits
 
-- Cadenzas and small-note bars that do not fill the meter.
+- Cadenzas in full-size notes that do not fill the meter. Passages in small notes are read since `round-trip-3`, but a scan whose heads come in every size keeps the detector's word.
 - Beams whose tuplet is unmarked, when one note under them is misread (S.144 no. 3 bars 14-20, S.541 no. 3 bar 43).
 - Single "8" marks, and "8" under bass notes.
 - At that stage repeats and jumps were not played. Since `round-trip-1` they are.

@@ -1,5 +1,6 @@
 // Analyses a score written by the importer's -Sheet diagnostic, as the game does: harmony_test in.sheet out.txt [items width]
 // One chord a line: bar, beat, length, symbol, numeral, key, function, cadence. Then figurations and hemiolas.
+// With "played" it reads the sounding notes, as the performer does.
 // With "items" it also lays the score out with the analysis written in, as engrave_test does.
 #include "Notation/Engraver.h"
 #include "Notation/Harmony.h"
@@ -87,7 +88,9 @@ int main(int Count, char** Args)
 	if (Count < 3) return 1;
 	std::ifstream In(Args[1]);
 	const Performer::FScore Score = ScoreText::Read(In);
-	const Harmony::FAnalysis A = Harmony::Analyse(Score.Sheet, Score.Bars);
+	std::vector<Performer::FNote> Played;
+	for (const auto& N : Score.Sheet) if (!N.bRest && !N.bGrace) { Performer::FNote X; X.Beat = N.Beat; X.Length = N.Length; X.Pitch = N.Pitch; X.Staff = N.Staff; Played.push_back(X); }
+	const Harmony::FAnalysis A = Count > 3 && !std::strcmp(Args[3], "played") ? Harmony::Analyse(Played, Score.Bars) : Harmony::Analyse(Score.Sheet, Score.Bars);
 	std::ofstream Out(Args[2]);
 	char Line[512];
 	for (const auto& K : A.Keys) Out << "key " << Harmony::KeyName(K) << '\n';
@@ -106,6 +109,14 @@ int main(int Count, char** Args)
 		Out << Line;
 	}
 	for (const auto& H : A.Hemiolas) Out << "hemiola " << H.first << ' ' << H.second << '\n';
+	for (size_t i = 0; i < A.KeySure.size(); ++i) { std::snprintf(Line, sizeof(Line), "keysure %zu %.4f\n", i, double(A.KeySure[i])); Out << Line; }
+	for (const auto& C : A.Chords) if (C.Root >= 0) { std::snprintf(Line, sizeof(Line), "sure %.4f %.4f\n", double(C.Sure), double(C.Tension)); Out << Line; }
+	for (const auto& X : A.Closes)
+	{
+		std::snprintf(Line, sizeof(Line), "close %s %.4f %.4f %.4f %.4f %.4f\n", Harmony::CloseNames[X.Kind], X.Beat, A.Chords[X.Dominant].Beat, A.Chords[X.Prepare].Beat, double(X.Sure), double(X.Weight));
+		Out << Line;
+	}
+	for (const auto& H : A.Heard) { std::snprintf(Line, sizeof(Line), "role %.4f %d %d %s\n", H.Beat, H.Pitch, H.Staff, Harmony::RoleNames[int(H.Role)]); Out << Line; }
 	if (Count >= 5 && !std::strcmp(Args[3], "items"))
 	{
 		auto Systems = Engraver::Layout(Score, float(std::atof(Args[4])));

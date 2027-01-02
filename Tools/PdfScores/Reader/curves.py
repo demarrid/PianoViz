@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from pitch import SEMI
 
-RULE = dict(reach=2.3, inside=1.6, rise=2.1, confidence=.15, evidence=1.3, belief=.4, share=.5, blind=1.5)
+RULE = dict(reach=2.3, inside=1.6, rise=2.1, confidence=.15, belief=.5, share=.5, blind=1.5)
 
 
 @dataclass(eq=False)
@@ -19,6 +19,7 @@ class Held:
     end: float
     system: int                                     # running number through the document
     small: float = None                             # where the grace notes in front of it begin
+    struck: tuple = (False, False)                  # a dot, dash, wedge or accent stands over its chord, and under it
 
 
 def arc(ink, box):
@@ -43,7 +44,8 @@ def sides(box):
 
 FEATURES = ['confidence', 'width', 'height', 'dx left', 'dy left', 'dx right', 'dy right', 'bow known', 'evidence start',
             'evidence end', 'gap', 'between', 'rivals left', 'rivals right', 'level', 'same voice', 'chord ties', 'crosses bar',
-            'crosses line', 'left cost', 'right cost', 'distance', 'hole', 'overlap', 'voice next']
+            'crosses line', 'left cost', 'right cost', 'distance', 'hole', 'overlap', 'voice next', 'struck', 'passes over', 'lone', 'fewer']
+MARKS = ('artic_stacc', 'artic_stacciss', 'artic_ten', 'artic_marc', 'artic_acc')
 
 
 def gather(pages, ends, L, evs):
@@ -55,24 +57,42 @@ def gather(pages, ends, L, evs):
     for q, p in enumerate(pages):
         first = system
         small = sorted((h for h in p.heads if h.grace), key=lambda h: -h.x)
+        marks = [((d['xyxy'][0]+d['xyxy'][2])/2, (d['xyxy'][1]+d['xyxy'][3])/2) for d in p.dets if d['cls'] in MARKS and d['conf'] > .5]
         for sy in p.systems:
             spaces[system] = sy.staves[0].space
             edges[system] = sy.bars[-1] if sy.bars else 0
             for _ in range(len(sy.bars)-1):
                 for e in evs[n]:
+                    beside = articulated(e.heads, marks, spaces[system])
                     for h in e.heads:
-                        held.append(Held(e, h, q, start[n]+e.on/Q, start[n]+(e.on+e.duration)/Q, system, graced(small, h, spaces[system])))
+                        held.append(Held(e, h, q, start[n]+e.on/Q, start[n]+(e.on+e.duration)/Q, system, graced(small, h, spaces[system]), beside))
                         held[-1].bar = n
                 n += 1
             system += 1
         if not p.systems:
             continue
+        holds = [d for d in p.dets if d['cls'] == 'fermata']
         for k, d in enumerate(p.dets):
-            if d['cls'] == 'curve':
+            if d['cls'] == 'curve' and not any(o['conf'] > d['conf'] and same(o['xyxy'], d['xyxy']) for o in holds):
                 y = (d['xyxy'][1]+d['xyxy'][3])/2
                 i = int(np.argmin([min(abs(s.mid()-y) for s in sy.staves) for sy in p.systems]))
                 arcs.append((q, first+i, d['xyxy'], d['conf'], ends[q].get(k)))
     return held, arcs, spaces, edges
+
+
+def same(p, q):
+    """Whether two boxes hold the same ink: the arc of a fermata is no slur."""
+    w, h = min(p[2], q[2])-max(p[0], q[0]), min(p[3], q[3])-max(p[1], q[1])
+    return w > 0 and h > 0 and w*h > .6*((p[2]-p[0])*(p[3]-p[1])+(q[2]-q[0])*(q[3]-q[1])-w*h)
+
+
+def articulated(heads, marks, sp):
+    """Whether a sign of attack stands just over and just under a chord."""
+    if not heads or not marks:
+        return False, False
+    x, top, low = float(np.median([h.x for h in heads])), min(h.y for h in heads), max(h.y for h in heads)
+    near = [y for a, y in marks if abs(a-x) < .8*sp]
+    return any(.5*sp < top-y < 4*sp for y in near), any(.5*sp < y-low < 4*sp for y in near)
 
 
 def graced(small, h, sp):
@@ -99,6 +119,10 @@ def candidates(held, arcs, spaces, right_edges, rule=RULE):
         voices.setdefault(h.event.staff, []).append(h.at)
     for k, v in voices.items():
         voices[k] = np.unique(np.round(v, 4))
+    chords, lines = {}, {}
+    for h in held:
+        chords.setdefault(id(h.event), set()).add(h.head.step)
+        lines.setdefault((h.event.staff, h.event.stem), set()).add(round(h.at, 4))
     out = []
     stubs = arrivals(by, arcs, spaces, rule)
     for c, (page, system, box, conf, ends) in enumerate(arcs):
@@ -133,8 +157,18 @@ def candidates(held, arcs, spaces, right_edges, rule=RULE):
                     sum(cz-u for u, q in right if q.head.midi != z.head.midi and u < cz) if not over else 0.,
                     abs(y1-y0)/sp, a.event.stem == z.event.stem, partners/max(1, len(a.event.heads)), a.bar != z.bar, over,
                     ca, cz, (z.head.x-a.head.x)/sp if not over else 0.,
-                    max(0., z.at-a.end), max(0., a.end-z.at), next_in(voices[a.event.staff], a, z)], a, z)
+                    max(0., z.at-a.end), max(0., a.end-z.at), next_in(voices[a.event.staff], a, z),
+                    z.struck[bow < 0], z.at-a.end > .05 and any(a.at+.01 < u < z.at-.01 for u in lines[a.event.staff, a.event.stem])
+                    or not over and passed(a, z, here, sp)], a, z)
         out += [([float(v) for v in f], c, a, z) for _, f, a, z in best.values()]
+    # How many curves lead from one chord to the next, and how many notes they have in common. Each tie has a curve of its own.
+    drawn = {}
+    for f, c, a, z in out:
+        if f[19]+f[20] < 2.2:
+            drawn.setdefault((id(a.event), id(z.event)), set()).add(c)
+    for f, c, a, z in out:
+        common, n = len(chords[id(a.event)] & chords[id(z.event)]), len(drawn.get((id(a.event), id(z.event)), ()))
+        f += [float(common > 1 and n < 2), float(n < common)]
     return out
 
 
@@ -188,15 +222,62 @@ def repeated_curves(held, rows, arcs, spaces, edges):
             and any(split for _, _, split in g) for k, _, _ in g}
 
 
+
+def slur_hypotheses(held,arcs,spaces,rule=RULE):
+    """Actual two-ended optical alternatives to a tie, including a non-equal-pitch slur.
+
+    Use measured curve ends and bow, not a harmonic guess or a blanket prohibition
+    on outer curves. Leave ambiguous and line-continuation arcs unresolved here.
+    """
+    by={}
+    for h in held:by.setdefault(h.system,[]).append(h)
+    result={}
+    for c,(_,system,box,conf,ends) in enumerate(arcs):
+        if not ends or conf<rule['confidence']:continue
+        l,_,r,_=box; y0,y1,bow=ends; sp=spaces[system]
+        here=by.get(system,[])
+        left=near(here,l,y0,bow,sp,rule,True);right=near(here,r,y1,bow,sp,rule,False)
+        choices=[]
+        for ca,a in left:
+            for cz,z in right:
+                if a is z or a.event.staff!=z.event.staff or z.at<=a.at+.01 or a.head.midi==z.head.midi:continue
+                if a.event.stem!=z.event.stem and a.event.stem and z.event.stem:continue
+                # Two distinct endpoints on an actual phrase, not two estimates of one head.
+                choices.append((ca+cz,ca,cz,a,z))
+        result[c]=sorted(choices,key=lambda q:q[:3])[:4]
+    return result
+
+
+def slur_competes(f,a,z,options):
+    """A stronger non-tie explanation must independently fit both actual ends."""
+    if not f[7] or f[18]:return False    # do not infer line-break stubs
+    ca,cz=f[19],f[20]
+    for total,left,right,u,v in options:
+        if u.event is a.event and v.event is z.event:continue
+        if left>ca+.02 or right>cz+.02:continue
+        # If the proposed tie is temporally continuous, demand both ends clearly closer.
+        if abs(a.end-z.at)<.05:
+            if ca-left<.3 or cz-right<.3:continue
+        elif ca+cz-total<.65:continue
+        if ca+cz-total>=.65:return True
+    return False
+
 def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
     """[(first, second, confidence)]. Each curve holds one pair, each head is held once on either side.
     The curves that were used are added to taken."""
     rows = candidates(held, arcs, spaces, right_edges, rule)
     if not rows:
         return []
-    p = belief([f for f, *_ in rows])
+    p = weighed([f for f, *_ in rows], rule['belief'])
     for k in repeated_curves(held, rows, arcs, spaces, right_edges):
         p[k] = max(p[k], rule['belief'])
+    rejected=set()
+    if rule.get('competing_slurs',False):
+        slurs=slur_hypotheses(held,arcs,spaces,rule)
+        for k,(f,c,a,z) in enumerate(rows):
+            if slur_competes(f,a,z,slurs.get(c,())):
+                p[k]=0.
+                rejected.add((id(a),id(z)))
     used, start, stop, out = set(), set(), set(), []
     for k in np.argsort(-p):
         _, c, a, z = rows[k]
@@ -208,7 +289,7 @@ def link(held, arcs, spaces, right_edges, rule=RULE, taken=None):
         out.append((a, z, float(p[k])))
         if taken is not None:
             taken.append((arcs[c][0], tuple(arcs[c][2])))
-    return out+whole(held, out, start, stop, rule['share'])
+    return out+[t for t in whole(held, out, start, stop, rule['share']) if (id(t[0]),id(t[1])) not in rejected]
 
 
 def whole(held, ties, start, stop, share):
@@ -235,12 +316,32 @@ def whole(held, ties, start, stop, share):
     return out
 
 
-def belief(F):
-    """Chance that the pair is one held note, from the fit of the curve's ends and the note's own tie reading.
+# Fitted on the 73 compositions that census.py does not hold out, one curve end at a time and as the reader sees them.
+TIED = {None: -.39, 'left cost': -.66, 'right cost': -.66, 'evidence start': 2.81, 'struck': -1.58, 'passes over': -1.92, 'fewer': -1.13,
+        'lone': -.91, 'chord ties': 2.72}
 
+
+def belief(F):
+    """Chance that the pair is one held note, from the fit of the curve's ends, the note's own tie reading and the signs of a slur.
+
+    A dot, dash, wedge or accent on the side of the curve says that the second note is struck. A curve that passes over other
+    notes of its own voice, or a single one between chords with more than one note in common, is more often a slur.
     Trees over all of FEATURES were fitted on labelled scans and did no better on unseen songs (train_ties.py)."""
     F = np.array(F, np.float32)
-    return 1/(1+np.exp(2.*(F[:, 19]+F[:, 20]-1.3*(F[:, 8]-.5)-1.6)))
+    return 1/(1+np.exp(-TIED[None]-sum(w*F[:, FEATURES.index(k)] for k, w in TIED.items() if k)))
+
+
+AGAINST, FOR = .45, .6                              # how clear it has to be to overrule the ends of the curve
+
+
+def weighed(F, limit):
+    """belief, held to what the curve's ends say by themselves unless the other signs are clear. Where the two differ by
+    little, one is as often wrong as the other, and a reading should not turn on it."""
+    F = np.array(F, np.float32)
+    p = belief(F)
+    ends = 1/(1+np.exp(2.*(F[:, 19]+F[:, 20]-1.3*(F[:, 8]-.5)-1.6))) >= .4
+    p = np.where(ends & (p > AGAINST), np.maximum(p, limit), p)
+    return np.where(~ends & (p < FOR), np.minimum(p, limit-.01), p)
 
 
 def next_in(times, a, z):
@@ -286,6 +387,13 @@ def skips(a, z, here, right):
     return a.bar == z.bar and z.at-a.end > .05 and any(
         o.event.staff == a.event.staff and o.event.stem == a.event.stem and a.end-.01 <= o.at < z.at-.01
         and abs(o.head.x-right) < abs(z.head.x-right) for o in here)
+
+
+def passed(a, z, here, sp):
+    """Another note of the same beam is printed between the two, whatever time it was read at."""
+    return bool(a.event.beams & z.event.beams) and any(
+        o.event is not a.event and o.event is not z.event and o.event.beams & a.event.beams
+        and a.head.x+.8*sp < o.head.x < z.head.x-.8*sp for o in here)
 
 
 def carry(a, z):

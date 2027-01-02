@@ -3,6 +3,7 @@
 // Plain C++ with no engine types. See ScorePerformer.cpp for the interpretation.
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Performer
@@ -24,6 +25,7 @@ struct FNote
 	int Slur = -1;         // notes under one slur share an id
 	int Tremolo = 0;       // strokes through the stem
 	int GraceOrder = 0;    // 1 is closest to the main note
+	bool bGraceShared = false; // the hands share one row of small notes, and GraceOrder counts through both
 	int Hand = -1;         // 0 right, 1 left, -1 when the source does not say
 	int Id = -1;           // place in FScore::Notes, filled in by Perform
 	int Shake = 0;         // 1 and 2 are the two chords of a tremolo between chords. Tremolo counts its strokes
@@ -32,6 +34,11 @@ struct FNote
 	bool bTieOut = false;  // and one that leaves it for a note elsewhere on the page
 	int Written = -1;      // in an unfolded score: the printed note this plays
 	int Visit = -1;        // and the time through its bar
+	// What the source says about a grace note. Unknown where a scanned page was read.
+	int8_t Slash = -1;     // 1 with a stroke through the stem, 0 without, -1 unknown
+	float GraceValue = 0;  // printed length in beats, 0 unknown
+	float StealBefore = -1, StealAfter = -1;   // share of the note before, and of the main note, that it takes. -1 is not said
+	float MakeTime = 0;    // beats put in for it
 };
 
 // Levels: 0 ppp, 1 pp, 2 p, 3 mp, 4 mf, 5 f, 6 ff, 7 fff.
@@ -168,17 +175,18 @@ struct FEvent
 	bool IsOff() const { return (Status & 0xf0) == 0x80; }
 };
 
-/** Literal beat lengths and explicit tempo, dynamics, programs and controllers. */
-std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock);
-
 struct FPerformanceCounts
 {
     int Written = 0;
     int Unisons = 0;
     int Strokes = 0;
     int CloseStrikes = 0;
+    std::vector<std::pair<int, int>> Same;       // unisons: a note that is not struck, and the one that sounds for it
+    std::vector<int> Plain;                      // ornamented notes with no room for their ornament
 };
 
+/** Literal beat lengths and explicit tempo, dynamics, programs and controllers. */
+std::vector<FEvent> Straight(const FScore& Score, std::vector<FBeatPoint>& Clock, FPerformanceCounts* Counts = nullptr);
 std::vector<FEvent> Perform(const FScore& Score, const FOptions& Options, std::vector<FBeatPoint>* ClockPoints = nullptr, FPerformanceCounts* Counts = nullptr);
 
 /** The channel a part plays on. The first is left free for the live player. */

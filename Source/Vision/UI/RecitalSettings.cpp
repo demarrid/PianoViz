@@ -206,8 +206,8 @@ void URecitalSettings::Refresh()
 	static const FSlateRoundedBoxBrush Base(Ink, 20.f, Line, 1.f);
 	static const FSlateRoundedBoxBrush Left(Panel, FVector4(19,0,0,19));
 	static const FSlateColorBrush Scrim(FLinearColor(.001f,.002f,.006f,.62f));
-	const TCHAR* Pages[] = { TEXT("Piano roll"), TEXT("Sheet music"), TEXT("Playback"), TEXT("Cinematic"),
-		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & effects"),TEXT("Hands & takes"),TEXT("Shortcuts"),TEXT("Updates & extras") };
+	const TCHAR* Pages[] = { TEXT("Piano Roll"), TEXT("Sheet Music"), TEXT("Playback"), TEXT("Cinematic"),
+		TEXT("Presets"),TEXT("Keyboard"),TEXT("Light & Effects"),TEXT("Hands & Takes"),TEXT("Shortcuts"),TEXT("Updates & Extras") };
 	const TCHAR* Icons[] = {TEXT("\uE9D2"),TEXT("\uE8A5"),TEXT("\uE768"),TEXT("\uE714"),
 		TEXT("\uE790"),TEXT("\uE765"),TEXT("\uE706"),TEXT("\uE767"),TEXT("\uE7C9"),TEXT("\uE896")};
 	const TCHAR* Help[] = {
@@ -316,7 +316,7 @@ void URecitalSettings::Refresh()
 	// effects are deliberately outside this section; the regular view never glows.
 	const auto Score = [&]()
 	{
-		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Sheet appearance (shared)"),20,Brass))];
+		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Sheet Appearance (Shared)"),20,Brass))];
 		Hint(TEXT("Changes here apply to both the main sheet and cinematic score. Only cinematic mode adds light effects."));
 		Row(*Vision::Hint(TEXT("Notes"), Vision::EAction::NoteDisplay), Choices({TEXT("Always shown"), TEXT("Appear when played"), TEXT("Faded, then lit")},
 			[&Look](){return (Look.ScoreNotes + 1) % 3;}, [&Look,Apply](int32 I){Look.SetScoreNotes((I + 2) % 3); Apply();}));
@@ -368,7 +368,7 @@ void URecitalSettings::Refresh()
 	};
 	const auto CinemaScoreEffects = [&]()
 	{
-		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Light on the page (cinematic only)"),20,Brass))];
+		Body->AddSlot().AutoHeight().Padding(0,20,0,4)[Enter(Label(TEXT("Light on the Page (Cinematic Only)"),20,Brass))];
 		Row(TEXT("Attack glow"), Slider(Look.NoteGlow,0,2,.05f,100,TEXT("%"),Apply));
 		Toggle(TEXT("Full glow on marked attacks"), Look.bFullGlow);
 		Row(TEXT("Full glow strength"), Slider(Look.FullGlow,.2f,2,.05f,100,TEXT("%"),Apply));
@@ -468,7 +468,7 @@ void URecitalSettings::Refresh()
 		Hint(TEXT("This sets the left or right hand volume on Hands & takes to 0%, and back to 100% when you turn the hand on again."));
 		Toggle(TEXT("Count-in before falling notes"), Look.bLead);
 		Row(TEXT("Count-in length"),Slider(Look.LeadSeconds,.5f,5,.1f,1,TEXT(" s"),Apply,1));
-		Heading(TEXT("Repeat a passage"));
+		Heading(TEXT("Repeat a Passage"));
 		Row(*Vision::Hint(TEXT("Loop"), Vision::EAction::LoopToggle),Switch([NM](){return NM->bLoop;},[NM](){NM->ToggleLoop();}));
 		Row(TEXT("Loop points"),SNew(SHorizontalBox)
 			+SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0,0,18,0)
@@ -479,7 +479,7 @@ void URecitalSettings::Refresh()
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Set A"),[NM](){NM->SetLoopPoint(false);})]
 			+SHorizontalBox::Slot().AutoWidth().Padding(6,0)[Button(TEXT("Set B"),[NM](){NM->SetLoopPoint(true);})]
 			+SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Clear"),[NM](){NM->ClearLoop();})]);
-		Heading(TEXT("Playing style"));
+		Heading(TEXT("Playing Style"));
 		Row(*Vision::Hint(TEXT("How Expressive plays"), Vision::EAction::Interpretation), Button(TEXT("Open Interpretation"), [HUD](){ HUD->ShowInterpretation(true); }));
 		Hint(TEXT("As written (Straight) keeps the timing and touch in the file. Expressive (ML) adds phrasing, timing and pedal worked out from the score, shaped under Interpretation. Switch with B or in the header."));
 		Toggle(TEXT("Visual metronome"),Look.bPulse);

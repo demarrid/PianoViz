@@ -97,12 +97,14 @@ public:
 	FPianoStudio Studio;
 	void QueueSave();
 	void ApplyVolume();
-	void ButtonClick() { SendLine(TEXT("click\n")); }
+	void ButtonClick() { InterfaceFeedback(1); }
+    void InterfaceFeedback(int32 Kind,int32 Mode=1);
 	bool SaveStudio();
 	bool SaveMidi(bool bRecordingSnapshot = false);
 	FString SaveStatus, MidiStatus;
 	bool bSavePending = false;
 	void SetLoopPoint(bool bEnd);
+    void SetLoopRange(double From,double To,bool bSnapToBars=true);
 	void ToggleLoop();
 	void ClearLoop();
 	bool bLoop = false;
@@ -123,6 +125,7 @@ public:
 	bool bTyping = false;
 	/** A panel or the PDF reader card is open. The computer piano stays quiet behind it. Set by the HUD every frame. */
 	bool bPanelOpen = false;
+    bool bSlateKeyboard = false;
 	bool IsMatched() const { return !OriginalEvents.IsEmpty(); }
 	FString MatchInput() const;
 	void ApplyMatch(const FPerformanceMatch& Match);
@@ -278,6 +281,8 @@ public:
 	/** Changes on load and whenever the active performance changes. */
 	int32 GetSheetRevision() const { return SheetRevision; }
 	double BeatToTime(double Beat) const;
+	/** Where playing begins so that everything from this beat on is struck: at a bar line, its grace notes and a melody that comes early too. */
+	double StartOf(double Beat) const;
 	double TimeToBeat(double Seconds) const;
 	/** Zero-based printed bar at a beat of the performance. */
 	int32 GetBarAt(double Beat) const;
@@ -393,7 +398,9 @@ private:
 	double PracticeLimit(double Song);
 	int32 PlaybackVelocity(const FRecordedEvent& Event) const;
 	// Recording
-	bool              bIsRecording         = false;
+	TSet<int32> InterfaceHeld;
+    double LastInterfaceNote=-1e6;
+    bool              bIsRecording         = false;
 	/** Seconds to beats while recording, so a take keeps its bars. */
 	std::vector<Performer::FBeatPoint> RecordingClock;
 	TArray<FRecordedEvent> RecordingBuffer;

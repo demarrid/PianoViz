@@ -30,6 +30,11 @@ class Ink:
         """The best vertical coverage near x, following a slight lean."""
         return max(self.down(x + d, y0, y1) for d in range(-reach, reach + 1))
 
+    def leaning(self, x0, y0, x1, y1, parts=12):
+        """How much of a straight line between two points is inked, give or take a pixel."""
+        y = np.linspace(y0, y1, parts + 1); x = np.linspace(x0, x1, 2 * parts + 1)[1::2]
+        return float(np.mean([self.stroke(u, a, b, max(1, int(abs(x1 - x0) / parts / 2) + 1)) for u, a, b in zip(x, y, y[1:])]))
+
 @njit(cache=True)
 def _comb(row, x0, x1, top, sp, h):
     """Ink on five lines less ink between them, for one window."""
@@ -165,6 +170,11 @@ def find_staves(ink, dets):
         if any(s.x0 - 2 * sp0 <= c <= s.x1 + 2 * sp0 and abs(s.at(c)[0] + 2 * s.at(c)[1] - (y0 + y1) / 2) < 3 * sp0 for s in out): continue
         if d['cls'] != 'measure' or not .6 * min(two) < (y1 - y0) / 4 < 1.25 * sp0: continue
         s = trace(ink, d['xyxy'])
+        # Around a staff that leans, the box is taller than the staff. Its lines are as far apart as on the rest of the page.
+        for sp1 in two:
+            if s is not None and s.quality < .6 and (y1 - y0) / 4 > 1.06 * sp1:
+                o = trace(ink, (x0, (y0 + y1) / 2 - 2 * sp1, x1, (y0 + y1) / 2 + 2 * sp1))
+                if o is not None and o.quality > s.quality + .05 and o.x1 - o.x0 > s.x1 - s.x0: s = o
         if s is None or s.x1 - s.x0 < 6 * sp0: continue
         if any(abs(s.mid() - o.mid()) < 3 * sp0 and min(s.x1, o.x1) - max(s.x0, o.x0) > 0 for o in out): continue
         out.append(s)
@@ -247,17 +257,20 @@ def find_bars(ink, system, dets):
             if s.x0 - q < x < s.x1 + q and min(e, t + 4 * q) - max(b, t) > 2 * q: cand.append((x, d['conf'], s.row, d['cls']))
     cand.sort(); groups = []
     for c in cand:
-        if groups and c[0] - groups[-1][-1][0] < .9 * sp: groups[-1].append(c)
+        # on a page that leans the line stands apart from itself on the next staff
+        if groups and (c[0] - groups[-1][-1][0] < .9 * sp or c[0] - groups[-1][-1][0] < 1.6 * sp and all(c[2] != o[2] for o in groups[-1])): groups[-1].append(c)
         else: groups.append([c])
     edges = []
     for g in groups:
         x = float(np.average([c[0] for c in g], weights=[c[1] for c in g])); hit = {}
         for c in g: hit[c[2]] = max(hit.get(c[2], 0), c[1])
-        score = 0.
+        score = 0.; own = {}                                      # where the line stands on each staff, as it may lean with the page
         for s in S:
-            t, q = s.at(x); st = ink.stroke(x, t + 2, t + 4 * q - 2, int(q * .35))
-            score += .5 * hit.get(s.row, 0) + .5 * (st > .93)
-        between = [ink.stroke(x, a.at(x)[0] + 4 * a.at(x)[1] + 1, b.at(x)[0] - 1, int(sp * .35)) > .85 for a, b in zip(S, S[1:])]
+            w = [(c[0], c[1]) for c in g if c[2] == s.row]; own[s.row] = float(np.average([v for v, _ in w], weights=[k for _, k in w])) if w else x
+        between = [ink.stroke(x, a.at(x)[0] + 4 * a.at(x)[1] + 1, b.at(x)[0] - 1, int(sp * .35)) > .85 or ink.leaning(own[a.row], a.at(x)[0] + 2 * a.at(x)[1], own[b.row], b.at(x)[0] + 2 * b.at(x)[1]) > .85 for a, b in zip(S, S[1:])]
+        for s in S:
+            t, q = s.at(x); st = max(ink.stroke(v, t + 2, t + 4 * q - 2, int(q * .35)) for v in (x, own[s.row]))
+            score += .5 * hit.get(s.row, 0) + .5 * (st > (.75 if min(hit.get(o.row, 0) for o in S) > .95 and between and all(between) else .93))
         score = score / len(S) + (.35 * np.mean(between) if between else 0)
         kind = max(g, key=lambda c: c[1] + (.3 if c[3] != 'barLine_single' else 0))[3]
         if score > .62: edges.append([x, kind, score])

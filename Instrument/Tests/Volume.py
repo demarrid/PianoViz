@@ -40,3 +40,13 @@ if __name__ == "__main__":
         mute, quiet, full = [peak(level, event) for level in (0, .25, 1)]
         print(event, mute, quiet, full)
         assert mute < 1e-6 and 0 < full <= .891 and .24 < quiet / full < .26
+
+    # New unpitched feedback gestures must be quiet, and the old click is still an alias.
+    middle = peak(1, "60 64")
+    assert middle > 0
+    for kind in range(1, 7):
+        full = peak(1, f"U {kind}")
+        db = 20 * np.log10(full / middle)
+        print(f"UI sound {kind}: {db:.2f} dB relative to C4/64")
+        assert 0 < full and db <= -18
+    assert peak(1, "U 0") < 1e-6

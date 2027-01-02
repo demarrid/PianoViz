@@ -1,4 +1,6 @@
 #include "UI/MainMenuWidget.h"
+#include "UI/Kit/Tokens.h"
+#include "Components/NativeWidgetHost.h"
 #include "UI/RecitalTooltips.h"
 #include "UI/RecitalSections.h"
 #include "UI/RecitalInterpretation.h"
@@ -12,6 +14,7 @@
 
 #include "Async/Async.h"
 #include "Blueprint/WidgetTree.h"
+#include "TimerManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Components/MidiInputComponent.h"
 #include "Components/Button.h"
@@ -78,7 +81,16 @@ UButton* UMainMenuWidget::MakeButton(const FString& Label, UTextBlock** OutLabel
 	Style.Hovered = FSlateRoundedBoxBrush(Primary ? Recital::Ivory : Recital::HoverFace, Shape, Recital::Brass, 1.f);
 	Style.Pressed = FSlateRoundedBoxBrush(Primary ? Recital::Jade : Recital::Ink, Shape);
 	Style.NormalPadding = Style.PressedPadding = FMargin(13.f,12.f);
-	Btn->SetStyle(Style);
+	if(bLacquer){
+        const Lacquer::FTheme P;
+        Txt->SetFont(Symbol?Lacquer::Icon():Lacquer::SettingsControlFont());
+        Txt->SetColorAndOpacity(FSlateColor(Primary?P.Base:Record?P.Coral:P.Ivory));
+        Style.Normal=FSlateRoundedBoxBrush(Primary?P.Copper:P.Raised,Lacquer::T::ControlRadius,P.Edge,Lacquer::T::Hair);
+        Style.Hovered=FSlateRoundedBoxBrush(Primary?P.Copper:P.Hover,Lacquer::T::ControlRadius,P.Copper,Lacquer::T::Hair);
+        Style.Pressed=FSlateRoundedBoxBrush(P.Well,Lacquer::T::ControlRadius,P.Copper,Lacquer::T::Hair);
+        Style.NormalPadding=Style.PressedPadding=FMargin(Lacquer::T::S12,Lacquer::T::S8);
+    }
+    Btn->SetStyle(Style);
 	Btn->AddChild(Txt);
 
 	if (OutLabel) *OutLabel = Txt;
@@ -90,6 +102,7 @@ void UMainMenuWidget::BuildUI()
 	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(
 		UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
 	WidgetTree->RootWidget = Root;
+    bLacquer=!FParse::Param(FCommandLine::Get(),TEXT("OldInterface"))&&!FParse::Param(FCommandLine::Get(),TEXT("ProbeKit"))&&!FParse::Param(FCommandLine::Get(),TEXT("ProbeKitBar"))&&!FParse::Param(FCommandLine::Get(),TEXT("ProbeKitBottom"))&&!FParse::Param(FCommandLine::Get(),TEXT("ProbeKitContrast"));
 
 	// Behind everything else, over the scene.
 	auto* Numbers = WidgetTree->ConstructWidget<URollNumbersWidget>();
@@ -389,7 +402,7 @@ void UMainMenuWidget::BuildUI()
 	SheetMusic = WidgetTree->ConstructWidget<USheetMusicWidget>();
 	auto* SheetSlot = Root->AddChildToCanvas(SheetMusic);
 	SheetSlot->SetAnchors(FAnchors(0.f,0.f,1.f,0.f));
-	SheetSlot->SetOffsets(FMargin(0.f,138.f,0.f,USheetMusicWidget::PanelHeight));
+	SheetSlot->SetOffsets(FMargin(0.f,BarHeight(),0.f,USheetMusicWidget::PanelHeight));
 	Dock->SetZOrder(2);
 	StripSlot->SetZOrder(2);
 
@@ -411,14 +424,14 @@ void UMainMenuWidget::BuildUI()
 	Interpretation->Menu = this;
 	auto* MindSlot = Root->AddChildToCanvas(Interpretation);
 	MindSlot->SetAnchors(FAnchors(1,0,1,1));
-	MindSlot->SetOffsets(FMargin(-URecitalInterpretation::Width,138.f,URecitalInterpretation::Width,0));
+	MindSlot->SetOffsets(FMargin(-URecitalInterpretation::Width,BarHeight(),URecitalInterpretation::Width,0));
 	MindSlot->SetZOrder(4);
 
 	SoundPanel = WidgetTree->ConstructWidget<URecitalSound>();
 	SoundPanel->Menu = this;
 	auto* SoundSlot = Root->AddChildToCanvas(SoundPanel);
 	SoundSlot->SetAnchors(FAnchors(1,0,1,1));
-	SoundSlot->SetOffsets(FMargin(-URecitalInterpretation::Width,138.f,URecitalInterpretation::Width,0));
+	SoundSlot->SetOffsets(FMargin(-URecitalInterpretation::Width,BarHeight(),URecitalInterpretation::Width,0));
 	SoundSlot->SetZOrder(4);
 
 	ReaderCard = WidgetTree->ConstructWidget<UPdfReaderCard>();
@@ -430,8 +443,9 @@ void UMainMenuWidget::BuildUI()
 	ReaderSlot->SetZOrder(6);
 
 	// The bars leave upward together and the score comes out from under them.
-	AddPart(Header, FVector2D(0., -138.), true);
-	AddPart(Transport, FVector2D(0., -138.), true);
+	AddPart(Header, FVector2D(0., -138.), !bLacquer);
+	AddPart(Transport, FVector2D(0., -138.), !bLacquer);
+    if(bLacquer)BuildLacquerBar(Root);
 	AddPart(SheetMusic, FVector2D(0., -USheetMusicWidget::PanelHeight), false);
 	AddPart(Preferences, FVector2D::ZeroVector, false);
 	AddPart(Sections, FVector2D::ZeroVector, false);
@@ -493,6 +507,7 @@ void UMainMenuWidget::NativeConstruct()
 			this, &UMainMenuWidget::OnDeviceSelectionChanged);
 
 	PopulateDeviceList();
+    InstallLacquerInput();
 #if !UE_BUILD_SHIPPING
 	// No two actions on one key where both could act, and no command on a letter of the computer piano.
 	{
@@ -501,7 +516,8 @@ void UMainMenuWidget::NativeConstruct()
 		UE_LOG(LogTemp, Display, TEXT("[Vision] Action table check %s: %d actions"), Problems.IsEmpty() ? TEXT("passed") : TEXT("failed"), Vision::Actions().Num());
 		if (FParse::Param(FCommandLine::Get(), TEXT("ProbeActions"))) FPlatformMisc::RequestExit(false);
 	}
-	// -ProbeEmpty shows the first-run card, and -ProbeToasts one message of each kind, for screenshots.
+	if (!FParse::Param(FCommandLine::Get(), TEXT("OldInterface")) && (FParse::Param(FCommandLine::Get(), TEXT("ProbeKit")) || FParse::Param(FCommandLine::Get(), TEXT("ProbeKitBar")))) { FTimerHandle Timer; GetWorld()->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(this,[this](){ProbeKit(FParse::Param(FCommandLine::Get(), TEXT("ProbeKitBar")));}), .2f,false); }
+    // -ProbeEmpty shows the first-run card, and -ProbeToasts one message of each kind, for screenshots.
 	bProbeEmpty = FParse::Param(FCommandLine::Get(), TEXT("ProbeEmpty"));
 	if (FParse::Param(FCommandLine::Get(), TEXT("ProbeToasts")))
 	{
@@ -674,8 +690,12 @@ void UMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float DeltaTime)
 			CastChecked<UTextBlock>(BtnPlaybackMode->GetChildAt(0))->SetText(FText::FromString(bPractice ? TEXT("Playback + Practice") : TEXT("Playback")));
 			CastChecked<UTextBlock>(BtnStartRecord->GetChildAt(0))->SetText(FText::FromString(Mode == 2 ? TEXT("Finish take") : TEXT("Record")));
 		}
-		UpdateCinema(*NM, MyGeometry);
+		if(bLacquer)UpdateLacquerBar(float(MyGeometry.GetLocalSize().X));
+        UpdateCinema(*NM, MyGeometry);
 		UpdateTransport(*NM);
+#if !UE_BUILD_SHIPPING
+        ProbeLacquerTransport();
+#endif
 		UpdateEmptyState(*NM);
 		Animate(*NM, DeltaTime);
 		// Text and UI size scales every piece of Slate in the window, so layouts grow instead of overlapping.
@@ -857,7 +877,7 @@ void UMainMenuWidget::UpdateTransport(UNoteManagerSubsystem& NM)
 	const bool Sheet = NM.bCinema || (Playback && NM.ShowSheet() && !NM.GetSheet().empty());
 	auto* Page = CastChecked<UCanvasPanelSlot>(SheetMusic->Slot);
 	Page->SetAnchors(FAnchors(0,0,1,NM.bCinema ? 1.f : 0.f));
-	Page->SetOffsets(NM.bCinema ? FMargin(0) : FMargin(0,138,IsOpen(Interpretation) || IsOpen(SoundPanel) ? URecitalInterpretation::Width : 0,USheetMusicWidget::StripHeight(NM, GetCachedGeometry().GetLocalSize().Y)));
+	Page->SetOffsets(NM.bCinema ? FMargin(0) : FMargin(0,BarHeight(),IsOpen(Interpretation) || IsOpen(SoundPanel) ? URecitalInterpretation::Width : 0,USheetMusicWidget::StripHeight(NM, GetCachedGeometry().GetLocalSize().Y)));
 	SetOpen(SheetMusic, Sheet);
 	const bool bStrip = !NM.bCinema;
 	const bool bSheetOn = bStrip ? NM.Look.bSheet : NM.Look.bScoreLine;

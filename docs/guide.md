@@ -45,8 +45,8 @@ Your sounds are in `Saved/Vision/Sounds.json`.
 
 Press **I** or the slider icon beside **Expressive**. Every change is worked out in the background and joins at the next beat, so the music keeps its place, speed and pedal. As written, live playing and recording are never affected.
 
-* **Style** has 18 presets, from Faithful and Mechanically Precise to Romantic and Highly Expressive. Star the ones you like, blend one into another, or save, rename, import and export your own. **A** and **B** hold two complete interpretations. Press **C** to compare them at the same place in the music.
-* **Controls** shows the most useful sliders, or all 52 under **All controls**: timing, dynamics, articulation, pedal and interpretation. How the piano itself sounds has its own panel, **Sound**. Hover for what a slider does. The arrow beside a changed slider resets it.
+* **Style** has 19 presets, from Faithful and Mechanically Precise to Romantic and Highly Expressive. Star the ones you like, blend one into another, or save, rename, import and export your own. **A** and **B** hold two complete interpretations. Press **C** to compare them at the same place in the music.
+* **Controls** shows the most useful sliders, or all 58 under **All controls**: timing, dynamics, articulation, pedal and interpretation. How the piano itself sounds has its own panel, **Sound**. Hover for what a slider does. The arrow beside a changed slider resets it.
 * **Pieces** lists the pieces and movements of a collection such as Liszt's S.139, with their tempo. Play one, repeat it, or play the whole book. Under **Correct this piece** you can split, join, rename, move the beginning or set the tempo. Corrections survive a new import, and each can be undone.
 
 The buttons at the top choose what you are changing: all music, this piece, or this sheet. **Another take** plays the same interpretation with new small variations. The lock keeps one take exactly the same every time.

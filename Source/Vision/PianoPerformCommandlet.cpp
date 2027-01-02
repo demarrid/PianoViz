@@ -62,6 +62,9 @@ bool Interpret(const FString& Params, const FScoreSection& Section, const FParse
 	if (!Study) { Out = FPlaybackPlan::Build(Played, Score.Performance, Score.MidiClock, Score.BPM, true, Mind.Simple()); return true; }
 	const double Begun = FPlatformTime::Seconds();
 	Out = FInterpreter::Play(*Study, Mind.Regions(*Study), Mind.Model.get(), Seed, Played, Score.Performance);
+	// -Why=file.csv: for every note the chord, key and cadence it belongs to, and what they did to it.
+	if (FString Why; FParse::Value(*Params, TEXT("Why="), Why))
+		FFileHelper::SaveStringToFile(FString(UTF8_TO_TCHAR(Interpretation::Explain(*Study, Interpretation::Perform(*Study, Mind.Regions(*Study), Mind.Model.get(), Seed)).c_str())), *Why);
 	UE_LOG(LogTemp, Display, TEXT("Interpreted in %.0f ms: %d pieces, page signs %s, model %s"), (FPlatformTime::Seconds() - Begun) * 1000,
 		Mind.Pieces().Num(), Mind.bMap ? TEXT("read") : TEXT("missing"), Mind.Model ? UTF8_TO_TCHAR(Mind.Model->Release.c_str()) : TEXT("missing"));
 	return true;

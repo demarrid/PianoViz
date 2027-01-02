@@ -4,7 +4,7 @@ Old plates space ledger lines unlike the staff, so counting half spaces outward 
 nearby height is weighed by the ledger lines it needs and by where the head sits against the outermost line that
 is really there."""
 import numpy as np
-from pitch import ledgers
+from pitch import THICK, ledgers
 
 WEIGHT = np.array([-3.99, 2.08, -4.93, 1.25, -.67, -.32, -.52, -.13, -.81])
 
@@ -21,6 +21,58 @@ def reading(ink, staff, head, raw, side, k):
     return np.array([miss, miss/n if n else 0, abs(near-k), (near-k)**2, abs(raw-k), (raw-k)**2, far, more, n])
 
 
+GAP, FIRST, THROUGH, BESIDE = (.72, 1.5), .62, .24, (.34, .7)    # staff spaces: between two lines, from the staff to the first, and from a line to a head's middle
+
+
+def rungs(ink, x, half, edge, end, y, side, sp):
+    """Ledger lines between two heights, seen where they stick out of a column of heads. The line a head sits on may be
+    cut short on one side, but then it runs on under the head."""
+    lo, hi = max(0, int(min(edge, end))), min(ink.h, int(max(edge, end))+1)
+    if hi <= lo:
+        return []
+
+    def share(a, b):
+        a, b = max(0, int(round(a))), min(ink.w, int(round(b)))
+        return (ink.row[lo:hi, b]-ink.row[lo:hi, a])/(b-a) if b > a else np.zeros(hi-lo)
+    left = np.maximum(share(x-half-.3*sp, x-half-.06*sp), share(x-half-.18*sp, x-half-.03*sp))
+    right = np.maximum(share(x+half+.06*sp, x+half+.3*sp), share(x+half+.03*sp, x+half+.18*sp))
+    before = (np.arange(lo, hi)-y)*side/sp                       # how far the head lies beyond this row
+
+    def strokes(on):
+        turns = np.flatnonzero(np.diff(np.concatenate([[False], on, [False]]).astype(int)))
+        return [(a, b) for a, b in zip(turns[::2], turns[1::2]) if b-a < THICK*sp]
+    # a head of the same chord on the other side of the stem is no line, so the line has to be thin where it sticks out
+    alone = np.zeros(hi-lo, bool)
+    for out in (left, right):
+        for a, b in strokes(out > .8):
+            alone[a:b] = 0 < a and b < hi-lo
+    sat = alone & (share(x-.35*half, x+.35*half) > .9) & (before > .3) & (before < .75)
+    return [lo+(a+b-1)/2 for a, b in strokes((np.minimum(left, right) > .6) | sat)]
+
+
+def counted(ink, staff, h, side):
+    """The height a head must have by the ledger lines that lead to it, or None where they do not say so clearly.
+
+    Counting does not drift, however wide the plate spaces these lines. Every line from the staff outward has to be there,
+    and the head has to lie on the last one, right beside it or right before it."""
+    sp = staff.at(h.x)[1]
+    edge = staff.y(h.x, 4*side)
+    ladder = [edge]
+    for y in sorted(rungs(ink, h.x, max(h.w, .7*sp)/2, edge-.45*side*sp, h.y-.75*side*sp, h.y, side, sp), key=lambda y: -side*y):
+        if not (GAP[0] if len(ladder) > 1 else FIRST) < (ladder[-1]-y)*side/sp < GAP[1]:
+            return None
+        ladder.append(y)
+    beyond = (ladder[-1]-h.y)*side/sp
+    k = 4+2*(len(ladder)-1)
+    if k == 6 and abs(ladder[1]-edge) < GAP[0]*sp and beyond < .45:
+        return None                                              # so near to the staff it may be the edge of a head on it
+    if abs(beyond) < THROUGH:
+        return side*k
+    if BESIDE[0] < abs(beyond) < BESIDE[1] and (beyond > 0 or k > 4):
+        return side*(k+(1 if beyond > 0 else -1))
+    return None
+
+
 def foreign(ink, staff, reach=16):
     """Heights beyond this staff where a line runs along most of it. That is another staff, not ledger lines."""
     sp = staff.space
@@ -34,9 +86,34 @@ def foreign(ink, staff, reach=16):
     return out
 
 
+MARGIN = 4                                    # staff spaces from the picture's edge where a neighbouring staff may be cut off
+
+
+def cut(ink, staff, side, reach=22):
+    """Heights beyond this staff with a line along nearly all of it. At the edge of a picture that is the last line of a
+    staff the picture does not hold, such as the singer's."""
+    sp = staff.space
+    xs = np.arange(staff.x0+sp, staff.x1-2*sp, 2*sp)
+    drift = int(.35*sp)
+    return [k for k in range(6*side, (reach+1)*side, side) if len(xs) > 5 and
+            np.mean([max(ink.across(staff.y(x, k)+d, x, x+2*sp) for d in range(-drift, drift+1)) > .8 for x in xs]) > .85]
+
+
+def doubt(heads, page):
+    """Two heads of one column cannot be neighbours, so where counting says so it was wrong about one of them."""
+    sure = [h for h in heads if getattr(h, 'sure', False)]
+    for h in sure:
+        sp = page.systems[h.system].staves[h.staff].space
+        h.clash = any(o is not h and (o.system, o.staff, o.grace) == (h.system, h.staff, h.grace) and abs(o.x-h.x) < .4*sp
+                      and abs(o.pos-h.pos) == 1 for o in sure)
+    for h in sure:
+        if h.clash:
+            h.sure, h.pos = False, h.before
+
+
 def stacked(h, heads, page):
     """Two heads in one column are at least a third apart: a second is printed side by side."""
-    if abs(h.pos) < 5:
+    if abs(h.pos) < 5 or getattr(h, 'sure', False):
         return
     s = page.systems[h.system].staves[h.staff]
     sp = s.at(h.x)[1]
@@ -68,6 +145,8 @@ def level(heads, page):
     far = [h for h in heads if abs(h.pos) >= 6 and not h.grace]
     moves = []
     for h in far:
+        if getattr(h, 'sure', False):
+            continue
         sp = page.systems[h.system].staves[h.staff].space
         mates = [o for o in far if o is not h and (o.system, o.staff, o.pos > 0) == (h.system, h.staff, h.pos > 0)
                  and abs(o.x-h.x) < 8*sp and abs(abs(o.pos)-abs(h.pos)) <= 2]
@@ -87,7 +166,7 @@ def level(heads, page):
 def refine(ink, page):
     """Correct heights beyond the staff, and drop heads that belong to something this page's systems do not hold."""
     keep = []
-    others = {}
+    others, edges = {}, {}
     for h in page.heads:
         beyond = max(0, (abs(h.pos)-4)//2)
         if beyond >= 4 and h.ledger < .5 or beyond >= 6 and h.ledger < .85:
@@ -105,6 +184,15 @@ def refine(ink, page):
                 others[h.system, h.staff] = foreign(ink, page.systems[h.system].staves[h.staff])
             if sum(0 < k*np.sign(h.pos) <= abs(h.pos)+2 for k in others[h.system, h.staff]) > 1:
                 continue
+            s, side = page.systems[h.system].staves[h.staff], 1 if h.pos > 0 else -1
+            if (h.y if side > 0 else ink.h-h.y) < MARGIN*s.space:
+                if (h.system, h.staff, side) not in edges:
+                    edges[h.system, h.staff, side] = cut(ink, s, side)
+                away = min((abs(abs(k)-abs(h.pos)) for k in edges[h.system, h.staff, side]), default=99)
+                beyond = any(abs(k) < abs(h.pos) for k in edges[h.system, h.staff, side])
+                # On or right beside that line, or near it with no full ladder from here: a head of the other staff.
+                if away < 2 or away < 6 and h.ledger < (.95 if beyond else .8):
+                    continue
         keep.append(h)
         if abs(h.pos) < 5:
             continue
@@ -115,6 +203,11 @@ def refine(ink, page):
         ks = [k for k in range(c-2, c+3) if k >= 5]
         if ks:
             h.pos = side*max(ks, key=lambda k: float(reading(ink, s, h, abs(p), side, k) @ WEIGHT))
+        k = counted(ink, s, h, side)
+        h.sure = k is not None
+        if h.sure:
+            h.pos, h.before = k, h.pos
+    doubt(keep, page)
     for h in keep:
         stacked(h, keep, page)
     level(keep, page)

@@ -32,11 +32,31 @@ struct FChord
 	int Top = -1;                     // pitch class of the highest note at the start
 	bool bFifth = true;               // the fifth above the root sounds
 	float Fit = 0;
+	float Sure = 0;                   // 0 to 1: how well the notes say this chord and no other
+	float Tension = 0;                // 0 at rest on the tonic, 1 where it most wants to go on
 	/** G7/B, Dm, F#dim7 */
 	std::string Symbol() const;
 	/** V65/V, I64, vii°7 */
 	std::string Numeral() const;
 };
+
+/** Where a phrase closes, or turns away from closing. Judged from the harmony together with what the notes do there:
+    a long last note, silence, the bar, the end of a section. A dominant going to its tonic in the middle of things is none. */
+struct FClose
+{
+	enum EKind : uint8_t { Perfect, Imperfect, Half, Deceptive, Plagal, Evaded };
+	EKind Kind = Perfect;
+	double Beat = 0;                  // of the arrival
+	int Chord = 0;                    // the arrival. The next two are where its dominant and its preparation begin
+	int Dominant = 0, Prepare = 0;
+	float Sure = 0, Weight = 0;       // how certain, and how much hangs on it in the whole section
+};
+extern const char* const CloseNames[];
+
+/** What a note is to the chord it sounds in, by how it is reached and left. */
+enum class ERole : uint8_t { Chord, Extension, Suspension, Retardation, Passing, Neighbor, Appoggiatura, Escape, Anticipation, Incomplete, Unexplained };
+extern const char* const RoleNames[];
+struct FHeard { double Beat = 0; int Pitch = 60, Staff = 0; ERole Role = ERole::Chord; };
 
 struct FFiguration
 {
@@ -53,6 +73,9 @@ struct FFiguration
 struct FAnalysis
 {
 	std::vector<FKey> Keys;           // one a bar
+	std::vector<float> KeySure;       // 0 to 1, one a bar
+	std::vector<FClose> Closes;
+	std::vector<FHeard> Heard;        // every sounding note, by staff, beat and pitch
 	std::vector<FChord> Chords;
 	std::vector<std::pair<int, int>> Sections;
 	std::vector<FFiguration> Figurations;
@@ -66,6 +89,10 @@ const char* QualityName(int Quality);
 
 /** Analyse the written notes of a sheet. Rests, grace notes and tied continuations are left out. */
 FAnalysis Analyse(const std::vector<Performer::FSheetNote>& Sheet, const std::vector<Performer::FBar>& Bars);
+/** The same for notes in the order in which they are played, so that a bar that comes back is judged by what follows it that time. */
+FAnalysis Analyse(const std::vector<Performer::FNote>& Notes, const std::vector<Performer::FBar>& Bars);
+/** The chord that sounds at a beat, or -1. */
+int ChordAt(const FAnalysis& Analysis, double Beat);
 
 enum EShow : int { Numerals = 1, Symbols = 2, Rhythm = 4 };
 

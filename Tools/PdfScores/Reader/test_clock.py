@@ -1,5 +1,6 @@
 """Small drawn and hand-made cases for the clock reader. No model, no reference."""
 import unittest
+from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -19,6 +20,35 @@ class MeterVote(unittest.TestCase):
             self.assertEqual(clock_score.printed_meter(votes, 3), b)
         self.assertEqual(clock_score.printed_meter([a, b, a], 3), a)
 
+
+
+class SmallNotes(unittest.TestCase):
+    """Small notes are known by their size, also where the detector took them for full ones."""
+    @staticmethod
+    def page(sizes, bars=(0., 1000., 2000.)):
+        heads = [pitch.Head(x, 240., 20*w, 20*h, 1., 'quarter', (), grace=grace, system=0, staff=0, bar=bar) for x, bar, w, h, grace in sizes]
+        for h in heads:
+            h.core = 1.
+        return NS(heads=heads, systems=[NS(bars=list(bars), staves=[NS(space=20.)])])
+
+    def test_two_sizes(self):
+        full = [(50*k, 0, 1.25, 1.04, False) for k in range(10)]
+        small = [(1010+30*k, 1, .78, .66, k % 5 == 0) for k in range(20)]
+        p = self.page(full+small)
+        self.assertEqual(clockread.small_heads([p]), 16)
+        self.assertEqual([h.grace for h in p.heads], [False]*10+[True]*20)
+        self.assertEqual(clockread.long_runs([p]), [False, True])
+
+    def test_left_alone(self):
+        full = [(50*k, 0, 1.25, 1.04, False) for k in range(10)]
+        for more in ([(1010, 1, .78, .66, False), (1040, 1, .78, .66, False)],                   # two are no row
+                     [(1010+30*k, 1, .8+.03*k, .66+.03*k, False) for k in range(10)],            # a bad scan has every size
+                     [(1010+30*k, 1, 1.2, .95, False) for k in range(10)]):
+            p = self.page(full+more)
+            self.assertEqual(clockread.small_heads([p]), 0)
+            self.assertFalse(any(h.grace for h in p.heads))
+        p = self.page([(50*k, 0, .78, .66, False) for k in range(10)])                           # nothing to compare with
+        self.assertEqual(clockread.small_heads([p]), 0)
 
 
 def note(x, value, staff=0, stem=1, tuplet=PLAIN, group=(), pitch=60, **k):
@@ -704,12 +734,141 @@ class Faint(unittest.TestCase):
         self.assertEqual(m[74, 30:170].sum(), 0)
 
 
+class SharedStems(unittest.TestCase):
+    """A stem that reaches the beam of the other staff on its way to its own."""
+    def groups(self, top, low):
+        """The sizes of the beamed groups of notes given as (x, beams) on two staves."""
+        ev = [note(x, .5, staff=s, group=b) for s, row in enumerate((top, low)) for x, b in row]
+        clock.beamed(ev)
+        out = defaultdict(list)
+        for e in ev:
+            out[e.group].append(e.staff)
+        return sorted(out.values())
+
+    def test_one_touching_stem_joins_nothing(self):
+        top = [(0, (1,)), (50, (1, 2)), (100, (1,))]
+        low = [(10, (2,)), (60, (2,)), (110, (2,))]
+        self.assertEqual(self.groups(top, low), [[0]*3, [1]*3])
+
+    def test_a_beam_between_the_staves_stays_whole(self):
+        self.assertEqual(self.groups([(0, (1,)), (50, (1,))], [(25, (1,)), (75, (1,))]), [[0, 0, 1, 1]])
+
+    def test_a_beam_with_a_second_level_stays_whole(self):
+        """One staff, two pieces of beam and the note that has both."""
+        self.assertEqual(self.groups([(0, (1,)), (50, (1,)), (100, (1, 2)), (150, (2,)), (200, (2,))], []), [[0]*5])
+
+
+class LeftOutNumbers(unittest.TestCase):
+    """A plate prints the 3 over the first triplets of a passage only."""
+    def bar(self, sizes, printed=.02, value=.5):
+        ev, x = [], 0
+        for k, n in enumerate(sizes):
+            for _ in range(n):
+                ev.append(note(x, value, group=(k,)))
+                ev[-1].tuplet = {'none': 1-printed, '3/2': printed}
+                ev[-1].onset = np.full(768, .001, np.float32)
+                ev[-1].onset[round(48*value*(len(ev)-1))] = .95       # the model read them as plain
+                x += 40
+        clock.beamed(ev)
+        return ev
+
+    def lengths(self, bars, signs):
+        fit, kept = [], []
+        for ev, (l, _) in zip(bars, signs):
+            row = [clock.decode(ev, round(v*Q), SP, clock.COST, 24) for v in clockread.LENGTHS]
+            k = clockread.LENGTHS.index(l)
+            c, chosen = clockread.unnumbered(ev, round(l*Q), SP, clock.COST, row[k])
+            row[k] = min(row) if c < min(row)+clockread.AGREES else c
+            fit.append(row)
+            kept.append(len(chosen))
+        return clockread.lengths(fit, signs), kept
+
+    def test_six_eighths_in_two_threes_keep_the_printed_meter(self):
+        bars = [self.bar((3, 3)) for _ in range(20)]
+        self.assertEqual(self.lengths(bars, [(2., True)]+[(2., False)]*19), ([2.]*20, [6]*20))
+
+    def test_a_printed_change_is_obeyed(self):
+        bars = [self.bar((2, 2)) for _ in range(10)]+[self.bar((3, 3)) for _ in range(10)]
+        got, _ = self.lengths(bars, [(2., k == 0) for k in range(10)]+[(3., k == 0) for k in range(10)])
+        self.assertEqual(got, [2.]*10+[3.]*10)
+
+    def test_beams_of_two_are_no_triplets(self):
+        ev = self.bar((2, 2, 2))
+        self.assertEqual(clockread.unnumbered(ev, 2*Q, SP, clock.COST, 50.), (50., []))
+
+    def overfull(self, ev, length):
+        return len(clockread.overfull(ev, round(length*Q), SP, clock.COST, 50.)[1])
+
+    def test_a_run_that_overfills_the_bar_by_half(self):
+        self.assertEqual(self.overfull(self.bar((24,), value=.125), 2), 24)
+        self.assertEqual(self.overfull(self.bar((2,)*6), 4), 12)
+        ev = self.bar((21,), value=.125)                              # seven threes and a plain sixteenth
+        last = note(ev[-1].x+40, .25)
+        self.assertEqual(self.overfull(ev+[last], 2), 21)
+
+    def test_any_other_number_says_nothing(self):
+        for n in (16, 20, 22, 32):
+            self.assertEqual(self.overfull(self.bar((n,), value=.125), 2), 0)
+
+    def test_two_voices_side_by_side_are_one_place(self):
+        ev = []
+        for k in range(4):
+            ev.append(note(80*k, .5, group=(k//2,)))
+            if k % 2 == 0:
+                ev.append(note(80*k+1.2*SP, .5))
+        clock.beamed(ev)
+        self.assertEqual(self.overfull(ev, 2), 0)
+
+    def test_a_bar_that_adds_up_is_left_alone(self):
+        ev = self.bar((3,))
+        cost = clock.decode(ev, round(1.5*Q), SP, clock.COST, 24)
+        self.assertEqual(clockread.unnumbered(ev, round(1.5*Q), SP, clock.COST, cost)[1], [])
+
+
 class Ties(unittest.TestCase):
     def test_slur_over_a_figure_is_no_tie(self):
         a, b, c = (note(x, .5, group=(1,)) for x in (0, 50, 100))
         held = [NS(event=e, bar=0, at=k*.5, end=k*.5+.5) for k, e in enumerate((a, b, c))]
         self.assertTrue(curves.figure(held[0], held[2]))
         self.assertFalse(curves.figure(held[0], held[1]))
+
+    def joined(self, steps, mark=None, between=None, curves_drawn=1):
+        """How many notes are read as held under a curve that fits no more than roughly."""
+        pos = [2*k for k in range(len(steps))]
+        a, z = note(100, 1), note(240, 1)
+        row = [a, note(170, .5), z] if between is not None else [a, z]
+        for k, e in enumerate(row):
+            e.on = round(k*Q/(len(row)-1))
+            h = e.heads[0]
+            own = steps if e is a or e is z else (between,)
+            e.heads = [NS(**{**vars(h), 'y': 200.-10*p, 'step': 35+s, 'midi': 60+s, 'printed': None, 'ties': .15}) for p, s in zip(pos, own)]
+        dets = [dict(cls='curve', conf=.95, xyxy=(126., 210.-20*k, 214., 226.-20*k)) for k in range(curves_drawn)]
+        if mark:
+            dets.append(dict(cls=mark[0], conf=.9, xyxy=(mark[1]-3, mark[2]-3, mark[1]+3, mark[2]+3)))
+        p = page(dets, [])
+        p.systems[0].bars = [0., 1000.]
+        held, arcs, spaces, edges = curves.gather([p], [{k: (226.-20*k, 226.-20*k, -1) for k in range(curves_drawn)}], [2.], [row])
+        return len(curves.link(held, arcs, spaces, edges))
+
+    def test_a_struck_note_is_not_held(self):
+        self.assertEqual(self.joined((0,)), 1)
+        self.assertEqual(self.joined((0,), ('artic_stacc', 240, 224)), 0)          # a dot at the curve's end
+        self.assertEqual(self.joined((0,), ('artic_stacc', 240, 176)), 1)          # one on the other side, for another voice
+        self.assertEqual(self.joined((0,), ('artic_stacc', 100, 224)), 1)          # one under the first note
+
+    def test_a_narrow_call_goes_by_the_ends_of_the_curve(self):
+        fits, misses = np.zeros((2, len(curves.FEATURES)), np.float32)
+        misses[curves.FEATURES.index('left cost')] = 4.
+        for p, want in ((.47, [True, False]), (.57, [True, False]), (.3, [False, False]), (.8, [True, True])):
+            with patch.object(curves, 'belief', lambda F: np.array([p, p])):
+                self.assertEqual((curves.weighed([fits, misses], .5) >= .5).tolist(), want, p)
+
+    def test_a_curve_over_another_note_is_a_slur(self):
+        self.assertEqual(self.joined((0,), between=2), 0)
+
+    def test_each_tie_of_a_chord_has_its_curve(self):
+        self.assertEqual(self.joined((0, 2)), 0)
+        self.assertEqual(self.joined((0, 2), curves_drawn=2), 2)
 
     def test_a_chord_that_trades_its_voices(self):
         head = lambda step, pos: NS(step=step, shift=0, printed=None, alter=0, midi=60+step, w=20, h=16, x=0, y=0)

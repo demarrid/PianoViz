@@ -164,6 +164,47 @@ class Heads(unittest.TestCase):
         self.assertTrue(twins.holds(stem, 88., 178., [], SP))
 
 
+class VouchedHeads(unittest.TestCase):
+    """Heads the detector saw at one scale only, or with a far too wide box."""
+    def read(self, change):
+        s = Sheet()
+        s.rows()
+        change(s)
+        with TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            cv2.imwrite(str(tmp/'001.png'), s.gray())
+            cache = tmp/'evidence/drawn/001.pkl'
+            evidence.save(cache, dict(shape=s.gray().shape, dets=s.dets, tokens=[]))
+            with patch.object(clockread, 'GEOMETRY', tmp/'pages'), patch.object(clockread, 'CACHE', tmp/'evidence'):
+                page, _, _ = clockread.page_of(tmp/'001.png', cache)
+        return page, s
+
+    def doubt(self, s, conf=.15, wide=1.):
+        """Make the detector doubt one plain head, and return its place."""
+        d = next(d for d in s.dets if d['cls'].startswith('note_'))
+        x, y = centre(d)
+        w, h = (d['xyxy'][2]-d['xyxy'][0])*wide/2, (d['xyxy'][3]-d['xyxy'][1])*(1+(wide-1)/2)/2
+        d.update(conf=conf, xyxy=[x-w, y-h, x+w, y+h], votes={d['cls']: conf})
+        self.at = x, y
+
+    def there(self, page):
+        return sum(abs(h.x-self.at[0]) < .5*SP and abs(h.y-self.at[1]) < .3*SP for h in page.heads)
+
+    def test_a_plain_head_counts_whatever_the_detector_thinks(self):
+        for conf, wide in ((.15, 1.), (.15, 1.7), (.25, 1.7)):
+            self.assertEqual(self.there(self.read(lambda s: self.doubt(s, conf, wide))[0]), 1, (conf, wide))
+
+    def test_doubt_about_bare_paper_stays(self):
+        def blank(s):
+            x, y = 760, s.y(0, 0)
+            new = dict(next(d for d in s.dets if d['cls'].startswith('note_')))
+            new.update(conf=.15, xyxy=[x-12, y-10, x+12, y+10], votes={new['cls']: .15})
+            s.dets.append(new)
+            self.at = x, y
+        page, _ = self.read(blank)
+        self.assertEqual(self.there(page), 0)
+
+
 class ScreenedLedgerHeads(unittest.TestCase):
     def fixture(self, foreign_count=2, ledger=True, confidence=.9, shift=0):
         s = Sheet()
@@ -251,6 +292,60 @@ class Signs(unittest.TestCase):
         self.assertEqual(len(self.found(s)), 1)
 
 
+class WornSigns(unittest.TestCase):
+    """Two hands an octave apart, and a natural of which the lower one has kept only a part."""
+    def read(self, trace, mate=0, conf=.98):
+        s = Sheet()
+        for k in range(3):
+            s.sign(0, 150+220*k-1.45*SP, 0, NATURAL, 'natural')
+        x, y = 900, s.y(1, 0)
+        box = s.glyph(x-1.45*SP, y, NATURAL)
+        if trace < 1:                                        # worn away from the top down, or never there
+            s.d.rectangle((box[0]-1, box[1]-1, box[2]+1, box[1]+(box[3]-box[1])*(1-trace)), fill=245)
+            for k in range(5):
+                s.d.line((box[0]-4, TOPS[1]+k*SP, box[2]+4, TOPS[1]+k*SP), fill=40, width=2)
+        def h(staff, step, printed, conf=.99):
+            return NS(x=float(x), y=float(s.y(staff, 0)), w=1.25*SP, system=0, staff=staff, bar=0, grace=False, conf=conf, printed=printed,
+                      step=step, alter=1 if printed is None else printed)
+        page = NS(heads=[h(0, 35, mate, conf), h(1, 28, None)], dets=s.dets, zoom=1, systems=[NS(staves=[NS(space=SP)]*2)])
+        return [d['cls'] for d in twins.seconded(s.gray, page)]
+
+    def test_what_is_left_of_a_sign_is_enough(self):
+        self.assertEqual(self.read(1.), ['accid_natural'])
+        self.assertEqual(self.read(.75), ['accid_natural'])
+
+    def test_nothing_is_taken_over_without_a_trace(self):
+        self.assertEqual(self.read(0.), [])
+
+    def test_the_other_hand_has_to_be_sure(self):
+        self.assertEqual(self.read(1., conf=.6), [])
+        self.assertEqual(self.read(1., mate=None), [])
+
+
+class CleanPlates(WornSigns):
+    """The same on a plate that is not worn: the detector would have seen at least something of a sign."""
+    def read(self, trace, mate=0, conf=.98, seen=None, old=False):
+        real, asked = twins.seconded, []
+
+        def call(gray, page):
+            if seen:
+                x, y = page.heads[1].x-1.45*SP-.2*SP, page.heads[1].y
+                page.dets.append(dict(cls='accid_natural', conf=seen, xyxy=[x-.4*SP, y-1.4*SP, x+.4*SP, y+1.4*SP]))
+            return real(gray, page, old)
+        with patch.object(twins, 'seconded', call):
+            return super().read(trace, mate, conf)
+
+    def test_what_is_left_of_a_sign_is_enough(self):
+        self.assertEqual(self.read(1.), [])
+        self.assertEqual(self.read(.75, seen=.2), ['accid_natural'])
+        self.assertEqual(self.read(.75, old=True), ['accid_natural'])
+
+    def test_plates_are_judged_by_their_signs(self):
+        pages = lambda low: [NS(dets=[dict(cls='accid_flat', conf=.4 if k < low else .98) for k in range(30)])]
+        self.assertTrue(twins.worn(pages(5)))
+        self.assertFalse(twins.worn(pages(2)))
+
+
 class Crosses(unittest.TestCase):
     def page(self, dets, zoom=1):
         return NS(dets=dets, zoom=zoom, systems=[NS(staves=[NS(space=SP*zoom)])])
@@ -273,6 +368,22 @@ class Crosses(unittest.TestCase):
             page = self.page([dict(cls='accid_dsharp', conf=conf, xyxy=box)])
             clockread.crosses(page, s.gray)
             self.assertEqual(page.dets[0]['conf'], want)
+
+    def test_a_wavy_line_is_no_sharp(self):
+        s = Sheet()
+        for w, h, conf, want in ((14, 58, .9, 0.), (14, 58, .98, .98), (19, 53, .9, .9)):       # the last is a tall sharp
+            page = self.page([dict(cls='accid_sharp', conf=conf, xyxy=(100, 100, 100+w, 100+h))])
+            clockread.crosses(page, s.gray)
+            self.assertEqual(page.dets[0]['conf'], want)
+
+    def test_a_small_double_sharp_read_as_a_sharp(self):
+        s = Sheet()
+        for x, code, want in ((1000, CROSS, 'accid_dsharp'), (1100, TWO, 'accid_sharp')):
+            l, t, r, b = s.glyph(x, 560, code)
+            y, reach = (t+b)/2, min(b-t, 1.1*(r-l))/2
+            page = self.page([dict(cls='accid_sharp', conf=.6, xyxy=(l, y-reach, r, y+reach))])
+            clockread.crosses(page, s.gray)
+            self.assertEqual((page.dets[0]['cls'], page.dets[0]['conf']), (want, .6))
 
     def test_enlarged_page_keeps_its_scale(self):
         s = Sheet()

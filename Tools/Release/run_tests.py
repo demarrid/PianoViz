@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-TESTS = ['Tools/Release/test_release.py', *(f'Tools/PdfScores/Reader/test_{name}.py' for name in
-         ('beam_groups', 'clock', 'clutter', 'engraving', 'exact_bars', 'twins', 'census', 'pdfpages', 'reader', 'score_pdf', 'sheet_appearance', 'signs', 'soundness', 'theory_repair'))]
+TESTS = ['Tools/Release/test_release.py', 'Tools/Performance/test_strokes.py', 'Tools/Performance/test_piano.py', 'Tools/Performance/test_harmony.py', *(f'Tools/PdfScores/Reader/test_{name}.py' for name in
+         ('ambiguity', 'nbest', 'joint_candidates', 'curve_competition', 'calibration', 'beam_groups', 'clock', 'clutter', 'engraving', 'exact_bars', 'twins', 'census', 'pdfpages', 'reader', 'score_pdf', 'sheet_appearance', 'signs', 'soundness', 'theory_repair', 'cadences'))]
 
 
 def run(test):
@@ -19,6 +19,9 @@ def run(test):
 if __name__ == '__main__':
     # The search of the accurate PDF reader is C++. A fresh copy of the repository has not built it yet.
     subprocess.run([sys.executable, 'build_clock.py'], cwd=ROOT/'Tools/PdfScores/Reader', check=True)
+    # Both the strokes and harmony suites execute the same performer binary. Build it once before parallel tests;
+    # on Windows a concurrent linker cannot replace an executable that another suite is already running.
+    subprocess.run([sys.executable, 'build.py'], cwd=ROOT/'Tools/Performance', check=True)
     (ROOT/'Saved/Omr/regression').mkdir(parents=True, exist_ok=True)
     failed = 0
     with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:

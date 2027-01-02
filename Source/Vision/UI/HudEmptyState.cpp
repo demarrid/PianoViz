@@ -1,8 +1,10 @@
 #include "UI/MainMenuWidget.h"
+#include "UI/Kit/Tokens.h"
 #include "UI/RecitalTooltips.h"
 
 #include "Actors/PianoKeyActor.h"
 #include "Blueprint/WidgetTree.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
@@ -23,7 +25,8 @@
 void UMainMenuWidget::BuildEmptyState(UCanvasPanel* Root)
 {
 	auto* Card = WidgetTree->ConstructWidget<UBorder>();
-	Card->SetBrush(FSlateRoundedBoxBrush(Recital::Ink.CopyWithNewOpacity(.92f), 16.f, Recital::Line, 1.f));
+	const Lacquer::FTheme P;
+    Card->SetBrush(bLacquer?FSlateRoundedBoxBrush(P.Base,Lacquer::T::PanelRadius,P.Edge,Lacquer::T::Hair):FSlateRoundedBoxBrush(Recital::Ink.CopyWithNewOpacity(.92f), 16.f, Recital::Line, 1.f));
 	Card->SetPadding(FMargin(26.f, 20.f));
 	auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
 	Card->AddChild(Column);
@@ -32,7 +35,9 @@ void UMainMenuWidget::BuildEmptyState(UCanvasPanel* Root)
 		auto* Block = WidgetTree->ConstructWidget<UTextBlock>();
 		Block->SetText(FText::FromString(Words));
 		Block->SetFont(Size >= 20 ? Recital::Font(Size) : Recital::UI(Size, bBold));
-		Block->SetColorAndOpacity(FSlateColor(Tint));
+		if(bLacquer){const Lacquer::FTheme Theme;Block->SetFont(Size>=20?Lacquer::Font(Lacquer::T::Section):Lacquer::SettingsControlFont());
+            if(Tint==Recital::Ivory)Tint=Theme.Ivory;else if(Tint==Recital::Mist)Tint=Theme.Ash;else if(Tint==Recital::Brass)Tint=Theme.Copper;}
+        Block->SetColorAndOpacity(FSlateColor(Tint));
 		return Block;
 	};
 	const auto AddLine = [&](UWidget* Widget, float Above)
@@ -118,7 +123,7 @@ void UMainMenuWidget::BuildEmptyState(UCanvasPanel* Root)
 	Place->SetAutoSize(true);
 	Place->SetAnchors(FAnchors(.5f, 0.f));
 	Place->SetAlignment(FVector2D(.5f, 0.f));
-	Place->SetPosition(FVector2D(0.f, 170.f));
+	Place->SetPosition(FVector2D(0.f, BarHeight()+32.f));
 	Place->SetZOrder(1);
 }
 
@@ -134,11 +139,16 @@ void UMainMenuWidget::UpdateEmptyState(UNoteManagerSubsystem& NM)
 		&& OpenPanels() == Vision::EPanel::None && !IsReaderBusy() && !FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
 	EmptyCard->SetVisibility(bShow || bProbeEmpty ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (!(bShow || bProbeEmpty)) return;
+    if(bLacquer){
+        const float Scale=1.f/FMath::Max(.2f,UWidgetLayoutLibrary::GetViewportScale(this));
+        EmptyCard->SetRenderTransformPivot(FVector2D(.5,0));EmptyCard->SetRenderScale(FVector2D(Scale));
+        if(auto* Place=Cast<UCanvasPanelSlot>(EmptyCard->Slot))Place->SetPosition(FVector2D(0,BarHeight()+32.f*Scale));
+    }
 	FString Piano = TEXT("Connect a MIDI piano with USB and turn it on.");
 	if (const UMidiInputComponent* Midi = GetMidiComponent(); Midi && Midi->IsDeviceOpen())
 		Piano = FString::Printf(TEXT("Piano connected: %s. Play a note."), *Midi->GetActiveDeviceName());
 	else if (Midi && !Midi->GetAvailableDeviceNames().IsEmpty())
-		Piano = TEXT("Choose your piano in the list at the top right.");
+		Piano = bLacquer?TEXT("Choose your piano from the More menu."):TEXT("Choose your piano in the list at the top right.");
 	if (TxtEmptyPiano->GetText().ToString() != Piano) TxtEmptyPiano->SetText(FText::FromString(Piano));
 	const FString Keys = NM.Look.bKeys ? TEXT("Computer keys are on: play the letters below") : TEXT("Play with the computer keys");
 	auto* KeysText = CastChecked<UTextBlock>(BtnEmptyKeys->GetChildAt(0));

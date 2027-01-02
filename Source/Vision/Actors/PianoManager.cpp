@@ -843,7 +843,7 @@ void APianoManager::PollKeyboardInput()
 {
 	APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 	UNoteManagerSubsystem* NM = GetNoteManager();
-	if (!PC || !NM) return;
+	if (!PC || !NM || NM->bSlateKeyboard) return;
 
 	// One octave and a little more, laid out like a piano. The HUD's table of actions keeps its commands off these letters.
 	const int32 BaseNote = 12*(1+FMath::RoundToInt(NM->Look.Octave));

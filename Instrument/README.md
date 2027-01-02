@@ -8,9 +8,9 @@ Choose **Straight** or **ML** in the top bar or press **B**. Both use the same F
 
 ## Playback modes
 
-**Straight** preserves the source order of simultaneous MIDI events and the original timestamps, velocities, channels, programs, bends and pedals. For sheet music without recorded timing, it integrates explicit tempo changes and uses written note lengths, dynamics and controllers. Untimed grace notes take one eighth of a quarter note each. Repeats and endings are played, and trills, turns, mordents and tremolos sound in even note values. Unisons on the same channel sound once.
+**Straight** preserves the source order of simultaneous MIDI events and the original timestamps, velocities, channels, programs, bends and pedals. For sheet music without recorded timing, it integrates explicit tempo changes and uses written note lengths, dynamics and controllers. Untimed grace notes take one eighth of a quarter note each. Repeats and endings are played, and trills, turns, mordents and tremolos sound in even note values. Unisons on the same channel sound once. [docs/playing-notes.md](../docs/playing-notes.md) has the rules.
 
-**ML**, called Expressive on the screen, is a performer that works from rules about the score. It plans the whole piece first, then its sections, phrases and beats, and last the single notes of each chord. In the maintainer's private build a small model also suggests tempo, loudness, length and voicing around each attack. No version that players get has it. The 62 controls under **Interpretation** decide how much of that is heard and add what the score asks for. MIDI and recordings keep their own timing and touch as the starting point. See [Tools/Performance](../Tools/Performance/README.md).
+**ML**, called Expressive on the screen, is a performer that works from rules about the score. It plans the whole piece first, then its sections, phrases and beats, and last the single notes of each chord. In the maintainer's private build a small model also suggests tempo, loudness, length and voicing around each attack. No version that players get has it. The controls under **Interpretation** decide how much of that is heard and add what the score asks for. MIDI and recordings keep their own timing and touch as the starting point. See [Tools/Performance](../Tools/Performance/README.md).
 
 Everything runs locally on a background thread, never on the audio thread. The same settings and take number give the same performance. Scores with other instruments than a keyboard use the earlier performer. The sheet in ML mode is transcribed from the performed attacks. Drawn rhythms snap to the staff grid and highlights keep the actual attack and release times.
 
@@ -51,6 +51,16 @@ A sound is one line of numbers such as `1 age=0.4 lid=0.2 room=0.5`. The 1 is th
 | Live pipe | `V 1 room=1 distance=11`. Everything glides to the new values, and `V 1` is Neutral. Without a `V` the host sounds as it always did |
 | Plugin | Every control is a parameter, and the same line is the saved state |
 | `PianoHost.exe --weigh "1 age=1" "1 room=1"` | How much louder each sound is than Neutral, in LU. The game puts the opposite into `trim` so that sounds compare at equal loudness |
+
+`voicing=1` is a second grand made of the same recordings. `voicing=0`, the default, is the earlier one. `Piano.h` holds what is different:
+
+* One recording sounds at a time, and three gentle shelves take it towards the next strength. The earlier piano fades between two recordings whose strings are not in step, so some notes get softer when they are struck harder.
+* Every recording is brought in line with its neighbours in loudness, colour, tuning and how fast it dies. `python Tools/Performance/voice_bank.py` measures that from `Felt.bank` and writes `Voicing.h`.
+* An eight-point interpolation in place of a straight line. It leaves 13 to 20 dB less of what does not belong above the recordings' 16 kHz.
+* The dampers follow the whole travel of the pedal, take the treble first and let go of a note that the pedal catches. The open strings answer as far as the pedal is down, and the soft pedal acts by degrees.
+* A voice is given up only when it is the quietest at that moment, and it fades in a few milliseconds. 112 voices sound and 16 stay free.
+
+`python Tools/Performance/test_piano.py` checks these with a made-up bank, `-bank` with the real one. `python Tools/Performance/keyboard.py` measures all 88 keys at eight touches.
 
 `trim` corrects loudness only. No control changes a note, its strength, its time or the pedal.
 

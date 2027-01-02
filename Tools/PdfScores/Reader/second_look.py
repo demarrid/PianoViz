@@ -158,7 +158,9 @@ def review(system, beams, ev, heads, faint, missing, length, cost, sp, C, settle
             if c+2 < best:
                 best = c+2
                 win = trial, heads, rests, c, next(beam_ends(ev, beams, sp))[0], 'beam', 2.
-        for kind, symbol, price, hs, rs in alternatives(ev, heads, rests, faint, missing, length, sp, used):
+        proposals = alternatives(ev, heads, rests, faint, missing, length, sp, used)
+        if C.get('joint_presence',False) or C.get('joint_pitch',False): proposals=list(proposals)
+        for kind, symbol, price, hs, rs in proposals:
             if price >= best:
                 continue
             trial = rebuild(hs, rs, system, beams)
@@ -169,11 +171,37 @@ def review(system, beams, ev, heads, faint, missing, length, cost, sp, C, settle
             if c+price < best:
                 best = c+price
                 win = trial, hs, rs, c, symbol, kind, price
+        if C.get('joint_presence',False):
+            from joint_candidates import supported_pairs
+            for pair,hs,rs in supported_pairs(proposals,heads,rests):
+                if pair.price>=best:
+                    continue
+                trial=rebuild(hs,rs,system,beams)
+                if sum(bool(e.shake) for e in trial)!=sum(bool(e.shake) for e in ev):
+                    continue
+                c=settle(trial,length,sp,C,tentative=True)
+                if c+pair.price<best:
+                    best=c+pair.price
+                    win=trial,hs,rs,c,pair,'joint-presence',pair.price
+        if C.get('joint_pitch',False):
+            from joint_candidates import staff_pairs
+            for pair,hs,rs in staff_pairs(proposals,heads,rests,sp):
+                if pair.price>=best:
+                    continue
+                trial=rebuild(hs,rs,system,beams)
+                if sum(bool(e.shake) for e in trial)!=sum(bool(e.shake) for e in ev):
+                    continue
+                c=settle(trial,length,sp,C,tentative=True)
+                if c+pair.price<best:
+                    best=c+pair.price
+                    win=trial,hs,rs,c,pair,'joint-staff',pair.price
         if win is None:
             break
         ev, heads, rests, c, symbol, kind, price = win
         edits.append((kind, round(symbol.x), round(cost, 2), round(c, 2), round(price, 2)))
-        used.add(getattr(symbol, 'box', symbol))
+        if kind in ('joint-presence','joint-staff'):
+            used.update(getattr(x,'box',x) for x in symbol.members)
+        else: used.add(getattr(symbol, 'box', symbol))
         cost = c
     return ev, heads, cost, edits
 

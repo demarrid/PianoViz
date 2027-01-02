@@ -35,7 +35,22 @@ def strokes(first, second, beams):
     n = max(2, min(128, round(total * 2 ** min(5, beams))))
     return [q._replace(on=start + total * k / n, dur=total / n) for k in range(n) for q in (second if k % 2 else first)]
 
-def read_xml(path, played=False):
+def mixed_cues(measure):
+    """Notes in measured chords whose labels inconsistently mark only some members as cues."""
+    group, mixed = [], set()
+    for c in list(measure)+[None]:
+        if c is not None and c.tag == 'note' and c.find('chord') is not None and group:
+            group.append(c)
+            continue
+        if (group and all(g.find('grace') is None for g in group)
+                and any(g.find('cue') is not None for g in group)
+                and any(g.find('cue') is None for g in group)):
+            mixed.update(group)
+        group = [c] if c is not None and c.tag == 'note' else []
+    return mixed
+
+
+def read_xml(path, played=False, corrected_cues=False):
     path = Path(path)
     if path.suffix == '.mxl':
         z = zipfile.ZipFile(path)
@@ -47,11 +62,12 @@ def read_xml(path, played=False):
         for mi, m in enumerate(part.findall('measure')):
             while len(notes) <= mi: notes.append(Bar()); notes[-1].small = []; length.append(0.)
             t = on = 0.
+            mixed = mixed_cues(m) if corrected_cues else set()
             for c in m:
                 if c.tag == 'attributes': div = float(c.findtext('divisions') or div)
                 elif c.tag == 'backup': t = max(0., t - float(c.findtext('duration')) / div)
                 elif c.tag == 'forward': t += float(c.findtext('duration')) / div
-                elif c.tag == 'note' and c.find('grace') is None and c.find('cue') is None:
+                elif c.tag == 'note' and c.find('grace') is None and (c.find('cue') is None or c in mixed):
                     d = float(c.findtext('duration') or 0) / div
                     if c.find('chord') is None: on = t; t += d
                     p = c.find('pitch')
@@ -70,7 +86,9 @@ def read_xml(path, played=False):
                         notes[mi].append(Note(on, d, key, v, s)); open_[pi, key] = (mi, len(notes[mi]) - 1)
                     if 'start' not in ties: open_.pop((pi, key), None)
                 elif c.tag == 'note' and c.find('pitch') is not None:
-                    if c.find('cue') is not None and c.find('chord') is None: t += float(c.findtext('duration') or 0) / div
+                    if c.find('cue') is not None and c.find('chord') is None:
+                        if corrected_cues: on = t
+                        t += float(c.findtext('duration') or 0) / div
                     p = c.find('pitch'); notes[mi].small.append(STEP[p.findtext('step').strip()] + 12 * (int(p.findtext('octave')) + 1) + round(float(p.findtext('alter') or 0)))
                 length[mi] = max(length[mi], t)
         for (mi, _), pairs in shake.items():
@@ -120,10 +138,10 @@ def read_midi(path):
         out[k].append(Note(t - bars[k][0], dur, p, (tr, '1'), (tr, '1')))
     return out, [b[1] for b in bars]
 
-def load(paths, played=False):
+def load(paths, played=False, corrected_cues=False):
     notes, length = [], []
     for p in ([paths] if isinstance(paths, (str, Path)) else paths):
-        p = str(p); a, b = read_midi(p) if p.endswith(('.mid', '.midi')) else read_notes(p) if p.endswith('.notes') else read_xml(p, played)
+        p = str(p); a, b = read_midi(p) if p.endswith(('.mid', '.midi')) else read_notes(p) if p.endswith('.notes') else read_xml(p, played, corrected_cues)
         notes += a; length += b
     seen = []
     for bar in notes:                                           # unisons count once
@@ -135,7 +153,7 @@ def load(paths, played=False):
     return seen, length
 
 MOVES = ((1, 1), (1, 2), (2, 1), (1, 3), (3, 1))
-def align(R, H):
+def align(R, H, alternate=None):
     """[(first reference bar, count, first read bar, count)], in order."""
     n, m = len(R), len(H)
     def table(X):
@@ -144,6 +162,7 @@ def align(R, H):
             for x in b: A[i+1, x.pitch] += 1
         return np.cumsum(A, 0)
     A, B = table(R), table(H); W = {}
+    T = table(alternate) if alternate is not None else None
     for a, b in MOVES:
         if n < a or m < b: continue
         x, y = A[a:] - A[:-a], B[b:] - B[:-b]
@@ -153,6 +172,13 @@ def align(R, H):
             o[row:row+32] = np.minimum(x[row:row+32,None], y[None]).sum(-1)
         u = x.sum(1)[:, None] + y.sum(1)[None]
         w = np.where(o > 0, o * 2 * o / np.maximum(u, 1), 0)     # matched notes, times F1
+        if (a, b) == (1, 1) and T is not None:
+            y = T[1:] - T[:-1]
+            for row in range(0, len(x), 32):
+                xx = x[row:row+32]
+                o = np.minimum(xx[:,None], y[None]).sum(-1)
+                u = xx.sum(1)[:,None] + y.sum(1)[None]
+                w[row:row+32] = np.maximum(w[row:row+32], o*2*o/np.maximum(u,1))
         W[a, b] = w - (0 if (a, b) == (1, 1) else 1.5)            # joining bars has to pay for itself
     S = np.zeros((n + 1, m + 1), np.float32); K = np.zeros((n + 1, m + 1), np.int8)
     for i in range(n + 1):
@@ -218,9 +244,9 @@ def explain(ra, hb):
             if c: k = min(c, key=lambda k: abs(hb[k][1].on - ra[i][1].on)); left.remove(k); todo.remove(i); why.append((name, i, k))
     return why + [('missing', i, None) for i in todo] + [('extra', None, k) for k in left]
 
-def compare(ref, hyp, scope=False):
+def compare(ref, hyp, scope=False, *, aligned=None):
     """scope: the file holds other music before or after the reference; bars outside the aligned span are left out."""
-    R, RL = ref; H, HL = hyp; X = align(R, H); C = Counter(); per = []
+    R, RL = ref; H, HL = hyp; X = align(R, H) if aligned is None else aligned; C = Counter(); per = []
     span = range(X[0][2], X[-1][2] + X[-1][3]) if scope and X else range(len(H))
     C['ref'] = sum(map(len, R)); C['read'] = sum(len(H[j]) for j in span); C['bars'] = len(R); C['outside'] = sum(map(len, H)) - C['read']
     seenr, seenh = set(), set(); why = Counter()

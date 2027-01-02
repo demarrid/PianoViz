@@ -87,15 +87,56 @@ struct FHash
 	}
 };
 
-struct FNode { FState State; double Cost = 0.; int32_t Back = -1; int64_t On = -1; int32_t Choice = -1; };
+struct FNode { FState State; double Cost = 0.; int32_t Back = -1; int64_t On = -1; int32_t Choice = -1;
+    uint64_t History = 0; double Optical = 0.; };
+struct FInterpretation
+{
+    double Cost = 0., Optical = 0.;
+    std::vector<int64_t> On;
+    std::vector<int32_t> Choice;
+};
+struct FSearchReport
+{
+    std::vector<FInterpretation> Paths;
+    size_t Offers=0, StateMerges=0, HistoryMerges=0, HistoryPruned=0, StatePruned=0, PeakNodes=0;
+    bool Truncated=false;
+};
+// The currently exported musical semantics are onset, written/sounding duration,
+// ratio and skipped status per given event. Alternative internal thread choices
+// that export the same interpretation share this identity (voice numbering is
+// deterministic downstream). The per-layer map avoids hash-only equivalence.
+struct FHistoryKey
+{
+    uint64_t Parent;
+    int64_t On, Ticks;
+    int32_t Ratio;
+    bool operator==(const FHistoryKey& O) const
+    { return Parent==O.Parent && On==O.On && Ticks==O.Ticks && Ratio==O.Ratio; }
+};
+struct FHistoryHash
+{
+    size_t operator()(const FHistoryKey& K) const
+    {
+        uint64_t H=K.Parent;
+        H^=uint64_t(K.On)+0x9e3779b97f4a7c15ull+(H<<6)+(H>>2);
+        H^=uint64_t(K.Ticks)+0x9e3779b97f4a7c15ull+(H<<6)+(H>>2);
+        H^=uint64_t(K.Ratio)+0x9e3779b97f4a7c15ull+(H<<6)+(H>>2);
+        return size_t(H);
+    }
+};
 
 static_assert(Quarter % 32 == 0, "The grid must divide a quarter exactly");
 inline bool Fits(int64_t T) { return T % (Quarter / 32) == 0; }
 
 /** Places the events of one bar, sorted by X. Returns the price of the explanation, 1e6 when there is none. */
-inline double Decode(std::vector<FEvent>& Events, int64_t Length, double Space, const FCosts& C, size_t Beam)
+inline double Decode(std::vector<FEvent>& Events, int64_t Length, double Space, const FCosts& C, size_t Beam,
+                     size_t Histories=1, FSearchReport* Report=nullptr, size_t MaxOffers=1000000)
 {
-	if (Events.empty()) return 0.;
+	if (Report) *Report=FSearchReport{};
+    if (Events.empty()) return 0.;
+    const size_t HistoryLimit=Report ? std::max<size_t>(1,std::min<size_t>(5,Histories)) : 1;
+    if (Report && (Events.size()>512 || Beam==0 || Beam>1024 || MaxOffers==0))
+    { Report->Truncated=true; return 1e6; }
 	const double Width = std::max(Events.back().X - Events.front().X, Space);
 	int32_t Places = 1;
 	for (size_t I = 1; I < Events.size(); ++I)
@@ -106,6 +147,10 @@ inline double Decode(std::vector<FEvent>& Events, int64_t Length, double Space, 
 	Layers[0].emplace_back();
 	Layers[0][0].State.X = Events[0].X;
 	std::unordered_map<FState, int32_t, FHash> Index;
+    std::unordered_map<FState, std::vector<int32_t>, FHash> NIndex;
+    std::unordered_map<FHistoryKey, uint64_t, FHistoryHash> HistoryIds;
+    uint64_t HistorySequence=1;
+    bool WorkLimitHit=false;
 	std::vector<std::pair<int64_t, double>> Moves;
 	std::vector<std::pair<int32_t, double>> Entries;
 
@@ -114,18 +159,55 @@ inline double Decode(std::vector<FEvent>& Events, int64_t Length, double Space, 
 		const FEvent& E = Events[N];
 		std::vector<FNode>& Next = Layers[N + 1];
 		Index.clear();
+        NIndex.clear(); HistoryIds.clear();
 		double Floor = 1e18;
-		const auto Offer = [&](const FState& S, double Cost, int32_t Back, int64_t On, int32_t Choice)
+		const auto Offer = [&](const FState& S, double Cost, int32_t Back, int64_t On, int32_t Choice, double Optical)
 		{
-			if (Cost > Floor + C.Prune && Next.size() > 8) return;      // could never survive the cut below
+            if (Report) { if (Report->Offers>=MaxOffers) { Report->Truncated=true; WorkLimitHit=true; return; } ++Report->Offers; }
+			if (Cost > Floor + C.Prune && Next.size() > 8)
+            { if (Report) { ++Report->StatePruned; Report->Truncated=true; } return; }
 			Floor = std::min(Floor, Cost);
-			const auto Found = Index.find(S);
-			if (Found == Index.end())
-			{
-				Index.emplace(S, int32_t(Next.size()));
-				Next.push_back({S, Cost, Back, On, Choice});
-			}
-			else if (Cost < Next[Found->second].Cost) Next[Found->second] = {S, Cost, Back, On, Choice};
+            if (HistoryLimit==1)
+            {
+                // Legacy one-best state merge and tie behaviour are unchanged.
+                const auto Found = Index.find(S);
+                if (Found == Index.end())
+                {
+                    Index.emplace(S, int32_t(Next.size()));
+                    Next.push_back({S, Cost, Back, On, Choice, 0, Optical});
+                }
+                else
+                {
+                    if (Report) ++Report->StateMerges;
+                    if (Cost < Next[Found->second].Cost) Next[Found->second] = {S, Cost, Back, On, Choice, 0, Optical};
+                }
+                return;
+            }
+            const auto& Parent=Layers[N][Back];
+            const FHistoryKey Key={Parent.History,On,Choice<0 ? 0 : E.Options[Choice].Ticks,Choice<0 ? -1 : E.Options[Choice].Ratio};
+            auto H=HistoryIds.emplace(Key,HistorySequence);
+            if(H.second) ++HistorySequence;
+            const uint64_t Id=H.first->second;
+            auto& At=NIndex[S];
+            for(int32_t J:At) if(Next[J].History==Id)
+            {
+                ++Report->HistoryMerges;
+                if(Cost<Next[J].Cost) Next[J]={S,Cost,Back,On,Choice,Id,Optical};
+                return;
+            }
+            if(!At.empty()) ++Report->StateMerges;
+            if(At.size()<HistoryLimit)
+            {
+                At.push_back(int32_t(Next.size()));
+                Next.push_back({S,Cost,Back,On,Choice,Id,Optical}); return;
+            }
+            const auto Worse=[&](int32_t A,int32_t B) {
+                return Next[A].Cost<Next[B].Cost || (Next[A].Cost==Next[B].Cost && Next[A].History<Next[B].History);
+            };
+            const int32_t Worst=*std::max_element(At.begin(),At.end(),Worse);
+            ++Report->HistoryPruned; Report->Truncated=true;
+            if(Cost<Next[Worst].Cost || (Cost==Next[Worst].Cost && Id<Next[Worst].History))
+                Next[Worst]={S,Cost,Back,On,Choice,Id,Optical};
 		};
 		const auto Seen = [&](int64_t T)
 		{
@@ -178,7 +260,8 @@ inline double Decode(std::vector<FEvent>& Events, int64_t Length, double Space, 
 			for (const auto& Move : Moves)
 			{
 				const int64_t U = Move.first;
-				double Base = Node.Cost + Move.second + C.Onset * Seen(U);
+				double OnsetCost = C.Onset * Seen(U);
+                double Base = Node.Cost + Move.second + OnsetCost;
 				if (U > S.Time && N)
 				{
 					const double Want = std::max(.02, Dx * Space * PerPixel / double(Quarter));
@@ -246,21 +329,53 @@ inline double Decode(std::vector<FEvent>& Events, int64_t Length, double Space, 
 						for (int32_t I = 0; I < S.Count; ++I) if (I != Entry.first) To.Voices[To.Count++] = S.Voices[I];
 						To.Voices[To.Count++] = {End, E.Staff, E.Stem, E.Slot, Option.Ratio, E.Group};
 						std::sort(To.Voices, To.Voices + To.Count);
-						Offer(To, Cost, B, U, O);
+						Offer(To, Cost, B, U, O, Node.Optical + OnsetCost + Option.Value + Option.Tuplet * (Bound && Last->Ratio==Option.Ratio ? C.Inside : 1.));
 					}
 				}
 			}
-			if (E.Skip >= 0.) Offer(S, Node.Cost + E.Skip, B, -1, -1);
+			if (E.Skip >= 0.) Offer(S, Node.Cost + E.Skip, B, -1, -1, Node.Optical + E.Skip);
 		}
-		std::sort(Next.begin(), Next.end(), [](const FNode& A, const FNode& D) { return A.Cost < D.Cost; });
-		if (Next.size() > Beam) Next.resize(Beam);
-		while (Next.size() > 8 && Next.back().Cost > Next.front().Cost + C.Prune) Next.pop_back();
+        if (WorkLimitHit) return 1e6;
+        if (Report) Report->PeakNodes=std::max(Report->PeakNodes,Next.size());
+        if (HistoryLimit==1)
+        {
+            std::sort(Next.begin(), Next.end(), [](const FNode& A, const FNode& D) { return A.Cost < D.Cost; });
+            if (Next.size() > Beam)
+            {
+                if (Report) { Report->StatePruned+=Next.size()-Beam; Report->Truncated=true; }
+                Next.resize(Beam);
+            }
+            while (Next.size() > 8 && Next.back().Cost > Next.front().Cost + C.Prune)
+            { if (Report) { ++Report->StatePruned; Report->Truncated=true; } Next.pop_back(); }
+        }
+        else
+        {
+            std::stable_sort(Next.begin(),Next.end(),[](const FNode& A,const FNode& B) {
+                return A.Cost<B.Cost || (A.Cost==B.Cost && A.History<B.History);
+            });
+            Index.clear();
+            std::vector<FNode> Keep; Keep.reserve(std::min(Next.size(),Beam*HistoryLimit));
+            for(const auto& Node:Next)
+            {
+                if(Index.find(Node.State)==Index.end())
+                {
+                    if(Index.size()>=Beam || (Index.size()>8 && Node.Cost>Next.front().Cost+C.Prune))
+                    { ++Report->StatePruned; Report->Truncated=true; continue; }
+                    Index.emplace(Node.State,0);
+                }
+                if(Node.Cost>Next.front().Cost+C.Prune && Keep.size()>8)
+                { ++Report->HistoryPruned; Report->Truncated=true; continue; }
+                Keep.push_back(Node);
+            }
+            Next.swap(Keep);
+        }
 		if (Next.empty()) return 1e6;
 	}
 
 	double Best = 1e18;
 	int32_t At = -1;
 	const std::vector<FNode>& End = Layers.back();
+    std::vector<std::pair<double,int32_t>> Terminal;
 	for (int32_t B = 0; B < int32_t(End.size()); ++B)
 	{
 		const FState& S = End[B].State;
@@ -277,7 +392,29 @@ inline double Decode(std::vector<FEvent>& Events, int64_t Length, double Space, 
 		}
 		if (S.Count && Reach < Length) Cost += C.Tail + C.Gap;
 		if (Cost < Best) { Best = Cost; At = B; }
+        if(Report) Terminal.push_back({Cost,B});
 	}
+    if(Report)
+    {
+        std::stable_sort(Terminal.begin(),Terminal.end(),[](const auto& A,const auto& B){return A.first<B.first;});
+        std::unordered_map<uint64_t,bool> Seen;
+        for(const auto& Item:Terminal)
+        {
+            int32_t J=Item.second;
+            const uint64_t Id=End[J].History;
+            if(HistoryLimit>1 && !Seen.emplace(Id,true).second) continue;
+            FInterpretation Path; Path.Cost=Item.first; Path.Optical=End[J].Optical;
+            Path.On.resize(Events.size()); Path.Choice.resize(Events.size());
+            for(size_t N=Events.size();N>0;--N)
+            {
+                const auto& Node=Layers[N][J];
+                Path.On[N-1]=Node.On;Path.Choice[N-1]=Node.Choice;J=Node.Back;
+            }
+            Report->Paths.push_back(std::move(Path));
+            if(Report->Paths.size()>=HistoryLimit) break;
+        }
+        if(Terminal.size()>Report->Paths.size()) Report->Truncated=true;
+    }
 	for (size_t N = Events.size(); N > 0; --N)
 	{
 		const FNode& Node = Layers[N][At];

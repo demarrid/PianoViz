@@ -51,6 +51,7 @@ const FKnob Knobs[KnobCount] =
 	{"ornament_speed", "Ornament speed", G::Articulation, 50, 200, 100, 1, "%", false, "Speed of trills, turns, mordents and grace notes."},
 	{"ornament_level", "Ornament emphasis", G::Articulation, -100, 150, 0, 1, "%", false, "Weight of ornaments against the notes they decorate."},
 	{"grace_time", "Grace notes", G::Articulation, 0, 100, 0, 1, "%", false, "At 0 they come before the beat, at 100 they start on it."},
+	{"appoggiatura", "Long appoggiaturas", G::Articulation, 0, 100, 100, 1, "%", false, "How much of its printed length a small note without a stroke takes from its main note, a step away. At 0 it is as short as any other grace note."},
 
 	{"pedal_depth", "Pedal depth", G::Pedal, 0, 100, 100, 1, "%", true, "How far the sustain pedal goes down."},
 	{"pedal_length", "Pedal length", G::Pedal, 0, 100, 92, 1, "%", false, "How much of each harmony is held by the pedal."},
@@ -68,6 +69,12 @@ const FKnob Knobs[KnobCount] =
 	{"freedom", "Freedom", G::Character, 0, 250, 60, 1, "%", true, "Unplanned drifting of tempo and level, different in every take."},
 	{"consistency", "Consistency", G::Character, 0, 100, 60, 1, "%", false, "Whether music that returns is played the same way again."},
 	{"variation", "Take variation", G::Character, 0, 100, 70, 1, "%", false, "How much one performance differs from the next."},
+
+	{"harmonic", "Harmonic phrasing", G::Character, 0, 200, 0, 1, "%", true, "How much the playing follows chords, keys and cadences. At 0 it does not, and the four controls below have no effect."},
+	{"cadence_emphasis", "Cadence emphasis", G::Character, 0, 200, 100, 1, "%", false, "Leaning into a cadence and letting go on its last chord. Written dynamics come first."},
+	{"tension", "Tension and release", G::Character, 0, 200, 100, 1, "%", false, "More weight where the harmony wants to go on, less where it rests."},
+	{"harmonic_voicing", "Harmonic voicing", G::Character, 0, 200, 100, 1, "%", false, "Brings out suspensions, the bass of a new chord and the notes that pull towards the next."},
+	{"harmonic_pedal", "Harmonic pedalling", G::Character, 0, 200, 100, 1, "%", false, "The pedal changes with the chords instead of with every change of notes."},
 
 	{"brightness", "Brightness", G::Instrument, -100, 100, 0, 1, "", true, "Tone of the instrument, from dark to brilliant.", 74},
 	{"hammer", "Hammer hardness", G::Instrument, -100, 100, 0, 1, "", false, "Left for soft felt, right for a hard attack.", 73},
@@ -128,6 +135,7 @@ const std::vector<FPreset>& Factory()
 		{"practice", "Practice", "Even time and level, dry sound, every note clear.", Make({{Strength, 15}, {Rubato, 0}, {Breath, 0}, {Cadence, 0}, {Momentum, 0}, {Micro, 0}, {Precision, 100}, {Hands, 0}, {MelodyLead, 0}, {ChordSpread, 0}, {Rolling, 0}, {Hold, 40}, {Range, 60}, {Touch, 0}, {Learned, 20}, {Freedom, 0}, {Consistency, 100}, {Variation, 0}, {PedalLength, 0}, {SoftPedal, 0}, {Legato, 85}, {Reverb, -100}, {Ambience, -60}, {Distance, -40}})},
 		{"highly_expressive", "Highly Expressive", "Every gesture, writ large.", Make({{Strength, 150}, {Rubato, 180}, {Elasticity, 190}, {Breath, 200}, {Cadence, 175}, {Micro, 160}, {Hands, 200}, {MelodyLead, 30}, {ChordSpread, 24}, {Rolling, 15}, {Range, 145}, {Contrast, 170}, {PhraseShape, 180}, {Crescendo, 160}, {Accents, 140}, {Melody, 155}, {Learned, 135}, {Freedom, 130}, {Consistency, 30}, {Variation, 100}})},
 		{"precise", "Mechanically Precise", "The printed rhythm to the millisecond, terraced levels.", Make({{Strength, 0}, {Rubato, 0}, {Breath, 0}, {Cadence, 0}, {Momentum, 0}, {Micro, 0}, {Precision, 100}, {Hands, 0}, {MelodyLead, 0}, {ChordSpread, 0}, {Rolling, 0}, {PhraseShape, 0}, {Repeats, 0}, {Touch, 0}, {Learned, 0}, {Structure, 0}, {Freedom, 0}, {Consistency, 100}, {Variation, 0}, {Blur, 0}, {HalfPedal, 0}, {SoftPedal, 0}, {PhraseGap, 0}})},
+		{"harmonic", "Shaped by Harmony", "Natural, and it hears where the chords are going.", Make({{HarmonicPhrasing, 100}})},
 	};
 	return List;
 }
