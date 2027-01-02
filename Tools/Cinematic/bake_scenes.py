@@ -1256,6 +1256,7 @@ def concert_hall():
     """Hall traced from the photo. The audience lies along +x. Balcony plan,
     lamp spacing, doors and stalls are unprojected through the solved camera."""
     global camera_at
+    auditorium_start=len(s.objects)
     dice=random.Random(41); rs=np.random.RandomState(5)
     camera_at=Vector((-2.101,-1.345,1.037)); YAW,FOCAL,HORIZON,FRAME=math.radians(52.8),578.1,228.6,1024
     RIGHT=Vector((cos(YAW),-sin(YAW),0)); AHEAD=Vector((sin(YAW),cos(YAW),0)); UP=Vector((0,0,1))
@@ -1264,12 +1265,12 @@ def concert_hall():
     def column_of(x,y): v=Vector((x,y,0))-Vector((camera_at.x,camera_at.y,0)); return 512+FOCAL*v.dot(RIGHT)/v.dot(AHEAD), v.dot(AHEAD)
     portrait(camera_at,camera_at+AHEAD,36*FOCAL/FRAME,9)
     camera.data.shift_y=-(288.5-HORIZON)/FRAME; camera.rotation_euler=Matrix((RIGHT,UP,-AHEAD)).transposed().to_euler(); camera.data.dof.focus_distance=2.5
-    s.view_settings.exposure=.35; s.view_settings.look='AgX - High Contrast'; s.world.color=(.035,.025,.016); glare.inputs['Strength'].default_value=.06
+    s.view_settings.exposure=.35; s.view_settings.look='AgX - High Contrast'; s.world.color=(.035,.025,.016); glare.inputs['Strength'].default_value=.095
     # ------------------------------------------------------------------ paints
-    shell=material('Hall cream',(.55,.40,.245),.62); pale=material('Box wall',(.29,.205,.128),.7); ochre=material('Gallery ochre',(.215,.135,.052),.7); tan_=material('Parterre tan',(.265,.165,.110),.75)
-    leafgold=material('Gold leaf',(.80,.50,.155),.36,.55); velvet_=material('Crimson velvet',(.105,.0055,.0075),.72,0,(60,60,60)); velvet_.node_tree.nodes['Principled BSDF'].inputs['Sheen Weight'].default_value=.22; velvet_.node_tree.nodes['Principled BSDF'].inputs['Sheen Tint'].default_value=(.9,.10,.08,1)
-    wine=material('Seat shell',(.075,.006,.006),.5); mahog=material('Door mahogany',(.23,.10,.032),.4,0,(3,3,40)); dusk=material('Passage',(.085,.066,.044),.75); netting=material('Lace curtain',(.25,.20,.135),.9); drape_=material('Gold drape',(.23,.16,.043),.75,0,(40,40,2)); plaque=material('Bronze plaque',(.07,.045,.025),.5)
-    lampglass=material('Opal lamp',(1,.77,.42),.4,glow=22); red_exit=material('Exit',(1,.03,.02),.5,glow=4)
+    shell=material('Hall cream',(.55,.40,.245),.62); pale=material('Box wall',(.29,.205,.128),.7); ochre=material('Gallery ochre',(.215,.135,.052),.7); tan_=material('Parterre tan',(.17,.096,.065),.75)
+    leafgold=material('Gold leaf',(.80,.50,.155),.36,.55); velvet_=material('Crimson velvet',(.070,.0038,.006),.72,0,(60,60,60)); velvet_.node_tree.nodes['Principled BSDF'].inputs['Sheen Weight'].default_value=.22; velvet_.node_tree.nodes['Principled BSDF'].inputs['Sheen Tint'].default_value=(.9,.10,.08,1)
+    wine=material('Seat shell',(.075,.006,.006),.5); mahog=material('Door mahogany',(.23,.10,.032),.4,0,(3,3,40)); dusk=material('Passage',(.085,.066,.044),.75); netting=material('Lace curtain',(.25,.20,.135),.9); drape_=material('Gold drape',(.17,.11,.033),.75,0,(40,40,2)); plaque=material('Bronze plaque',(.07,.045,.025),.5)
+    lampglass=material('Opal lamp',(1,.77,.42),.4,glow=5.5); red_exit=material('Exit',(1,.03,.02),.5,glow=4)
     # ---------------------------------------------------------- horseshoe plan
     seen=[(1.2,18.9),(2.2,17.85),(3.4,16.3),(4.52,15.49),(5.42,15.19),(6.85,14.65),(8.44,14.04),(9.83,13.55),(13.19,12.95),(15.39,12.35),(17.75,11.2),(19.66,9.56),(20.93,7.49),(21.92,5.39),(22.5,3.29),(22.85,1.32),(23.0,-.3),(23.05,-1.5)]
     K=np.array(seen+[(x,-3-y) for x,y in seen[-2::-1]]); q=np.r_[0,np.cumsum(np.hypot(*np.diff(K,axis=0).T))]; LEN=q[-1]; NS=520; S=np.linspace(0,LEN,NS); CURVE=np.stack([np.interp(S,q,K[:,k]) for k in (0,1)],1)
@@ -1302,8 +1303,8 @@ def concert_hall():
             st=[(cx+R0*(1-.80*t)*cos(a0+way*2*pi*turns*t),cy+R0*(1-.80*t)*sin(a0+way*2*pi*turns*t)) for t in np.linspace(0,1,90)]
             c.line(st,g(200),.021,.010)
             for k in range(3,74,6):
-                x,y=st[k]; q=math.atan2(st[k+1][1]-st[k][1],st[k+1][0]-st[k][0]); L=.062*(1-.0085*k)
-                c.leaf((x,y),q-way*r.uniform(.55,.95),L*r.uniform(.85,1.2),L*.30,way*1.3,3,g(r.randint(175,225)),g(252),g(85),.0015)
+                x,y=st[k]; q=math.atan2(st[k+1][1]-st[k][1],st[k+1][0]-st[k][0]); L=.099*(1-.0085*k)
+                c.leaf((x,y),q-way*r.uniform(.55,.95),L*r.uniform(.85,1.2),L*.48,way*1.3,3,g(r.randint(175,225)),g(252),g(85),.0015)
                 if k<40: c.leaf((x,y),q+way*r.uniform(.5,.9),L*.62,L*.20,-way*1.2,3,g(r.randint(150,200)),g(235),g(75),.0012)
             c.flower(st[-1],.036,g(220),g(255),g(80),3,7)
         for sx in (-1,1):
@@ -1314,11 +1315,11 @@ def concert_hall():
                 x,y=hx+sx*r.uniform(.12,.73),hy+r.choice((-1,1))*r.uniform(.165,.215); c.leaf((x,y),r.uniform(0,2*pi),r.uniform(.035,.06),.013,r.uniform(-1.4,1.4),3,g(r.randint(130,190)),g(220),g(70),.001)
         c.disc((hx,hy),.125,g(105)); c.disc((hx,hy),.115,g(225)); c.disc((hx,hy),.090,g(100)); c.flower((hx,hy),.080,g(200),g(255),g(90),4,10)
         from PIL import ImageFilter
-        H=np.asarray(c.im.convert('L').filter(ImageFilter.GaussianBlur(.0022*c.k)).resize((nx,ny),Image.LANCZOS),float)/255
-        P=np.zeros((ny,nx,3)); P[...,0]=np.linspace(-.5,.5,nx)[None]; P[...,2]=np.linspace(.5,-.5,ny)[:,None]; P[...,1]=-.034*H
+        H=np.asarray(c.im.convert('L').filter(ImageFilter.GaussianBlur(.0031*c.k)).resize((nx,ny),Image.LANCZOS),float)/255
+        P=np.zeros((ny,nx,3)); P[...,0]=np.linspace(-.5,.5,nx)[None]; P[...,2]=np.linspace(.5,-.5,ny)[:,None]; P[...,1]=-.082*H
         o=grid(carved,P,np.zeros((ny,nx,2)),False,False,True); at=o.data.attributes.new('height','FLOAT','POINT'); at.data.foreach_set('value',H.ravel()); return keep_data(o)
     carved=bpy.data.materials.new('Carved gilding'); carved.use_nodes=True; nt=carved.node_tree; b_=nt.nodes['Principled BSDF']; b_.inputs['Metallic'].default_value=.35; b_.inputs['Roughness'].default_value=.42
-    at_=nt.nodes.new('ShaderNodeAttribute'); at_.attribute_name='height'; rp=nt.nodes.new('ShaderNodeValToRGB'); e=rp.color_ramp.elements; e[0].color=(.27,.135,.028,1); e[0].position=.30; e[1].color=(.86,.60,.245,1); e[1].position=.80; nt.links.new(at_.outputs['Fac'],rp.inputs[0]); nt.links.new(rp.outputs[0],b_.inputs['Base Color'])
+    at_=nt.nodes.new('ShaderNodeAttribute'); at_.attribute_name='height'; rp=nt.nodes.new('ShaderNodeValToRGB'); e=rp.color_ramp.elements; e[0].color=(.34,.182,.112,1); e[0].position=.30; e[1].color=(.87,.61,.32,1); e[1].position=.80; nt.links.new(at_.outputs['Fac'],rp.inputs[0]); nt.links.new(rp.outputs[0],b_.inputs['Base Color'])
     carvings=[relief(k) for k in (11,12,13)]
     unit=keep_data(box(shell,0,0,0,1,1,1)); unit_gold=keep_data(box(leafgold,0,0,0,1,1,1)); stile_=keep_data(box(shell,0,0,0,1,.05,1,.012)); plaque_=keep_data(box(plaque,0,0,0,.15,.05,.34,.01)); drop=keep_data(ball(leafgold,0,0,0,.055,(1,1,1)))
     glassdata=keep_data(prism(lampglass,(0,0,0),[(-.16,.10),(-.185,-.02),(-.15,-.085),(.15,-.085),(.185,-.02),(.16,.10)],.17,.022)); glassdata.transform(Matrix.Rotation(pi/2,4,'X')); collar=keep_data(box(shell,0,0,.015,.055,.21,.19,.014)); topper=keep_data(box(shell,0,.02,.125,.44,.24,.035,.01))
@@ -1326,7 +1327,7 @@ def concert_hall():
         M=facing(i,off,z+.02,w,w)
         put(glassdata,M).visible_shadow=False; put(topper,M).visible_shadow=False
         for u in (-.205,.205): put(collar,M@Matrix.Translation((u,0,0))).visible_shadow=False
-        o=light(tuple(place(i,off-.02,z-.17)),power*.50,(1,.71,.43),.10); o.visible_glossy=False; return o
+        o=light(tuple(place(i,off-.02,z-.17)),power*.39,(1,.79,.53),.145); o.visible_glossy=False; return o
     # ------------------------------------------------------------------ tier 1
     R1,R2,R3=5.04,7.90,10.14
     run(shell,[(.34,-.02),(-.03,-.02),(-.055,-.045),(-.055,-.085),(-.02,-.115),(0,-.145),(0,-.80),(-.03,-.83),(-.065,-.865),(-.07,-.915),(-.045,-.945),(.03,-.985),(.055,-1.05),(.03,-1.115),(-.03,-1.145),(-.06,-1.175),(-.06,-1.215),(-.01,-1.245),(.03,-1.27),(.03,-1.53),(-.005,-1.555),(-.045,-1.585),(-.05,-1.635),(-.01,-1.665),(.12,-1.70),(.3,-1.74),(2.7,-1.74),(2.7,-1.60),(.34,-1.60)],R1)
@@ -1409,17 +1410,17 @@ def concert_hall():
     ROW0,PITCH=5.62,.822; wx=.7966+.6046*(860-512)/FOCAL; rowx=[ROW0+PITCH*i for i in range(26)]; rowz=[camera_at.z-(t-HORIZON)*((x-camera_at.x)/wx)/FOCAL for t,x in zip(tops,rowx)]
     slope=lambda x: float(np.interp(x,rowx,rowz))
     backs=[]
-    cap=material('Seat cap',(.20,.075,.028),.5)
+    cap=material('Seat cap',(.051,.013,.013),.57)
     def seat_mesh():
         start=len(s.objects)
         P=np.zeros((13,17,3)); u=np.linspace(-1,1,17); v=np.linspace(0,1,13)
         for a_ in range(13):
             for b in range(17):
-                r_=(1-abs(u[b])**7)*(1-(2*abs(v[a_]-.5))**7); P[a_,b]=(-.030-.040*r_**.5,.226*u[b]*(1-.09*v[a_]**9),-.43+.43*v[a_]-.012*u[b]**2)
+                r_=(1-abs(u[b])**7)*(1-(2*abs(v[a_]-.5))**7); P[a_,b]=(-.027-.037*u[b]**2-.044*r_**.5,.226*u[b]*(1-.09*v[a_]**9),-.43+.43*v[a_]-.012*u[b]**2)
         grid(velvet_,P,np.zeros((13,17,2)),True,False,True); Q=P.copy(); Q[...,0]-=.055; Q[...,1]*=.94; Q[...,2]=-.80+.40*v[:,None]; Q[...,2]-=.02*(1-u**2); grid(velvet_,Q,np.zeros((13,17,2)),True,False,True)
         box(wine,.005,0,-.222,.03,.462,.456,.012); box(cap,-.022,0,.003,.040,.430,.012,.005); box(wine,-.05,0,-.60,.05,.48,.42,.015)
         for sy in (-1,1): box(mahog,-.17,sy*.268,-.30,.34,.050,.040,.012); box(wine,-.12,sy*.268,-.57,.20,.028,.5,.008)
-        box(material('Seat plate',(.62,.50,.36),.4),-.073,0,-.038,.004,.046,.017)
+        box(material('Seat plate',(.105,.057,.047),.48),-.073,0,-.038,.004,.046,.017)
         bpy.context.view_layer.update(); parts=list(s.objects)[start:]; bm=__import__('bmesh').new(); mats=[]; 
         deps=bpy.context.evaluated_depsgraph_get()
         for o in parts:
@@ -1431,7 +1432,7 @@ def concert_hall():
         for m in mats: me.materials.append(m)
         for o in parts: bpy.data.objects.remove(o)
         return me
-    seat=seat_mesh(); floor_=material('Stalls carpet',(.13,.008,.008),.9); aisle=lambda x: 3.62+.036*(x-10.5); endpanel=material('Row end panel',(.74,.56,.36),.5)
+    seat=seat_mesh(); floor_=material('Stalls carpet',(.13,.008,.008),.9); aisle=lambda x: 3.62+.036*(x-10.5); endpanel=material('Row end panel',(.32,.215,.154),.5)
     for j,(x0,z) in enumerate(zip(rowx,rowz)):
         for k in range(-36,32):
             mid=aisle(x0); y=-1.5+k*.568+.568*((j*(.31 if abs(-1.5+k*.568+1.5)>mid+1.5 else .47))%1)
@@ -1444,6 +1445,9 @@ def concert_hall():
         z0=z-.97; hi=rowz[min(25,j+1)]-.97
         box(floor_,x0+PITCH/2-.05,-1.5,z0-.5,PITCH+.002,40,1.0)
         for sg in (1,-1): box(endpanel,x0-.12,-1.5+sg*(aisle(x0)+1.5+.60),z-.19,.28,.040,.38,.010)
+    auditorium=bpy.data.collections.new('Visible hall grazing fill')
+    for ob in list(s.objects)[auditorium_start:]:
+        if ob.type=='MESH': auditorium.objects.link(ob)
     # -------------------------------------------------------------------- stage
     tones=[(.665,.420,.165),(.715,.462,.185),(.755,.502,.212),(.690,.432,.168),(.615,.372,.138),(.780,.535,.238)]
     maple=[]
@@ -1452,7 +1456,7 @@ def concert_hall():
     dim=material('Upstage boards',(.30,.225,.155),.5); EDGE=5.05; far=lambda y: EDGE if y<9.9 else EDGE-(y-9.9)*1.02
     y=-9.; W_=.0622; TURN=math.radians(-2.1); start=len(s.objects)
     while y<14.3:
-        x=-7.2-dice.uniform(0,2); hi=(far(y)+math.sin(TURN)*y)/cos(TURN); seam=dice.choice((.0006,.0009,.0014,.0024,.0042)); lift_=dice.uniform(-.0004,.0004)
+        W_=dice.choice((.057,.0622,.067)); x=-7.2-dice.uniform(0,2); hi=(far(y)+math.sin(TURN)*y)/cos(TURN); seam=dice.choice((.0007,.0010,.0013,.0017,.0025)); lift_=dice.uniform(-.0004,.0004)
         while x<hi:
             L=dice.choice((.7,1.1,1.5,2.1,2.7))*dice.uniform(.85,1.15); b=min(hi,x+L)
             if x<-1.85<b: b=-1.85
@@ -1466,20 +1470,68 @@ def concert_hall():
     # Proscenium pier at the left edge of the frame
     base=deep(-23,285,10.45); turn_=Matrix.Translation((base.x,base.y,0))@Matrix.Rotation(-.20,4,'Z')
     def pier(m,x,y_,z,w,d,h,b=.01): put(keep_data(box(m,0,0,0,w,d,h,b)),turn_@Matrix.Translation((x,y_,z)))
-    ivory_=material('Pier ivory',(.62,.475,.37),.6); pier(ivory_,0,0,.36,1.86,.9,.98); pier(ivory_,0,-.03,.83,1.92,.96,.07); pier(leafgold,0,0,.99,1.62,.8,.22); pier(leafgold,0,0,1.33,1.40,.74,.42); pier(ivory_,0,0,1.60,1.50,.8,.07); pier(ivory_,0,0,5.6,1.22,.6,8)
+    ivory_=material('Pier ivory',(.54,.385,.264),.65); pier(ivory_,0,0,.36,1.86,.9,.98); pier(ivory_,0,-.03,.83,1.92,.96,.07); pier(leafgold,0,0,.99,1.62,.8,.22); pier(leafgold,0,0,1.33,1.40,.74,.42); pier(ivory_,0,0,1.60,1.50,.8,.07); pier(ivory_,0,0,5.6,1.22,.6,8)
     for k in range(9): pier(leafgold if k%2 else ivory_,-.56+.14*k,-.32,5.6,.055 if k%2 else .085,.05,8)
     for k in range(18): pier(shell,-.70+.0825*k,-.40,1.33,.045,.06,.36)
+    # Filleted step, two bead rolls and a sculpted base shoulder.
+    for z,w,d,hh in ((.076,1.94,.960,.068),(.139,1.88,.94,.043),(.202,1.83,.91,.032),(.775,1.88,.94,.038),(.849,1.78,.90,.062),(.912,1.70,.86,.041)):
+        pier(ivory_,0,-.036,z,w,d,hh,.024)
+    for z,w,d,hh in ((.955,1.63,.825,.039),(1.065,1.50,.77,.043),(1.142,1.46,.75,.025)):
+        pier(leafgold,0,-.034,z,w,d,hh,.016)
     # -------------------------------------------- stage shell, seen in the lacquer
     shellwall=material('Stage shell',(.50,.37,.24),.7); box(shellwall,-7.4,2,4.5,.2,30,9); box(material('Shell dado',(.66,.52,.41),.6),-7.27,2,.62,.08,30,1.24); box(shellwall,-1,2,9.2,13,30,.2)
     for k in range(9): box(shell,-7.25,-9+k*2.6,4.2,.16,.34,8.4,.02)
     for z in (.25,1.2,1.32,5.2): box(shell,-7.25,2,z,.14,30,.08,.01)
     box(shellwall,-1,-10.5,4.5,14,.2,9)
+    # Recessed ivory portals and a stepped chair rail opposite the stage.
+    shell_start=len(s.objects)
+    reveal=material('Portal recess',(.145,.105,.082),.55)
+    plaster=material('Limestone',(.34,.287,.237),.7)
+    casing=material('Pearl casing',(.46,.405,.35),.60)
+    box(plaster,-7.05,2,3,.11,30,6)
+    doorwood=material('Shelled oak',(.255,.20,.147),.61)
+    lintel=material('Shell moulding',(.46,.401,.334),.58)
+    box(plaster,-6.96,-5.3,1.9,.08,3.3,3.8,.018)
+    box(lintel,-6.84,11.0,1.38,.11,1.15,2.50,.04)
+    box(doorwood,-6.77,11.0,.9,.025,.83,1.56,.04)
+    for cy,w,h_,type_ in ((-8.1,2.3,3.8,1),(-3.25,1.28,2.85,0),(2.1,2.52,3.24,2),(8.35,1.72,3.62,1),(14.7,2.0,3.45,0)):
+        box(reveal,-6.953,cy,h_/2,.12,w,h_,.025)
+        if type_==0:
+            box(doorwood,-6.86,cy,h_*.49,.045,w-.18,h_-.20,.018)
+            for zz,hh in ((h_*.24,.92),(h_*.70,1.16)):
+                box(plaster,-6.827,cy,zz,.035,w-.44,hh,.030)
+                box(doorwood,-6.806,cy,zz,.022,w-.59,hh-.14,.022)
+        elif type_==1:
+            box(casing,-6.875,cy,h_*.46,.045,w-.22,h_*.89,.023)
+            box(plaster,-6.82,cy+.15,h_*.36,.08,w-.43,h_*.64,.02)
+        else:
+            box(doorwood,-6.87,cy,h_*.49,.04,w-.19,h_-.30,.023)
+            for dy in (-w*.31,w*.18): box(lintel,-6.823,cy+dy,h_*.66,.036,w*.34,h_*.40,.03)
+            box(plaster,-6.818,cy,h_*.16,.04,w-.22,.33,.024)
+        for side in (-1,1):
+            box(lintel,-6.79,cy+side*(w/2+.033),h_*.5,.14,.103,h_+.16,.020)
+            box(plaster,-6.77,cy+side*(w/2+.10),h_*.5,.09,.085,h_+.21,.010)
+        box(lintel,-6.77,cy,h_+.07,.15,w+.30,.13,.022)
+        box(plaster,-6.78,cy,h_+.17,.16,w+.42,.078,.014)
+    for z,d,h_ in ((.14,.15,.065),(.27,.12,.036),(.85,.10,.064),(.92,.14,.021),(1.013,.08,.032),(3.98,.10,.085)):
+        box(lintel,-6.96,2,z,d,30,h_,.009)
+    panels=bpy.data.collections.new('Shell receivers')
+    for part in list(s.objects)[shell_start:]: panels.objects.link(part); part.visible_diffuse=False; part.visible_shadow=False
     # -------------------------------------------------------------------- light
     def area(p,power,col,size,t,sy=None,gloss=True): o=light(p,power,col,size,t,sy); o.visible_glossy=gloss; o.visible_camera=False; return o
-    area((-3.55,1.35,7.4),2150,(1,.83,.60),.95,(-.1,.9,0),None,False)
-    area((1.2,-3.4,7.6),200,(1,.85,.64),1.2,(.6,-1.0,0),None,False)
+    area((-3.55,1.35,7.4),1535,(1,.84,.66),.31,(-.1,.9,0),None,False)
+    area((-3.4,1.15,7.5),445,(.97,.95,1),3.8,(-.1,.9,0),None,False)
+    area((1.2,-3.4,7.6),135,(.94,.96,1),1.2,(.6,-1.0,0),None,False)
     wash=area((-4.4,2,1.7),1150,(1,.88,.74),1,(-7.4,2,.75),10,False); wash.data.spread=math.radians(75); area((3.2,11.2,6.2),38,(1,.78,.55),1.5,(3.5,16.5,5.6),None,False); area((6,-1.5,12.2),120,(1,.74,.44),4,(21,-1.5,9.6),14,False)
     area((12,-1.5,13),330,(1,.72,.42),14,(13,-1.5,0),16,False); area((4.5,-1.5,9.6),95,(1,.72,.42),5,(20,-1.5,5.2),16,False); area((8,3,9),110,(1,.72,.42),4,(6,16,4.6),8,False)
+    bounce=area((-4,7,2),2100,(1,.91,.82),3,(-7,5.8,1),12,False)
+    bounce.light_linking.receiver_collection=panels
+    portal=area((-4,12,1.7),780,(1,.94,.86),2.4,(-7,13.6,1.05),3.8,False)
+    portal.light_linking.receiver_collection=panels; portal.data.spread=math.radians(78)
+    hallfill=area((7,-1.8,8.4),190,(1,.84,.66),6,(20,-1.8,5.5),13,False)
+    hallfill.light_linking.receiver_collection=auditorium
+    leftfill=area((2,8,4.0),95,(1,.86,.72),2.8,(4.2,15.0,2.45),4,False)
+    leftfill.light_linking.receiver_collection=auditorium
     return maple
 
 
@@ -1858,9 +1910,31 @@ def salon():
 
 if stage:
     concert_hall()
+    stage_start=len(s.objects)
     shine,trimgold=concert_grand(2.59,.655,.515,1.56,math.radians(43.8),'fan',True,.655,.60)
-    hide=material('Artist leather',(.010,.0165,.023),.33,0,(130,130,130)); hide.node_tree.nodes['Principled BSDF'].inputs['Specular Tint'].default_value=(.66,.88,1,1); hide.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value=.65
-    tufted_bench(-.257,.187,-.838,-.518,.507,shine,trimgold,hide,(3,2),.088,.0585,yaw=math.radians(-4.5),overhang=.055)
+    # Legs have slightly rougher neutral ebony than the broad mirror-finished case.
+    legpolish=lacquer_black('Stage leg lacquer',.105,.38,(.0038,.0040,.0046))
+    legpolish.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value=.30
+    legpolish.node_tree.nodes['Principled BSDF'].inputs['Coat Weight'].default_value=.06
+    bpy.context.view_layer.update()
+    for ob in list(s.objects)[stage_start:]:
+        if ob.type=='MESH' and ob.active_material==shine:
+            zs=[(ob.matrix_world@v.co).z for v in ob.data.vertices]
+            if min(zs)<.20 and max(zs)>.59 and max(zs)<.73: ob.data.materials[0]=legpolish
+    plate_=material('Brushed lyre face',(.38,.26,.11),.39,.8,(115,65,10))
+    for z in (.066,.114): box(plate_,0,.0957,z,.237,.003,.010,.0012)
+    for x,w in ((-.108,.023),(-.033,.026),(.033,.026),(.108,.023)): box(plate_,x,.0957,.090,w,.003,.038,.0012)
+    hide=material('Artist leather',(.020,.029,.038),.36,0,(130,130,130)); hide.node_tree.nodes['Principled BSDF'].inputs['Specular Tint'].default_value=(.66,.88,1,1); hide.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value=.34
+    bench_finish=material("Ebonised bench",(.0075,.0078,.0084),.43)
+    bench_finish.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value=.16
+    bench_start=len(s.objects)
+    tufted_bench(-.257,.187,-.838,-.518,.507,bench_finish,trimgold,hide,(3,2),.088,.0585,yaw=math.radians(-4.5),overhang=.055)
+    lowerhide=material('Dark bench leather side',(.0063,.0084,.0094),.54,0,(150,150,150)); lowerhide.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value=.13
+    bpy.context.view_layer.update()
+    for ob in list(s.objects)[bench_start:]:
+        if ob.type=='MESH' and ob.active_material==hide:
+            zs=[(ob.matrix_world@v.co).z for v in ob.data.vertices]
+            if max(zs)<.424: ob.data.materials[0]=lowerhide
 elif home:
     salon()
     shine,trimgold=concert_grand(1.70,.53,.334,1.57,math.radians(35),'horn',False,.49,.384)
@@ -2530,13 +2604,14 @@ else:
         s.world.color=(.62,.62,.62)
         violin_from=len(s.objects)
         set_down=Matrix.Translation((.145,-.07,-.036)) @ Matrix.Translation((.268,.14,1.281)) @ Matrix.Rotation(.072,4,'Y') @ Matrix.Translation((-.268,-.14,-1.281))
-        varnish=material('Maple varnish',(.27,.036,.004),.24,0,(1,17,2),coat=.55)
+        varnish=material('Maple varnish',(.145,.014,.002),.42,0,(1,17,2),coat=.09)
         # Violin ribs, plates, neck and fittings share the slope of the support.
         violin_start=len(s.objects)
         outline=[(.066,0),(.072,.036),(.086,.057),(.113,.078),(.146,.083),(.177,.075),
                  (.193,.08),(.196,.067),(.21,.055),(.233,.051),(.25,.057),(.263,.08),
                  (.267,.088),(.277,.085),(.309,.102),(.343,.104),(.38,.092),(.408,.063),(.422,.026),(.424,0)]
         body=[(x,-y) for x,y in outline]+outline[-2:0:-1]
+        varnish.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value=.12
         prism(varnish,(0,.14,1.302),body,.034,.002)
         for z in (1.283,1.321):
             prism(varnish,(0,.14,z),body,.005,.0015)
@@ -2815,11 +2890,26 @@ else:
         WALL,CEIL=.5,2.449
         IN0,IN1,HEAD=-2.69,-1.17,2.035        # doorway, inside faces
         HX=-3.275                              # plane of the entrance wall
-        paint=material('Blue grey paint',(.55,.60,.595),.74,0,(150,150,150))
+        paint=material('Blue grey paint',(.46,.52,.535),.82,0,(240,240,240))
+        nt=paint.node_tree
+        cloud=nt.nodes.new('ShaderNodeTexNoise')
+        cloud.inputs['Scale'].default_value=6.8
+        cloud.inputs['Detail'].default_value=6
+        nt.links.new(nt.nodes.new('ShaderNodeTexCoord').outputs['Object'],cloud.inputs[0])
+        tones=nt.nodes.new('ShaderNodeValToRGB')
+        for e,x,col in zip(tones.color_ramp.elements,(.28,.72),((.33,.370,.383,1),(.373,.411,.426,1))):
+            e.position=x; e.color=col
+        nt.links.new(cloud.outputs[0],tones.inputs[0])
+        micro=nt.nodes.new('ShaderNodeTexNoise'); micro.inputs['Scale'].default_value=230; micro.inputs['Detail'].default_value=3.5; micro.inputs['Roughness'].default_value=.75
+        nt.links.new(nt.nodes.new('ShaderNodeTexCoord').outputs['Object'],micro.inputs[0])
+        pigment=nt.nodes.new('ShaderNodeValToRGB'); pigment.color_ramp.elements[0].color=(.72,.75,.77,1); pigment.color_ramp.elements[1].color=(1.14,1.12,1.10,1)
+        nt.links.new(micro.outputs[0],pigment.inputs[0]); mix=nt.nodes.new('ShaderNodeMixRGB'); mix.blend_type='MULTIPLY'; mix.inputs[0].default_value=.24
+        nt.links.new(tones.outputs[0],mix.inputs[1]); nt.links.new(pigment.outputs[0],mix.inputs[2]); nt.links.new(mix.outputs[0],nt.nodes['Principled BSDF'].inputs['Base Color'])
+        nt.nodes['Bump'].inputs['Strength'].default_value=.26; nt.nodes['Bump'].inputs['Distance'].default_value=.00027
         trim=material('Satin trim',(.86,.835,.80),.36)
         white=material('Ceiling white',(.84,.79,.75),.86)
         straw=material('Hall yellow',(.78,.57,.215),.8,0,(150,150,150))
-        enamel=material('Door enamel',(.86,.82,.76),.4)
+        enamel=material('Door enamel',(.68,.69,.68),.4)
         # ------------------------------------------------------------------ shell
         def flat(m,x0,x1,y0,y1,z0,z1): return box(m,(x0+x1)/2,(y0+y1)/2,(z0+z1)/2,x1-x0,y1-y0,z1-z0)
         flat(paint,IN1,4.6,WALL,WALL+.12,0,CEIL); flat(paint,HX-.15,IN0,WALL,WALL+.12,0,CEIL); flat(paint,IN0,IN1,WALL,WALL+.12,HEAD,CEIL)
@@ -2831,13 +2921,15 @@ else:
         def skirting(x0,x1): side_profile(trim,(x0+x1)/2,[(WALL+y,z) for y,z in base],x1-x0,.001)
         skirting(IN1+.075,4.6); skirting(HX,IN0-.075)
         # Return register set into the skirting
-        dark_=material('Vent recess',(.11,.105,.10),.7)
+        vent_start=len(s.objects)
+        dark_=material('Vent recess',(.18,.166,.151),.72)
         for x0,x1 in ((.98,1.33),(1.395,1.745)):
             flat(dark_,x0,x1,WALL-.0185,WALL-.0165,.045,.168)
             for k in range(15):
                 b=box(trim,(x0+x1)/2,WALL-.021,.049+k*.0083,x1-x0,.0085,.0016); b.rotation_euler.x=.35
             for x in (x0-.004,x1+.004): flat(trim,x-.006,x+.006,WALL-.026,WALL-.014,.036,.176)
             for z in (.04,.172): flat(trim,x0-.01,x1+.01,WALL-.026,WALL-.014,z-.006,z+.006)
+        vent_parts=since(vent_start)
         # Cased opening
         for side,x in ((-1,IN0),(1,IN1)):
             a,b=sorted((x,x+side*.075))
@@ -2988,9 +3080,9 @@ else:
             for i in range(rows):
                 y=.003+.42*i/rows; x=.002; ink=r.choice(((52,48,42),(64,58,48),(78,70,56)))
                 while x<.418:
-                    w=r.choice((.0024,.0034,.0046)); 
+                    w=r.choice((.0010,.0013,.0016)); 
                     if r.random()<.93: c.d.rectangle([x*c.k,(y+.0008*r.random())*c.k,(x+w)*c.k,(y+.0048)*c.k],fill=c.rgb([v+r.uniform(-10,24) for v in ink]))
-                    x+=w+r.choice((.0012,.0016,.003))
+                    x+=.0044
             for a,b,c0,d,col in ((.128,.196,0,.078,(24,88,86)),(.404,.42,.30,.36,(30,46,54)),(.396,.42,.36,.42,(196,180,160)),(.30,.31,.395,.41,(30,46,54))):
                 c.d.rectangle([a*c.k,c0*c.k,b*c.k,d*c.k],fill=c.rgb(col))
             for k in range(9):
@@ -3001,17 +3093,21 @@ else:
         grid(piece,[[(cx0,WALL-.0456,cz1),(cx1,WALL-.0456,cz1)],[(cx0,WALL-.0456,cz0),(cx1,WALL-.0456,cz0)]],[[(0,.42),(.42,.42)],[(0,0),(.42,0)]],True,smooth=False)
         # ------------------------------------------------------------- floor lamp
         nickel=material('Brushed nickel',(.60,.55,.48),.27,.95,(90,90,3)); L=Vector((1.323,.224,0))
-        top_=material('Spun nickel',(.60,.56,.50),.3,.95); top_.node_tree.nodes['Principled BSDF'].inputs['Anisotropic'].default_value=.8
-        lathe(top_,L,[(0,.150),(.002,.155),(.026,.155),(.031,.153),(.033,.148),(.0335,.02),(.0335,.001)],96)
+        top_=material('Spun nickel',(.72,.625,.49),.235,.95,(92,92,2)); top_.node_tree.nodes['Principled BSDF'].inputs['Anisotropic'].default_value=.8
+        lathe(top_,L,[(0,.150),(.0013,.153),(.003,.154),(.020,.154),(.023,.155),(.027,.1545),(.029,.151),(.031,.146),(.0315,.02),(.0315,.001)],128)
         lathe(nickel,L+Vector((0,0,.033)),[(0,.016),(.003,.0165),(.006,.012),(.007,.007)],40)
+        stem_start=len(s.objects)
         rod(nickel,L+Vector((0,0,.03)),L+Vector((0,0,.13)),.0075); rod(nickel,L+Vector((0,0,1.2)),L+Vector((0,0,1.5)),.0072)
         wrap=cabinet('Oxblood wood',(.115,.018,.012),'Z',.36)
         for a,b in ((.122,.4805),(.4835,.8505),(.8535,1.216)): lathe(wrap,L+Vector((0,0,a)),[(0,.0135),(.0008,.0142),(b-a-.0008,.0142),(b-a,.0135)],40)
         for z in (.482,.852): lathe(nickel,L+Vector((0,0,z-.0015)),[(0,.0137),(.003,.0137)],40)
+        for piece in since(stem_start):
+            piece.matrix_basis=Matrix.Translation(L) @ Matrix.Rotation(-.022,4,'Y') @ Matrix.Translation(-L) @ piece.matrix_basis
+        L.x-=.030
         linen_shade=bpy.data.materials.new('Drum linen'); linen_shade.use_nodes=True; nt=linen_shade.node_tree; bs=nt.nodes['Principled BSDF'].inputs
         bs['Base Color'].default_value=(.74,.61,.49,1); bs['Roughness'].default_value=.9; bs['Transmission Weight'].default_value=0
         tl=nt.nodes.new('ShaderNodeBsdfTranslucent'); tl.inputs[0].default_value=(.82,.66,.49,1); mx=nt.nodes.new('ShaderNodeMixShader'); mx.inputs[0].default_value=.38
-        slub=nt.nodes.new('ShaderNodeTexNoise'); slub.inputs['Scale'].default_value=1; slub.inputs['Detail'].default_value=4; mp=nt.nodes.new('ShaderNodeVectorMath'); mp.operation='MULTIPLY'; mp.inputs[1].default_value=(260,260,22); tc=nt.nodes.new('ShaderNodeTexCoord')
+        slub=nt.nodes.new('ShaderNodeTexNoise'); slub.inputs['Scale'].default_value=1; slub.inputs['Detail'].default_value=4; mp=nt.nodes.new('ShaderNodeVectorMath'); mp.operation='MULTIPLY'; mp.inputs[1].default_value=(24,24,440); tc=nt.nodes.new('ShaderNodeTexCoord')
         nt.links.new(tc.outputs['Object'],mp.inputs[0]); nt.links.new(mp.outputs[0],slub.inputs[0]); ramp=nt.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.elements[0].color=(.66,.535,.42,1); ramp.color_ramp.elements[1].color=(.80,.685,.555,1); ramp.color_ramp.elements[0].position=.3; ramp.color_ramp.elements[1].position=.7
         nt.links.new(slub.outputs[0],ramp.inputs[0]); nt.links.new(ramp.outputs[0],bs['Base Color']); nt.links.new(nt.nodes['Principled BSDF'].outputs[0],mx.inputs[1]); nt.links.new(tl.outputs[0],mx.inputs[2]); nt.links.new(mx.outputs[0],nt.nodes['Material Output'].inputs[0])
         lathe(linen_shade,L+Vector((0,0,1.372)),[(0,.2555),(.268,.2515)],128,False)
@@ -3019,9 +3115,9 @@ else:
         for k in range(3):
             a=.5+2*pi*k/3; rod(nickel,(L.x,L.y,1.402),(L.x+.253*cos(a),L.y+.253*sin(a),1.38),.0016)
         lathe(blackwood,L+Vector((0,0,1.36)),[(0,.012),(.01,.016),(.05,.016)],24); ball(material('Lamp glass',(.9,.88,.85),.3),L.x,L.y,1.47,.032,(1,1,1.3))
-        q=away(2150,1395,2.72)
+        q=L+Vector((-.028,-.04,0))
         for k in range(34): ball(nickel,q.x,q.y,1.392-k*.0062,.0016)
-        ball(hardware,q.x,q.y,1.178,.0065)
+        ball(nickel,q.x,q.y,1.178,.0065)
         flex=material('White flex',(.80,.78,.75),.45)
         cord(flex,[tuple(away(px,py,1)*0+camera_at+ray(px,py)*((.004-camera_at.z)/ray(px,py).z)) for px,py in ((2100,3090),(2085,3075),(2100,3058),(2160,3045),(2180,3030),(2160,3010),(2080,3003),(2020,2998))],.0027)
         cord(flex,[tuple(camera_at+ray(px,py)*((.004-camera_at.z)/ray(px,py).z)) for px,py in ((1480,3015),(1520,3018),(1560,3024),(1610,3020))],.0027)
@@ -3061,22 +3157,25 @@ else:
         flat(dark_,B.x-.22,B.x+.22,B.y-.13,B.y+.13,.37,.396)
         for k in (-1,1):
             rod(blackwood,(B.x-.2,B.y+k*.11,.385),(B.x+.2,B.y-k*.02,.402),.005); rod(blackwood,(B.x+k*.2,B.y-.12,.398),(B.x+k*.2,B.y+.12,.398),.006)
-        SW,SD=.302,.198; n1,n2=150,110; top=np.zeros((n2,n1,3)); tufts=[(x,y) for x in (-.18,-.06,.06,.18) for y in (-.075,.075)]
+        flat(blackwood,B.x-.27,B.x+.27,B.y-.16,B.y+.16,.411,.418)
+        for sx in (-1,1):
+            rod(nickel,(B.x+sx*.215,B.y-.125,.39),(B.x+sx*.16,B.y-.125,.415),.005)
+        SW,SD=.288,.185; n1,n2=150,110; top=np.zeros((n2,n1,3)); tufts=[(x,y) for x in (-.18,-.06,.06,.18) for y in (-.075,.075)]
         r=np.random.RandomState(3)
         for i in range(n2):
             for j in range(n1):
                 u,v=2*j/(n1-1)-1,2*i/(n2-1)-1; x,y=SW*u,SD*v
-                e=max(0,1-(abs(u)**9+abs(v)**8)); z=.452+.031*e**.45+.006*(1-u*u)*(1-v*v)
+                e=max(0,1-(abs(u)**9+abs(v)**8)); z=.456+.021*e**.45+.006*(1-u*u)*(1-v*v)
                 for tx,ty in tufts:
                     d=math.hypot(x-tx,y-ty); a=math.atan2(y-ty,x-tx)
-                    z-=.017*math.exp(-(d/.024)**2)+.0045*math.exp(-(d/.07)**2)*(1+.55*sin(5*a+tx*40+ty*17)+.35*sin(9*a+tx*11))
+                    z-=.009*math.exp(-(d/.024)**2)+.0045*math.exp(-(d/.07)**2)*(1+.55*sin(5*a+tx*40+ty*17)+.35*sin(9*a+tx*11))
                 top[i,j]=(B.x+x,B.y+y,z)
         top[...,2]+=ripple(top*np.array((1,1.4,0)),26,.0022,5)
         grid(hide,top,top[...,:2],False)
         edge=np.concatenate((top[0],top[1:,-1],top[-1,-2::-1],top[-2:0:-1,0])); m_=len(edge); wallp=np.zeros((14,m_,3)); mid_=edge[:,:2].mean(0)
         for k in range(14):
             q=k/13; b_=.0045*sin(pi*q)**.7; dirs=np.stack((np.clip((edge[:,0]-mid_[0])/SW,-1,1)**5,np.clip((edge[:,1]-mid_[1])/SD,-1,1)**5),1)
-            wallp[k,:,:2]=edge[:,:2]+dirs*b_; wallp[k,:,2]=edge[:,2]*(1-q)+.398*q
+            wallp[k,:,:2]=edge[:,:2]+dirs*b_; wallp[k,:,2]=edge[:,2]*(1-q)+.417*q
         wallp[1:-1]+=ripple(wallp[1:-1],30,.0016,8)[...,None]*np.array((1,1,.3))
         grid(hide,wallp,np.stack((arclen(wallp,1),wallp[...,2]),-1),False,True)
         cord(hide,[tuple(p) for p in edge],.0032,True); cord(hide,[tuple(p) for p in wallp[-2]],.003,True)
@@ -3086,41 +3185,44 @@ else:
             a=2*pi*k/40; rod(blackwood,(B.x+.321,B.y-.03+.0335*cos(a),.372+.0335*sin(a)),(B.x+.344,B.y-.03+.0335*cos(a),.372+.0335*sin(a)),.0015,6)
         # --------------------------------------------------------- basket and case
         C=Vector((.965,.262,0)); fib=[]
-        for col in ((.76,.50,.27),(.82,.57,.34),(.71,.44,.22),(.64,.36,.17),(.86,.64,.42)):
-            m=material('Water hyacinth',col,.5,0,(230,170,15)); m.node_tree.nodes['Bump'].inputs['Strength'].default_value=.6; m.node_tree.nodes['Bump'].inputs['Distance'].default_value=.0016; fib.append(m)
+        for col in ((.93,.74,.53),(.97,.79,.60),(.83,.63,.40),(.37,.195,.075),(.94,.77,.57)):
+            m=material('Water hyacinth',col,.5,0,(280,250,17)); m.node_tree.nodes['Bump'].inputs['Strength'].default_value=.47; m.node_tree.nodes['Bump'].inputs['Distance'].default_value=.0011; fib.append(m)
         def strand(seed):
             r=np.random.RandomState(seed); a,b=16,20; P=np.zeros((a,b,3))
             for i in range(a):
-                t=i/(a-1); w=max(.02,sin(pi*(.04+.92*t)))**.62*(1+.12*(t-.5))
+                t=i/(a-1); w=max(.025,sin(pi*(.03+.94*t)))**.58*(1+.18*(t-.5))*(1+.043*sin(t*7.2+seed))
                 for j in range(b):
-                    q=2*pi*j/b; ridge=1+.09*sin(5*q+3.4*t+seed)+.045*sin(9*q-2*t)
-                    P[i,j]=(.0155*w*cos(q)*ridge+.004*sin(pi*t),.0138*w*sin(q)*ridge,.0265*(2*t-1))
+                    q=2*pi*j/b; ridge=1+.070*sin(5*q+3.4*t+seed)+.05*sin(8*q-2*t)+.033*sin(13*q+9*t)+.035*sin(17*q+12*t)
+                    P[i,j]=(.0099*w*cos(q)*ridge+.0028*sin(pi*t),.0062*w*sin(q)*ridge,.0188*(2*t-1))
             return P
         kinds=[]
-        for k in range(10):
-            o=grid(fib[k%5],strand(k),np.zeros((16,20,2)),False,True); kinds.append(o.data); bpy.data.objects.remove(o)
+        for k in range(14):
+            o=grid(fib[(0,1,2,4,0,3,1,4,2,0,1,4,3,2)[k]],strand(k),np.zeros((16,20,2)),False,True); kinds.append(o.data); bpy.data.objects.remove(o)
         def radius_(z): return .160+.026*sin(pi*min(1,(z+.02)/.43))**.8-.004*(z>.33)
-        rows=11; N=24
+        rows=17; N=37
         for i in range(rows):
-            z=.022+.0325*i
+            z=.017+.0218*i
             for j in range(2*N):
-                a=2*pi*(j+.5)/(2*N)+.012*sin(3*i+j)*.5; sgn=1 if j%2 else -1
-                R=radius_(z)+dice.uniform(-.0015,.0015)
+                a=2*pi*(j+.5+.08*sin(1.8*i))/(2*N)+.014*sin(3*i+j)*.5; sgn=1 if j%2 else -1
+                R=radius_(z)+dice.uniform(-.0024,.0012)
                 o=bpy.data.objects.new('Weave',dice.choice(kinds)); s.collection.objects.link(o)
-                o.matrix_world=Matrix.Translation(C+Vector((R*cos(a),R*sin(a),z+dice.uniform(-.002,.002))))@Matrix.Rotation(a-pi/2,4,'Z')@Matrix.Rotation(sgn*-.62+dice.uniform(-.09,.09),4,'Y')@Matrix.Rotation(dice.uniform(-.12,.12),4,'X')@Matrix.Scale(dice.uniform(.93,1.1),4)
-        for j in range(58):
-            a=2*pi*j/58; R=radius_(.375)
+                o.matrix_world=Matrix.Translation(C+Vector((R*cos(a),R*sin(a),z+dice.uniform(-.002,.002))))@Matrix.Rotation(a-pi/2,4,'Z')@Matrix.Rotation(sgn*-.54+dice.uniform(-.15,.15),4,'Y')@Matrix.Rotation(dice.uniform(-.16,.16),4,'X')@Matrix.Diagonal((dice.uniform(.89,1.12),dice.uniform(.84,1.12),dice.uniform(.90,1.11),1))
+        for j in range(72):
+            a=2*pi*j/72; R=radius_(.375)
             o=bpy.data.objects.new('Rim',dice.choice(kinds)); s.collection.objects.link(o)
             o.matrix_world=Matrix.Translation(C+Vector((R*cos(a),R*sin(a),.379+.003*sin(3*a))))@Matrix.Rotation(a-pi/2,4,'Z')@Matrix.Rotation(1.12+dice.uniform(-.1,.1),4,'Y')@Matrix.Scale(.98,4)
-        lathe(material('Basket lining',(.20,.11,.05),.9),C,[(.004,.12),(.01,.158),(.2,.176),(.36,.166)],48,False)
+        lathe(material('Basket lining',(.088,.042,.016),.9),C,[(.004,.12),(.01,.158),(.2,.176),(.36,.166)],48,False)
         toward=Vector((camera_at.x-C.x,camera_at.y-C.y,0)).normalized(); across=Vector((-toward.y,toward.x,0))
         for sgn in (1,-1):
             mid_h=C+toward*sgn*.158
             loop_=[mid_h+across*(.062*cos(t))+Vector((0,0,.352+.098*sin(t)**.8))+toward*sgn*.012*sin(t) for t in np.linspace(.0,pi,44)]
             cord(fib[1],[tuple(p) for p in loop_],.0115)
             for k in range(1,43,2):
-                t=(loop_[k+1]-loop_[k-1]).normalized(); q=t.to_track_quat('Z','Y').to_matrix(); cord(dice.choice(fib),[tuple(loop_[k]+q@Vector((.0118*cos(a),.0118*sin(a),.0022*a-.006))) for a in np.linspace(0,2*pi,14)],.0028)
-        nylon=material('Ballistic nylon',(.0075,.007,.007),.8,0,(900,900,900)); piping_=material('Case webbing',(.006,.006,.006),.8,0,(600,600,600)); pull=material('Zip metal',(.35,.33,.30),.3,.9)
+                t=(loop_[k+1]-loop_[k-1]).normalized()
+                q=t.to_track_quat('Z','Y').to_matrix()
+                band=lathe(dice.choice(fib),(0,0,0),[(-.006,.0116),(-.005,.0127),(.005,.0127),(.006,.0116)],24,False)
+                band.matrix_world=Matrix.Translation(loop_[k])@q.to_4x4()
+        nylon=material('Ballistic nylon',(.0098,.0092,.0083),.76,0,(900,900,900)); piping_=material('Case webbing',(.006,.006,.006),.8,0,(600,600,600)); pull=material('Zip metal',(.35,.33,.30),.3,.9)
         start=len(s.objects)
         def section(z):
             t=(z-.05)/.65; w=.150-.046*t; d=.078-.012*t
@@ -3140,14 +3242,20 @@ else:
         for z in zs[::-1]: w,d=section(z); path.append((w*1.012,0,z))
         cord(piping_,path,.003)
         flat(nylon,-.085,.07,-.088,-.066,.2,.52); cord(piping_,[(-.085,-.088,.2),(-.085,-.088,.52),(.07,-.088,.52),(.07,-.088,.2)],.0028)
-        body=since(start); place=Matrix.Translation((.912,.24,.03))@Matrix.Rotation(-.62,4,'Z')@Matrix.Rotation(-.10,4,'Y')
+        body=since(start); place=Matrix.Translation((.951,.24,.03))@Matrix.Rotation(-.62,4,'Z')@Matrix.Rotation(-.10,4,'Y')
         for o in body: o.matrix_world=place@o.matrix_basis
         # Shoulder strap with a ribbed pad
         strap=[away(px,py,d) for px,py,d in ((1750,2325,2.80),(1725,2365,2.77),(1690,2420,2.74),(1650,2500,2.71),(1600,2580,2.68),(1530,2660,2.66),(1482,2715,2.65),(1462,2755,2.65),(1470,2780,2.65),(1510,2790,2.66),(1560,2762,2.67),(1610,2705,2.69),(1650,2640,2.72),(1680,2600,2.76))]
+        # World-space attachments follow the transformed fabric case; coarse strap
+        # curvature remains camera-traced, while sewn hardware is local to the case.
+        anchor_hi=place@Vector((.112,-.066,.586)); anchor_lo=place@Vector((.130,-.067,.372))
+        strap[0]=anchor_hi; strap[1]=anchor_hi.lerp(strap[2],.37)
+        strap[-1]=anchor_lo; strap[-2]=anchor_lo.lerp(strap[-3],.43)
         pts=[]
         for i in range(len(strap)-1):
             p0,p1,p2,p3=[strap[max(0,min(len(strap)-1,i+k))] for k in (-1,0,1,2)]
             for q in np.linspace(0,1,8)[:-1]: pts.append(.5*(2*p1+(p2-p0)*q+(2*p0-5*p1+4*p2-p3)*q*q+(3*p1-p0-3*p2+p3)*q**3))
+        pts.append(strap[-1])
         def ribbon(m,pts,w,th):
             rows=[]
             for i,p in enumerate(pts):
@@ -3160,10 +3268,25 @@ else:
             for i,p in enumerate(pts):
                 t=(pts[min(len(pts)-1,i+1)]-pts[max(0,i-1)]).normalized(); view=(camera_at-p).normalized(); side=t.cross(view).normalized(); side=(side+Vector((0,.25,0))).normalized(); row.append(tuple(p+side*w+view*lift))
             return row
-        for w_ in (-.0095,.0095): cord(selvedge,offset(pts,w_,.002),.0011); pad_=pts[64:88]; ribbon(nylon,pad_,.040,.009)
-        for k in range(2,len(pad_)-2,2): ribbon(selvedge,[pad_[k]+(camera_at-pad_[k]).normalized()*.008,pad_[k].lerp(pad_[k+1],.35)+(camera_at-pad_[k]).normalized()*.008],.03,.0015)
-        ring_=away(1740,2335,2.78); loop(pull,tuple(ring_),.018,.012,.0021); loop(pull,tuple(away(1700,2400,2.745)),.021,.011,.0021)
-        for px,py in ((1800,2440),(1672,2600)): q=away(px,py,2.79); rod(pull,q,q+Vector((.0,.0,-.03)),.0028)
+        for w_ in (-.0095,.0095): cord(selvedge,offset(pts,w_,.002),.0011); pad_=pts[64:88]; ribbon(nylon,pad_,.033,.0065)
+        for k in range(2,len(pad_)-2,2): ribbon(selvedge,[pad_[k]+(camera_at-pad_[k]).normalized()*.0055,pad_[k].lerp(pad_[k+1],.35)+(camera_at-pad_[k]).normalized()*.0055],.024,.0012)
+        # Small dark sewn tabs and rounded rectangular swivel rings at the ends.
+        for q,sg in ((anchor_hi,-1),(anchor_lo,1)):
+            body_=q+(place.to_3x3()@Vector((-.007,.005,sg*.021)))
+            ribbon(webbing,[body_,q,body_+(place.to_3x3()@Vector((0,0,-sg*.009)))],.018,.003)
+            tangent=(camera_at-q).normalized(); side=Vector((0,0,1)).cross(tangent).normalized(); up=tangent.cross(side).normalized()
+            r0=.0045; w=.0105; hh=.0065
+            corners=[(-w,-hh),(w,-hh),(w,hh),(-w,hh),(-w,-hh)]
+            cord(pull,[tuple(q+side*a+up*b+tangent*.005) for a,b in corners],.00115,True)
+            swivel=q+tangent*.006+up*(sg*.014)
+            rod(pull,q+up*(sg*.006),swivel,.0017,14)
+        # Rectangular strap slider (a short bar, not a second unattached O-ring).
+        q=pts[18]; t=(pts[20]-pts[16]).normalized(); view=(camera_at-q).normalized(); side=t.cross(view).normalized(); q+=view*.003
+        for axis in (-1,1): rod(pull,q+side*(axis*.009)-t*.008,q+side*(axis*.009)+t*.008,.00125,14)
+        for axis in (-1,0,1): rod(pull,q+t*(axis*.008)-side*.009,q+t*(axis*.008)+side*.009,.00125,14)
+        # Folded zipper pulls anchored on the side seam.
+        for z in (.48,.31):
+            a=place@Vector((section(z)[0]*1.01,-.004,z)); b=a+place.to_3x3()@Vector((.006,-.003,-.018)); rod(pull,a,b,.00155,14)
         # ------------------------------------------------------ bow on the ledge
         bow_a,bow_b=Vector((-.363,-.050,.862)),Vector((.483,-.050,.858)); stick=[bow_a.lerp(bow_b,t)+Vector((0,-.004+.010*sin(pi*t),.0)) for t in np.linspace(0,1,40)]
         cord(material('Pernambuco',(.045,.014,.007),.3),[tuple(p) for p in stick],.0034)
@@ -3184,6 +3307,23 @@ else:
         light((X+.10,-1.0,1.42),95,(.95,.975,1),1.45,(0,-.6,.6),1.45).visible_camera=False
         key=light((-2.35,-3.6,2.0),175,(1,.965,.915),1.15,(.35,.35,.8)); key.visible_camera=False
         light((1.6,-4.0,2.2),40,(1,.95,.9),2.4,(.2,.4,.9)).visible_camera=False
+        bounce=light((2.28,-1.45,.66),13.6,(.84,.90,1),1.8,(1.6,.47,.37),.75)
+        wallset=bpy.data.collections.new('Window return')
+        for surface in s.objects:
+            if surface.type=='MESH' and surface.active_material==paint: wallset.objects.link(surface)
+        bounce.light_linking.receiver_collection=wallset
+        bounce.visible_camera=False
+        bounce.data.spread=math.radians(54)
+        nonwall=bpy.data.collections.new('Left key excluding painted walls')
+        for surface in s.objects:
+            if surface.type=='MESH' and surface.active_material!=paint: nonwall.objects.link(surface)
+        key.light_linking.receiver_collection=nonwall
+        wallkey=light((-2.35,-3.6,2.0),122,(1,.965,.915),1.15,(.35,.35,.8))
+        wallkey.visible_camera=False; wallkey.light_linking.receiver_collection=wallset
+        grille_fill=light((1.8,-.88,.38),2.1,(1,.93,.80),.72,(1.36,.49,.11))
+        grilleset=bpy.data.collections.new('Return register fill receivers')
+        for ob in vent_parts: grilleset.objects.link(ob)
+        grille_fill.light_linking.receiver_collection=grilleset; grille_fill.visible_camera=False
         light((-2.0,2.4,2.2),48,(1,.975,.94),1.0,(-2.6,1.4,.6)).visible_camera=False
         light((-1.9,1.3,2.42),20,(1,.97,.92),1.2,(-1.9,1.3,0)).visible_camera=False
 

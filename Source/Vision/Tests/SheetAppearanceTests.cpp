@@ -11,6 +11,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVisionSheetAppearanceMigration, "Vision.SheetA
 bool FVisionSheetAppearanceMigration::RunTest(const FString& Parameters)
 {
 	FPianoStudio Studio;
+	TestFalse(TEXT("One main system by default"), Studio.Current.bTwoMainSystems);
+	TestTrue(TEXT("Two cinematic systems by default"), Studio.Current.bTwoSystems);
+	Studio.bHasPlayed = true;
 	Studio.Version = 1;
 	Studio.Current.bReveal = true;
 	Studio.Current.bFaded = true;
@@ -50,6 +53,10 @@ bool FVisionSheetAppearanceMigration::RunTest(const FString& Parameters)
 	Read.Current.Validate();
 	TestEqual(TEXT("Persisted shared mode"), Read.Current.ScoreNotes, 0);
 	TestEqual(TEXT("Persisted colour mode"), Read.Current.PlayedInk, 2);
+	TestTrue(TEXT("First play persists"), Read.bHasPlayed);
+	Read.Current.PlayedInk = 3;
+	Read.Current.Validate();
+	TestEqual(TEXT("Match stem is a valid colour mode"), Read.Current.PlayedInk, 3);
 	TestEqual(TEXT("Persisted hue"), Read.Current.PlayedHue, 216.f);
 	TestEqual(TEXT("Rhythm-only selection survives round trip"), Read.Current.Analysis, 4);
 	TestEqual(TEXT("Main cap"), Read.Current.MeasuresPerSystem(false), 2);

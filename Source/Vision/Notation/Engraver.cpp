@@ -1856,6 +1856,7 @@ private:
 			{
 				const FMark& M = Marks[k];
 				const FSheetSign& Sign = *M.Sign;
+				const size_t BeginMark = S.Items.size();
 				On = -1;
 				switch (Sign.Kind)
 				{
@@ -1891,6 +1892,8 @@ private:
 				case FSheetSign::Coda: Put(S, 0xE048, M.X0, Y + 1.5f); break;
 				default: break;
 				}
+				for (size_t j = BeginMark; j < S.Items.size(); ++j)
+					S.Items[j].RevealBeat = std::max(S.Start, Sign.Beat);
 				Sky[M.Staff].Add(M.X0, M.X1, Y - M.Up, Y + M.Down);
 			}
 			i = End;
@@ -1905,6 +1908,7 @@ private:
 		{
 			const float X = std::max(M.X0, Free);
 			Put(S, M.Sign->Kind == FSheetSign::Pedal ? 0xE650 : 0xE655, X, Foot, -1, .85f);
+			S.Items.back().RevealBeat = M.Sign->Beat;
 			Free = X + (M.X1 - M.X0) * .85f + .2f;
 		}
 		On = -1;
@@ -2417,14 +2421,14 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 
 		// Two voices at most. A third line shortens what it interrupts.
 		std::vector<FGroup> Lines[2];
-		const auto Height = [](const FGroup& Group) { double Sum = 0; for (const FPlayed* Note : Group.Notes) Sum += Note->Pitch; return Sum / Group.Notes.size(); };
+		const auto AveragePitch = [](const FGroup& Group) { double Sum = 0; for (const FPlayed* Note : Group.Notes) Sum += Note->Pitch; return Sum / Group.Notes.size(); };
 		// A line goes on where it stopped and near its last notes, so that a held note does not take over the run beside it.
 		const auto Strain = [&](const FGroup& Group, int v)
 		{
 			if (Lines[v].empty()) return .2 + .01 * v;
 			const FGroup& Last = Lines[v].back();
 			if (Last.End >= Group.Beat + .5 || Last.Beat > Group.Beat - 1e-4) return 1e3;
-			return std::abs(Last.End - Group.Beat) + std::abs(Height(Last) - Height(Group)) * .03;
+			return std::abs(Last.End - Group.Beat) + std::abs(AveragePitch(Last) - AveragePitch(Group)) * .03;
 		};
 		for (auto& Moment : Moments)
 		{
@@ -2433,7 +2437,7 @@ std::vector<FSheetNote> Transcribe(const std::vector<FPlayed>& Played, const std
 			{
 				const double Kept = Strain(Here[0], 0) + Strain(Here[1], 1), Turned = Strain(Here[0], 1) + Strain(Here[1], 0);
 				const bool bNew = Lines[0].empty() || Lines[1].empty() || std::abs(Kept - Turned) < .02;
-				if (bNew ? Height(Here[0]) < Height(Here[1]) : Turned < Kept) std::swap(Here[0], Here[1]);
+				if (bNew ? AveragePitch(Here[0]) < AveragePitch(Here[1]) : Turned < Kept) std::swap(Here[0], Here[1]);
 			}
 			for (FGroup& Group : Here)
 			{

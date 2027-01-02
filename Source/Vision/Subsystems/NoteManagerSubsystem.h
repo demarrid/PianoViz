@@ -39,6 +39,8 @@ class VISION_API UNoteManagerSubsystem : public UGameInstanceSubsystem
 
 	FProcHandle Host;
 	void* HostInput = nullptr;
+	bool bAlreadyMonitored = false;
+	friend class UMidiInputComponent;
 	void SendNote(int32 Note, int32 Velocity);
 	void SendLine(const FString& Line);
 public:

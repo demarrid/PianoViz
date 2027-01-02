@@ -40,12 +40,12 @@ public class Vision : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
-			"RenderCore", "RHI", "MediaAssets", "AudioMixer", "ImageCore", "Json", "JsonUtilities", "MoviePlayer",
+			"ApplicationCore", "RenderCore", "RHI", "MediaAssets", "AudioMixer", "ImageCore", "Json", "JsonUtilities", "MoviePlayer",
 		});
 
 		// Windows draws the PDF pages in the sections panel.
 		if (Target.Platform == UnrealTargetPlatform.Win64)
-			PublicSystemLibraries.AddRange(new[] { "runtimeobject.lib", "shcore.lib", "shlwapi.lib" });
+			PublicSystemLibraries.AddRange(new[] { "winmm.lib", "runtimeobject.lib", "shcore.lib", "shlwapi.lib" });
 
 		if (!Target.bBuildEditor) StageLooseFiles(Target.Platform == UnrealTargetPlatform.Win64);
 	}

@@ -326,8 +326,15 @@ int main(int argc,char** argv) {
         if(error.isNotEmpty()){log.appendText(error);return 5;}
         auto setup=devices.getAudioDeviceSetup();
         if(auto* audio=devices.getCurrentAudioDevice()){
-            if(audio->getAvailableBufferSizes().contains(256)) {
-                setup.bufferSize=256;
+            // Prefer a short live buffer. Keep a smaller device default and
+            // retain the working setup if the endpoint rejects the change.
+            const auto sizes=audio->getAvailableBufferSizes();
+            for(int frames : {128, 192, 256}) {
+                if(setup.bufferSize>0 && setup.bufferSize<=frames) break;
+                if(!sizes.contains(frames)) continue;
+                auto candidate=setup;
+                candidate.bufferSize=frames;
+                if(devices.setAudioDeviceSetup(candidate,false).isEmpty()) break;
                 devices.setAudioDeviceSetup(setup,false);
             }
         }

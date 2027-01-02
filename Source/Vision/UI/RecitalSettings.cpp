@@ -327,7 +327,8 @@ void URecitalSettings::Refresh()
 			[&Look](){return Look.SheetTheme;}, [&Look,Apply](int32 I){Look.SheetTheme = I; Look.bDarkSheet = I == 2; Apply();}));
 		Hint(TEXT("Adaptive keeps light paper in the main view and ivory ink over the cinematic background."));
 		Row(TEXT("Staff size"), Slider(Look.SheetScale,.65f,1.35f,.05f,100,TEXT("%"),Apply));
-		Toggle(TEXT("Two systems per page"), Look.bTwoSystems);
+		Toggle(TEXT("Two systems in main view"), Look.bTwoMainSystems);
+		Toggle(TEXT("Two systems in cinematic view"), Look.bTwoSystems);
 		const auto MeasureLimit = [&](const TCHAR* Caption, int32& Value)
 		{
 			Row(Caption, SNew(SHorizontalBox)
@@ -342,7 +343,7 @@ void URecitalSettings::Refresh()
 		Hint(TEXT("Auto fits to the available width. A number caps the measures in each system; dense music can still wrap earlier. Two systems show up to twice that number per page."));
 		Toggle(TEXT("Show piece title"), Look.bTitle);
 		Toggle(TEXT("Colour played noteheads"), Look.bHighlight);
-		Row(TEXT("Played-note colour"), Choices({TEXT("Adaptive"), TEXT("Piano palette"), TEXT("Custom")},
+		Row(TEXT("Played-note colour"), Choices({TEXT("Adaptive"), TEXT("Piano palette"), TEXT("Custom"), TEXT("Match stem")},
 			[&Look](){return Look.PlayedInk;}, [&Look,Apply](int32 I){Look.PlayedInk = I; Look.bHighlight = true; Apply();}));
 		const auto Custom = [&Look,Apply](){ Look.PlayedInk = 2; Look.bHighlight = true; Apply(); };
 		static const FSlateRoundedBoxBrush Swatch(FLinearColor::White, 5.f);
@@ -363,7 +364,7 @@ void URecitalSettings::Refresh()
 				[&Look,Flag](){return (Look.Analysis & Flag) != 0;})];
 		}
 		Row(*Vision::Hint(TEXT("Music theory"), Vision::EAction::Analysis), Theory);
-		Hint(TEXT("Choose any combination. Deselect all three to turn theory off."));
+		Hint(TEXT("Rhythm labels repeated patterns and hemiolas where detected. It does not change playback."));
 	};
 	const auto CinemaScoreEffects = [&]()
 	{
@@ -446,7 +447,7 @@ void URecitalSettings::Refresh()
 		{
 			return FText::FromString(NM->GetMode() == EVisionMode::Playback
 				? FString::Printf(TEXT("%.0f%%   (tempo %.0f)"), NM->GetPlaybackRate() * 100.f, NM->GetCurrentTempo())
-				: FString::Printf(TEXT("Grid tempo %.0f"), NM->GetCurrentTempo()));
+				: FString::Printf(TEXT("%.0f"), NM->GetCurrentTempo()));
 		}));
 		Hint(*FString::Printf(TEXT("Change the speed in the transport, or with %s and %s."), *Vision::KeyText(Vision::EAction::Slower), *Vision::KeyText(Vision::EAction::Faster)));
 		Heading(TEXT("Practice"));

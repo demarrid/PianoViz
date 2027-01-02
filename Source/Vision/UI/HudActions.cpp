@@ -64,7 +64,7 @@ uint32 UMainMenuWidget::ActionState(const UNoteManagerSubsystem& NM) const
 	if (NM.InRenderedScene()) State |= EWhen::Scene;
 	if (IsOpen(SheetMusic)) State |= EWhen::Sheet;
 	if (NM.bTyping) State |= EWhen::Typing;
-	if (ReaderCard->IsAsking() || bImporting) State |= EWhen::Reader;
+	if (ReaderCard->IsAsking()) State |= EWhen::Reader;
 	if (NM.HasPerformance()) State |= EWhen::Score;
 	return State;
 }
@@ -118,7 +118,7 @@ void UMainMenuWidget::RunAction(EAction Action)
 	case EAction::Faster:
 		NM->StepTempo(Action == EAction::Faster ? 1 : -1);
 		Toast(NM->GetMode() == EVisionMode::Playback ? FString::Printf(TEXT("Speed %.0f%%"), NM->GetPlaybackRate() * 100.f)
-			: FString::Printf(TEXT("Grid tempo %.0f"), NM->GetCurrentTempo()), EVisionToast::Info, FString(), TEXT("Tempo"));
+			: FString::Printf(TEXT("%.0f"), NM->GetCurrentTempo()), EVisionToast::Info, FString(), TEXT("Tempo"));
 		break;
 	case EAction::LoopStart:
 	case EAction::LoopEnd:
@@ -197,7 +197,7 @@ void UMainMenuWidget::RunAction(EAction Action)
 		if (NM->IsRecording()) OnStopRecordClicked();
 		else if (!NM->bMatching) OnStartRecordClicked();
 		break;
-	case EAction::Save: if (!bImporting) OnSaveClicked(); break;
+	case EAction::Save: OnSaveClicked(); break;
 	case EAction::Live: OnLiveModeClicked(); break;
 	case EAction::Presets: OnPresetsClicked(); break;
 	case EAction::Lighting:
