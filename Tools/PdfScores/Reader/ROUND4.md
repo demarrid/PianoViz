@@ -152,3 +152,20 @@ The strict benchmark identity, optical evidence and actual playback checks
 are separate axes. The narrow source correction does not pretend that all
 non-exact measures were repaired. The 549 actual scheduled attacks restored
 in three app tests are not 549 independently labelled OMR recoveries.
+
+### Source controls
+
+The private source montage includes adjacent control bars: physical 24
+has explicit nested triplet brackets and remains excluded; physical 31
+has the return common-time sign and regularly grouped beams; 118 has
+similar octave writing but no new severe-collapse trigger and remains
+unchanged; 182 has explicit tuplets and fermatas (performance timing is
+underdetermined). Physical 30 itself includes a printed 3/2 sign at
+entry and common time at the right-hand return. That sign must be
+preserved, not asserted to make all 27 simultaneous-paired columns
+fit exactly six quarters. The literal printed eighth-note ordering and
+individual attacks are the repaired part; free-span absolute metrical
+interpretation remains editorially ambiguous. The phrase 'il più forte
+possibile' at the two corrected locations is a dynamic indication,
+not proof of an unmarked tempo. The correction is based on visually
+observed structure and severe pileup, not on that text.
