@@ -1856,6 +1856,7 @@ private:
 			{
 				const FMark& M = Marks[k];
 				const FSheetSign& Sign = *M.Sign;
+				const size_t BeginMark = S.Items.size();
 				On = -1;
 				switch (Sign.Kind)
 				{
@@ -1891,6 +1892,8 @@ private:
 				case FSheetSign::Coda: Put(S, 0xE048, M.X0, Y + 1.5f); break;
 				default: break;
 				}
+				for (size_t j = BeginMark; j < S.Items.size(); ++j)
+					S.Items[j].RevealBeat = std::max(S.Start, Sign.Beat);
 				Sky[M.Staff].Add(M.X0, M.X1, Y - M.Up, Y + M.Down);
 			}
 			i = End;
@@ -1905,6 +1908,7 @@ private:
 		{
 			const float X = std::max(M.X0, Free);
 			Put(S, M.Sign->Kind == FSheetSign::Pedal ? 0xE650 : 0xE655, X, Foot, -1, .85f);
+			S.Items.back().RevealBeat = M.Sign->Beat;
 			Free = X + (M.X1 - M.X0) * .85f + .2f;
 		}
 		On = -1;

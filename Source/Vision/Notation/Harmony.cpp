@@ -1077,6 +1077,7 @@ void Annotate(std::vector<Engraver::FSystem>& Systems, const FAnalysis& Analysis
 		for (const FChord& C : Analysis.Chords)
 		{
 			if (C.Root < 0 || C.Bar < S.First || C.Bar >= S.Last) continue;
+			const size_t BeginChord = S.Items.size();
 			const float X = S.XAt(C.Beat);
 			if (Show & Numerals)
 			{
@@ -1112,13 +1113,15 @@ void Annotate(std::vector<Engraver::FSystem>& Systems, const FAnalysis& Analysis
 			{
 				const std::string Sym = C.Symbol();
 				const float At = std::max(X, FreeAbove);
-				Write(S, Sym, At, Above, 1.3f, FItem::Bold);
+				Write(S, Sym, At, Above, 1.3f, FItem::Upright);
 				FreeAbove = At + Width(Sym, 1.3f) + .4f;
 				Highest = std::min(Highest, Above - 1.2f);
 			}
+			for (size_t j = BeginChord; j < S.Items.size(); ++j) S.Items[j].RevealBeat = C.Beat;
 		}
 		if (Show & Rhythm)
 		{
+			const size_t BeginRhythm = S.Items.size();
 			const float Y = Highest - (Show & Symbols ? .4f : 1.f);
 			for (const FFiguration& F : Analysis.Figurations)
 			{
@@ -1147,6 +1150,7 @@ void Annotate(std::vector<Engraver::FSystem>& Systems, const FAnalysis& Analysis
 				Write(S, "hemiola", X0 + .3f, BracketY - .4f, 1.1f, FItem::Italic);
 				Highest = std::min(Highest, BracketY - 1.4f);
 			}
+			for (size_t j = BeginRhythm; j < S.Items.size(); ++j) S.Items[j].RevealBeat = S.BeatAt(S.Items[j].X);
 		}
 		S.Top = std::min(S.Top, Highest);
 		S.Bottom = std::max(S.Bottom, Lowest);

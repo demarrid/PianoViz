@@ -275,16 +275,14 @@ void UMainMenuWidget::UpdateCinema(UNoteManagerSubsystem& NM, const FGeometry& G
 		}
 	}
 #endif
-	// The reader card covers everything else until it is answered. Only its own keys act.
-	const bool bAsking = ReaderCard->IsAsking() || bImporting;
+	// Only questions are modal. Reading itself runs alongside the current session.
+	const bool bAsking = ReaderCard->IsAsking();
+	if (bImporting) ReaderCard->SetVisibility(OpenPanels() == Vision::EPanel::None ?
+		ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (bAsking)
 	{
 		LastMotion = FPlatformTime::Seconds();
-		if (bImporting)
-		{
-			if (Player->WasInputKeyJustPressed(EKeys::Escape)) CancelImport();
-		}
-		else if (Player->WasInputKeyJustPressed(EKeys::Enter)) ReaderCard->Confirm();
+		if (Player->WasInputKeyJustPressed(EKeys::Enter)) ReaderCard->Confirm();
 		else if (Player->WasInputKeyJustPressed(EKeys::Escape)) ReaderCard->Close();
 	}
 	if (IsOpen(Interpretation) && !IsOpen(Preferences) && !IsOpen(Sections))

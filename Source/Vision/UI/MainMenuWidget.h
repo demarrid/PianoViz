@@ -453,7 +453,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidget> KeyMap;
 	UPROPERTY(Transient) TObjectPtr<UWidget> KeyMapRow;
 	/** A note was played live this session, so the card has done its work. */
-	bool bPlayedLive = false;
 	/** -ProbeEmpty shows the card in an offscreen render, for a screenshot. */
 	bool bProbeEmpty = false;
 	/** In the transport when there is nothing to play, in place of a disabled play button and 0:00 / 0:00. */

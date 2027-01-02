@@ -8,6 +8,8 @@
 #include "GameFramework/PlayerController.h"
 #include "UI/MainMenuWidget.h"
 
+void CoverVisionStartup(UWorld* World);
+
 AVisionGameMode::AVisionGameMode()
 {
 	// No default pawn — the camera lives on APianoManager
@@ -57,6 +59,7 @@ void AVisionGameMode::BeginPlay()
 	if (HUDWidget)
 	{
 		HUDWidget->AddToViewport(10);
+		CoverVisionStartup(GetWorld());
 		PC->bShowMouseCursor = true;
 		PC->SetInputMode(FInputModeGameAndUI());
 		UE_LOG(LogTemp, Log, TEXT("[Vision] HUD widget created and added to viewport."));

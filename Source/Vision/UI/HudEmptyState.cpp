@@ -130,11 +130,12 @@ void UMainMenuWidget::BuildEmptyState(UCanvasPanel* Root)
 void UMainMenuWidget::UpdateEmptyState(UNoteManagerSubsystem& NM)
 {
 	if (!EmptyCard) return;
-	// Once something has been played or opened the card has done its work for this session.
-	if (!bPlayedLive && NM.GetMode() == EVisionMode::Live)
-		for (int32 Key = 21; Key <= 108; ++Key)
-			if (const auto* Actor = NM.GetKeyActor(Key); Actor && Actor->GetPressFraction() > .5f) { bPlayedLive = true; break; }
-	const bool bShow = !bPlayedLive && NM.GetMode() == EVisionMode::Live && !NM.HasPerformance() && Loaded.Source.IsEmpty() && !NM.bCinema
+	if (!NM.Studio.bHasPlayed && (NM.HasPerformance() || !Loaded.Source.IsEmpty()))
+	{
+		NM.Studio.bHasPlayed = true;
+		NM.QueueSave();
+	}
+	const bool bShow = !NM.Studio.bHasPlayed && NM.GetMode() == EVisionMode::Live && !NM.HasPerformance() && Loaded.Source.IsEmpty() && !NM.bCinema
 		&& OpenPanels() == Vision::EPanel::None && !IsReaderBusy() && !FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
 	EmptyCard->SetVisibility(bShow || bProbeEmpty ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (!(bShow || bProbeEmpty)) return;

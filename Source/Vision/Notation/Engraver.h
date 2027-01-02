@@ -18,6 +18,7 @@ struct FItem
 	int Note = -1;                    // appears with this sheet note, -1 is always there
 	uint32_t Code = 0;                // SMuFL code point, the number a Text shows, or the place of Words in the system's list
 	float X = 0, Y = 0, X2 = 0, Y2 = 0;
+	double RevealBeat = -1;           // attached directions follow their musical beat, even after collision adjustment
 	float Size2 = 0;                  // a slur's second control
 	float Size = 1;                   // glyph scale, line thickness, letter height, the bulge of a tie, or how far a slur's controls lie off the line between its ends
 };
